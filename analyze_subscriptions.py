@@ -108,7 +108,7 @@ def save_main_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
     )
     fig.patch.set_facecolor("white")
 
-    colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77"}
+    colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77", "Muse": "#7570B3"}
 
     x_grid = np.geomspace(0.0003, 0.80, 300)
     if fit_kind == "power":
@@ -173,6 +173,7 @@ def save_main_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
         ("Gemini 4 Neon", "medium", (-12, 12), "right"),
         ("Gemini 4 Carbon", "high", (12, -2), "left"),
         ("GPT-6.1 Sol", "medium", (-12, 12), "right"),
+        ("Muse Ember", "max", (10, 14), "left"),
         ("GPT-6 Astra", "max", (10, -14), "left"),
         ("Claude Opus 5", "max", (10, -10), "left"),
     ]
@@ -261,7 +262,7 @@ def save_tier_comparison_chart(
     tier_dfs: dict[str, pd.DataFrame], out_path: Path
 ) -> None:
     """Three-panel comparison of Top 10 models across $20, $100, and $200 tiers."""
-    colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77"}
+    colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77", "Muse": "#7570B3"}
     plt.rcParams["font.sans-serif"] = "DejaVu Sans"
     fig, axes = plt.subplots(1, 3, figsize=(17.5, 6.2), sharey=False)
     fig.patch.set_facecolor("white")
@@ -300,7 +301,7 @@ def save_tier_comparison_chart(
         plt.Rectangle((0, 0), 1, 1, color=col, alpha=0.9, label=prov)
         for prov, col in colors.items()
     ]
-    fig.legend(handles=handles, loc="lower center", ncol=3, fontsize=9.5, frameon=True, bbox_to_anchor=(0.5, -0.02))
+    fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=9.5, frameon=True, bbox_to_anchor=(0.5, -0.02))
     fig.suptitle(
         "Subscription Tier Sensitivity: Top 10 Models by Elo vs. Tier Frontier",
         fontsize=13.2,
@@ -363,7 +364,7 @@ def main() -> None:
     api_df = pd.read_excel(API_RANKING_PATH, sheet_name="Ranking")
     sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
 
-    df_base = api_df[api_df["Provider"].isin(["Anthropic", "OpenAI", "Google"])].copy().reset_index(drop=True)
+    df_base = api_df[api_df["Provider"].isin(["Anthropic", "OpenAI", "Google", "Muse"])].copy().reset_index(drop=True)
     df_base["API_Rank_3P"] = (
         df_base["Score Above Expected"].rank(ascending=False, method="first").astype(int)
     )

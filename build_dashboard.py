@@ -28,6 +28,10 @@ def classify_family(model: str, provider: str) -> str:
         return "openai_astra"
     if provider == "OpenAI":
         return "openai_std"
+    if model.startswith("Muse Wonder"):
+        return "muse_wonder"
+    if provider == "Muse":
+        return "muse_std"
     return "other"
 
 
@@ -43,7 +47,7 @@ def main() -> None:
             {
                 "model": model,
                 "provider": prov,
-                "pgrp": prov if prov in ("Anthropic", "Google", "OpenAI") else "Other",
+                "pgrp": prov if prov in ("Anthropic", "Google", "OpenAI", "Muse") else "Other",
                 "family": classify_family(model, prov),
                 "effort": str(r["Effort"]),
                 "api_cost": round(float(r["Arena Cost"]), 4),
@@ -256,6 +260,7 @@ def main() -> None:
           <label><input type="checkbox" class="prov-chk" value="Anthropic" checked /> Anthropic</label>
           <label><input type="checkbox" class="prov-chk" value="Google" checked /> Google</label>
           <label><input type="checkbox" class="prov-chk" value="OpenAI" checked /> OpenAI</label>
+          <label><input type="checkbox" class="prov-chk" value="Muse" checked /> Muse</label>
           <label><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
           <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
         </div>
@@ -292,6 +297,14 @@ def main() -> None:
         <div class="slider-item">
           <label>OpenAI Astra (6 / 6.2) <span id="val_openai_astra">18.8x</span></label>
           <input type="range" id="sl_openai_astra" min="1" max="80" step="0.5" value="18.8" />
+        </div>
+        <div class="slider-item">
+          <label>Meta Muse (Ember / Spark) <span id="val_muse_std">26.0x</span></label>
+          <input type="range" id="sl_muse_std" min="1" max="80" step="0.5" value="26.0" />
+        </div>
+        <div class="slider-item">
+          <label>Meta Muse Wonder <span id="val_muse_wonder">26.0x</span></label>
+          <input type="range" id="sl_muse_wonder" min="1" max="80" step="0.5" value="26.0" />
         </div>
       </div>
     </section>
@@ -352,11 +365,11 @@ def main() -> None:
 
   <script>
     const RAW_DATA = {data_json};
-    const COLORS = {{ Anthropic: "#D95F02", Google: "#1B78D0", OpenAI: "#1B9E77", Other: "#7570B3" }};
+    const COLORS = {{ Anthropic: "#D95F02", Google: "#1B78D0", OpenAI: "#1B9E77", Muse: "#7570B3", Other: "#64748B" }};
     const TIER_PRESETS = {{
-      sub20:  {{ claude_std: 35.5, claude_fable: 1.0,  gemini_std: 26.0, gemini_carbon: 1.0,  openai_std: 28.2, openai_astra: 18.8 }},
-      sub100: {{ claude_std: 54.1, claude_fable: 27.7, gemini_std: 26.0, gemini_carbon: 8.7,  openai_std: 28.2, openai_astra: 18.8 }},
-      sub200: {{ claude_std: 54.0, claude_fable: 27.7, gemini_std: 52.0, gemini_carbon: 17.3, openai_std: 28.2, openai_astra: 18.8 }},
+      sub20:  {{ claude_std: 35.5, claude_fable: 1.0,  gemini_std: 26.0, gemini_carbon: 1.0,  openai_std: 28.2, openai_astra: 18.8, muse_std: 21.7, muse_wonder: 1.0 }},
+      sub100: {{ claude_std: 54.1, claude_fable: 27.7, gemini_std: 26.0, gemini_carbon: 8.7,  openai_std: 28.2, openai_astra: 18.8, muse_std: 26.0, muse_wonder: 26.0 }},
+      sub200: {{ claude_std: 54.0, claude_fable: 27.7, gemini_std: 52.0, gemini_carbon: 17.3, openai_std: 28.2, openai_astra: 18.8, muse_std: 26.0, muse_wonder: 26.0 }},
     }};
     const INPUT_SHARE = 0.85 / (0.85 + 5.0 * 0.15);
     const OUTPUT_SHARE = 1.0 - INPUT_SHARE;
@@ -372,6 +385,8 @@ def main() -> None:
         gemini_carbon: parseFloat(document.getElementById("sl_gemini_carbon").value),
         openai_std: parseFloat(document.getElementById("sl_openai_std").value),
         openai_astra: parseFloat(document.getElementById("sl_openai_astra").value),
+        muse_std: parseFloat(document.getElementById("sl_muse_std").value),
+        muse_wonder: parseFloat(document.getElementById("sl_muse_wonder").value),
         other: 1.0,
       }};
     }}
@@ -569,7 +584,7 @@ def main() -> None:
         }},
       ];
 
-      for (const pgrp of ["Anthropic", "Google", "OpenAI", "Other"]) {{
+      for (const pgrp of ["Anthropic", "Google", "OpenAI", "Muse", "Other"]) {{
         for (const isObs of [true, false]) {{
           const sub = rows.filter(r => r.pgrp === pgrp && (r.source === "Observed") === isObs);
           if (!sub.length) continue;
@@ -671,7 +686,7 @@ def main() -> None:
       recompute();
     }});
 
-    ["claude_std", "claude_fable", "gemini_std", "gemini_carbon", "openai_std", "openai_astra"].forEach(k => {{
+    ["claude_std", "claude_fable", "gemini_std", "gemini_carbon", "openai_std", "openai_astra", "muse_std", "muse_wonder"].forEach(k => {{
       document.getElementById("sl_" + k).addEventListener("input", e => {{
         document.getElementById("val_" + k).textContent = parseFloat(e.target.value).toFixed(1) + "x";
         recompute();

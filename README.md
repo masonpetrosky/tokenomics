@@ -209,7 +209,7 @@ python run_all.py   # Runs API analysis, Subscription analysis, and rebuilds doc
 ├── outputs/
 │   ├── arena_score_vs_cost_ranking.xlsx                # 93-row API workbook (4 sheets)
 │   ├── arena_score_vs_cost_ranking.png                 # API-cost two-panel figure
-│   ├── subscription_model_ranking.xlsx                 # 74-row subscription workbook (5 sheets)
+│   ├── subscription_model_ranking.xlsx                 # 79-row subscription workbook (5 sheets)
 │   ├── subscription_score_vs_cost_ranking.png          # $100/mo subscription two-panel figure
 │   └── subscription_tier_comparison.png                # $20 vs. $100 vs. $200 tier comparison chart
 ├── requirements.txt
