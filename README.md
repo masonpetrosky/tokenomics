@@ -2,7 +2,9 @@
 
 A reproducible statistical analysis of LLM intelligence-per-dollar across **93 model/effort configurations** (30 unique models: 36 observed on Arena + 57 imputed from Artificial Analysis benchmarks).
 
-> **Looking for consumer subscription pricing?** See the companion per-model subscription analysis for ChatGPT, Claude, and Gemini in [**`SUBSCRIPTIONS.md`**](SUBSCRIPTIONS.md).
+> **Interactive Explorer:** [**masonpetrosky.github.io/tokenomics**](https://masonpetrosky.github.io/tokenomics/) — hover points, toggle Observed-only / ±1 SE error bars, test prompt-caching hit rates, and drag per-model subscription subsidy sliders live.
+>
+> **Consumer Subscription Analysis:** See the companion per-model subscription report for ChatGPT, Claude, and Gemini in [**`SUBSCRIPTIONS.md`**](SUBSCRIPTIONS.md).
 
 ![Arena Score vs. Cost: Pareto-Frontier Curve & Value Residuals](outputs/arena_score_vs_cost_ranking.png)
 
@@ -43,6 +45,11 @@ The source workbook ([`data/Artificial Analysis vs. Arena Score and Cost.xlsx`](
 
 - **Why Pareto-Frontier Fitting:** Fitting on the 16 non-dominated models eliminates arbitrary outlier cutoffs and makes the benchmark curve completely immune to legacy or overpriced laggards. Power Law ($p = 0.1004$) is strictly increasing and concave on $(0, \infty)$ while capturing the statistically significant curvature ($p = 0.033$) along the frontier.
 
+### 3. Observed-Only Sensitivity, Uncertainty & Prompt-Caching Lens
+- **Observed-Only Validation:** Fitting the Power-Law frontier exclusively on the **36 observed rows** (15 observed-frontier configs) yields $R^2 = 0.9675$, $\text{RMSE} = 19.4$ Elo, and a **Spearman rank correlation of $\rho = 0.9511$** with the full 93-row frontier residuals (full table in the `Observed Sensitivity` sheet of [`outputs/arena_score_vs_cost_ranking.xlsx`](outputs/arena_score_vs_cost_ranking.xlsx)).
+- **Imputation Uncertainty (`Score_SE`):** Within-model fixed-effects residual SD is `14.25` Elo (slope SE `0.704`). Every imputed row carries a propagated `Score_SE` in the workbook and optional ±1 SE error bars in the [interactive dashboard](https://masonpetrosky.github.io/tokenomics/).
+- **Prompt-Caching Cost Lens (`Cached Cost (90% Hit)`):** Coding agents (`Claude Code`, `Codex`, `Antigravity`) typically run ~85% input / 15% output tokens with ~90% input cache hits. Applying published cache-read discounts (95% on Anthropic/Google/OpenAI, 90% on others) cuts effective API spend by ~45% (`Cached Cost (90% Hit)` column in the workbook, and adjustable 0–95% hit-rate slider in the dashboard).
+
 ---
 
 ## Pareto Frontier (16 Non-Dominated Configurations)
@@ -72,7 +79,7 @@ Configurations where no cheaper model achieves a higher Arena Score (ordered by 
 
 ## Full Ranking Relative to Frontier (All 93 Configurations)
 
-The complete formatted workbook is available at [`outputs/arena_score_vs_cost_ranking.xlsx`](outputs/arena_score_vs_cost_ranking.xlsx) (sheets: `Ranking`, `Pareto Frontier`, `Provider Summary`).
+The complete formatted workbook is available at [`outputs/arena_score_vs_cost_ranking.xlsx`](outputs/arena_score_vs_cost_ranking.xlsx) (sheets: `Ranking`, `Pareto Frontier`, `Provider Summary`, `Observed Sensitivity`).
 
 <details>
 <summary>Expand full 93-row ranking table</summary>
@@ -183,23 +190,28 @@ The complete formatted workbook is available at [`outputs/arena_score_vs_cost_ra
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python analyze.py
+python run_all.py   # Runs API analysis, Subscription analysis, and rebuilds docs/index.html
 ```
 
 ### Repository Structure
 
 ```text
 .
-├── analyze.py                                          # API-cost imputation, frontier curve fitting, and plotting
-├── analyze_subscriptions.py                            # Per-model subscription subsidy & frontier analysis
+├── run_all.py                                          # One-command pipeline for all analyses & dashboard
+├── analyze.py                                          # API-cost imputation, frontier fit, caching & sensitivity
+├── analyze_subscriptions.py                            # Per-model subscription subsidies & $20/$100/$200 tiers
+├── build_dashboard.py                                  # Generates self-contained docs/index.html
 ├── data/
 │   ├── Artificial Analysis vs. Arena Score and Cost.xlsx
-│   └── subscription_subsidies.xlsx                     # Measured per-model subsidy multipliers (Dec 2026)
+│   └── subscription_subsidies.xlsx                     # Measured per-model subsidy multipliers ($20/$100/$200)
+├── docs/
+│   └── index.html                                      # Live interactive GitHub Pages dashboard
 ├── outputs/
-│   ├── arena_score_vs_cost_ranking.xlsx                # Full 93-row API-cost ranking workbook
+│   ├── arena_score_vs_cost_ranking.xlsx                # 93-row API workbook (4 sheets)
 │   ├── arena_score_vs_cost_ranking.png                 # API-cost two-panel figure
-│   ├── subscription_model_ranking.xlsx                 # Full 74-row subscription-adjusted ranking workbook
-│   └── subscription_score_vs_cost_ranking.png          # Subscription-adjusted two-panel figure
+│   ├── subscription_model_ranking.xlsx                 # 74-row subscription workbook (5 sheets)
+│   ├── subscription_score_vs_cost_ranking.png          # $100/mo subscription two-panel figure
+│   └── subscription_tier_comparison.png                # $20 vs. $100 vs. $200 tier comparison chart
 ├── requirements.txt
 ├── LICENSE
 ├── README.md                                           # API-cost tokenomics report

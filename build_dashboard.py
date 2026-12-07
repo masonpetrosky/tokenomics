@@ -1,0 +1,683 @@
+"""
+Build self-contained interactive Plotly dashboard at docs/index.html for GitHub Pages.
+
+Reads outputs/arena_score_vs_cost_ranking.xlsx and data/subscription_subsidies.xlsx
+and embeds the dataset directly into docs/index.html so it runs client-side with zero
+backend dependencies.
+"""
+
+import json
+from pathlib import Path
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent
+API_XLSX = ROOT / "outputs" / "arena_score_vs_cost_ranking.xlsx"
+OUT_HTML = ROOT / "docs" / "index.html"
+
+
+def classify_family(model: str, provider: str) -> str:
+    if model.startswith("Claude Fable"):
+        return "claude_fable"
+    if provider == "Anthropic":
+        return "claude_std"
+    if model.startswith("Gemini 4 Carbon"):
+        return "gemini_carbon"
+    if provider == "Google":
+        return "gemini_std"
+    if model.startswith("GPT-6 Astra") or model.startswith("GPT-6.2 Astra"):
+        return "openai_astra"
+    if provider == "OpenAI":
+        return "openai_std"
+    return "other"
+
+
+def main() -> None:
+    OUT_HTML.parent.mkdir(parents=True, exist_ok=True)
+    df = pd.read_excel(API_XLSX, sheet_name="Ranking")
+
+    records = []
+    for _, r in df.iterrows():
+        prov = str(r["Provider"])
+        model = str(r["Model"])
+        records.append(
+            {
+                "model": model,
+                "provider": prov,
+                "pgrp": prov if prov in ("Anthropic", "Google", "OpenAI") else "Other",
+                "family": classify_family(model, prov),
+                "effort": str(r["Effort"]),
+                "api_cost": round(float(r["Arena Cost"]), 4),
+                "score": float(r["Arena Score"]),
+                "se": round(float(r["Score_SE"]), 1),
+                "source": str(r["Source"]),
+                "cache_disc": 0.95 if prov in ("Anthropic", "Google", "OpenAI") else 0.90,
+            }
+        )
+
+    data_json = json.dumps(records)
+
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tokenomics — Interactive LLM Value Explorer</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root {{
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #0f766e;
+      --anth: #d95f02;
+      --goog: #1b78d0;
+      --oai: #1b9e77;
+      --oth: #7570b3;
+    }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }}
+    header {{
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 1.25rem 1.5rem;
+      border-bottom: 1px solid #1e293b;
+    }}
+    header .wrap {{
+      max-width: 1360px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }}
+    header h1 {{ margin: 0; font-size: 1.35rem; letter-spacing: -0.02em; }}
+    header p {{ margin: 0.2rem 0 0; color: #94a3b8; font-size: 0.9rem; }}
+    header a {{
+      color: #5eead4;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.88rem;
+      margin-left: 1rem;
+    }}
+    header a:hover {{ text-decoration: underline; }}
+    main {{ max-width: 1360px; margin: 1.25rem auto 3rem; padding: 0 1.25rem; }}
+    .card {{
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.2rem;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      margin-bottom: 1rem;
+    }}
+    .mode-bar {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      justify-content: space-between;
+    }}
+    .btn-group {{ display: flex; flex-wrap: wrap; gap: 0.4rem; }}
+    .mode-btn {{
+      border: 1px solid var(--border);
+      background: #f1f5f9;
+      color: var(--text);
+      padding: 0.48rem 0.85rem;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.15s;
+    }}
+    .mode-btn:hover {{ background: #e2e8f0; }}
+    .mode-btn.active {{
+      background: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }}
+    .toggles {{ display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; font-size: 0.86rem; }}
+    .toggles label {{ display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }}
+    .sliders-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 0.75rem 1.2rem;
+      margin-top: 0.9rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--border);
+    }}
+    .slider-item label {{
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 0.2rem;
+    }}
+    .slider-item input[type="range"] {{ width: 100%; accent-color: var(--accent); }}
+    .kpis {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.85rem;
+      margin-bottom: 1rem;
+    }}
+    .kpi {{
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+    }}
+    .kpi .k-label {{ font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700; }}
+    .kpi .k-val {{ font-size: 1.25rem; font-weight: 700; margin-top: 0.2rem; color: var(--text); }}
+    .kpi .k-sub {{ font-size: 0.8rem; color: var(--muted); margin-top: 0.1rem; }}
+    #chart {{ width: 100%; height: 570px; }}
+    .table-head {{
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 0.75rem;
+    }}
+    .table-head input {{
+      padding: 0.45rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.86rem;
+      min-width: 240px;
+    }}
+    .table-wrap {{ overflow-x: auto; max-height: 520px; overflow-y: auto; }}
+    table {{ width: 100%; border-collapse: collapse; font-size: 0.85rem; }}
+    th, td {{ padding: 0.5rem 0.65rem; text-align: left; border-bottom: 1px solid #f1f5f9; white-space: nowrap; }}
+    th {{ position: sticky; top: 0; background: #0f172a; color: #ffffff; font-weight: 600; z-index: 2; }}
+    tr:hover td {{ background: #f8fafc; }}
+    .num {{ text-align: right; font-variant-numeric: tabular-nums; }}
+    .pos {{ color: #0f766e; font-weight: 700; }}
+    .neg {{ color: #be123c; font-weight: 600; }}
+    .badge {{
+      display: inline-block;
+      padding: 0.12rem 0.45rem;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+    }}
+    .b-par {{ background: #ccfbf1; color: #115e59; }}
+    .b-obs {{ background: #e0f2fe; color: #075985; }}
+    .b-est {{ background: #f1f5f9; color: #475569; }}
+    .hidden {{ display: none !important; }}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div>
+        <h1>Tokenomics: Interactive LLM Value Explorer</h1>
+        <p>Arena Score vs. Cost across 93 model/effort configurations — live Pareto frontier, prompt caching, and per-model subscription subsidies</p>
+      </div>
+      <div>
+        <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
+        <a href="https://github.com/masonpetrosky/tokenomics/blob/main/SUBSCRIPTIONS.md" target="_blank">Subscriptions Report</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="mode-bar">
+        <div class="btn-group" id="modeButtons">
+          <button class="mode-btn active" data-mode="api">API Pricing (All 93)</button>
+          <button class="mode-btn" data-mode="cached">API + Prompt Caching</button>
+          <button class="mode-btn" data-mode="sub20">Sub: $20/mo</button>
+          <button class="mode-btn" data-mode="sub100">Sub: $100/mo</button>
+          <button class="mode-btn" data-mode="sub200">Sub: $200/mo</button>
+        </div>
+        <div class="toggles">
+          <label><input type="checkbox" id="obsOnly" /> Observed Only (n=36)</label>
+          <label><input type="checkbox" id="showSE" /> Show ±1 SE Error Bars</label>
+          <label><input type="checkbox" class="prov-chk" value="Anthropic" checked /> Anthropic</label>
+          <label><input type="checkbox" class="prov-chk" value="Google" checked /> Google</label>
+          <label><input type="checkbox" class="prov-chk" value="OpenAI" checked /> OpenAI</label>
+          <label><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
+        </div>
+      </div>
+
+      <div id="cacheControl" class="sliders-grid hidden">
+        <div class="slider-item">
+          <label>Prompt Cache Hit Rate <span id="valCacheHit">90%</span></label>
+          <input type="range" id="cacheHit" min="0" max="95" step="5" value="90" />
+        </div>
+      </div>
+
+      <div id="subControls" class="sliders-grid hidden">
+        <div class="slider-item">
+          <label>Claude Opus / Sonnet / Haiku <span id="val_claude_std">54.1x</span></label>
+          <input type="range" id="sl_claude_std" min="1" max="80" step="0.5" value="54.1" />
+        </div>
+        <div class="slider-item">
+          <label>Claude Fable 5.2 / 5.1 <span id="val_claude_fable">27.7x</span></label>
+          <input type="range" id="sl_claude_fable" min="1" max="80" step="0.5" value="27.7" />
+        </div>
+        <div class="slider-item">
+          <label>Gemini Neon / Hydrogen / Argon <span id="val_gemini_std">26.0x</span></label>
+          <input type="range" id="sl_gemini_std" min="1" max="80" step="0.5" value="26.0" />
+        </div>
+        <div class="slider-item">
+          <label>Gemini 4 Carbon <span id="val_gemini_carbon">8.7x</span></label>
+          <input type="range" id="sl_gemini_carbon" min="1" max="80" step="0.5" value="8.7" />
+        </div>
+        <div class="slider-item">
+          <label>OpenAI Sol / Terra / Luna <span id="val_openai_std">28.2x</span></label>
+          <input type="range" id="sl_openai_std" min="1" max="80" step="0.5" value="28.2" />
+        </div>
+        <div class="slider-item">
+          <label>OpenAI Astra (6 / 6.2) <span id="val_openai_astra">18.8x</span></label>
+          <input type="range" id="sl_openai_astra" min="1" max="80" step="0.5" value="18.8" />
+        </div>
+      </div>
+    </section>
+
+    <section class="kpis">
+      <div class="kpi">
+        <div class="k-label">#1 Relative to Frontier</div>
+        <div class="k-val" id="kpiTopModel">—</div>
+        <div class="k-sub" id="kpiTopSub">—</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Frontier Curve Fit</div>
+        <div class="k-val" id="kpiFit">—</div>
+        <div class="k-sub" id="kpiFitSub">—</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Pareto Frontier Configs</div>
+        <div class="k-val" id="kpiPareto">—</div>
+        <div class="k-sub" id="kpiCountSub">—</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Closest Provider (Mean vs. Frontier)</div>
+        <div class="k-val" id="kpiProv">—</div>
+        <div class="k-sub" id="kpiProvSub">—</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div id="chart"></div>
+    </section>
+
+    <section class="card">
+      <div class="table-head">
+        <h3 style="margin:0;font-size:1.05rem;">Live Ranking Relative to Pareto Frontier</h3>
+        <input type="text" id="searchBox" placeholder="Filter by model, provider, or effort..." />
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="num">Rank</th>
+              <th>Model</th>
+              <th>Provider</th>
+              <th>Effort</th>
+              <th class="num">Effective Cost</th>
+              <th class="num">Arena Score</th>
+              <th class="num">Frontier Expected</th>
+              <th class="num">Elo vs. Frontier</th>
+              <th>Source</th>
+              <th>Pareto</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const RAW_DATA = {data_json};
+    const COLORS = {{ Anthropic: "#D95F02", Google: "#1B78D0", OpenAI: "#1B9E77", Other: "#7570B3" }};
+    const TIER_PRESETS = {{
+      sub20:  {{ claude_std: 35.5, claude_fable: 1.0,  gemini_std: 26.0, gemini_carbon: 1.0,  openai_std: 28.2, openai_astra: 18.8 }},
+      sub100: {{ claude_std: 54.1, claude_fable: 27.7, gemini_std: 26.0, gemini_carbon: 8.7,  openai_std: 28.2, openai_astra: 18.8 }},
+      sub200: {{ claude_std: 54.0, claude_fable: 27.7, gemini_std: 52.0, gemini_carbon: 17.3, openai_std: 28.2, openai_astra: 18.8 }},
+    }};
+    const INPUT_SHARE = 0.85 / (0.85 + 5.0 * 0.15);
+    const OUTPUT_SHARE = 1.0 - INPUT_SHARE;
+
+    let currentMode = "api";
+    let currentRows = [];
+
+    function getSliderSubs() {{
+      return {{
+        claude_std: parseFloat(document.getElementById("sl_claude_std").value),
+        claude_fable: parseFloat(document.getElementById("sl_claude_fable").value),
+        gemini_std: parseFloat(document.getElementById("sl_gemini_std").value),
+        gemini_carbon: parseFloat(document.getElementById("sl_gemini_carbon").value),
+        openai_std: parseFloat(document.getElementById("sl_openai_std").value),
+        openai_astra: parseFloat(document.getElementById("sl_openai_astra").value),
+        other: 1.0,
+      }};
+    }}
+
+    function setSliders(preset) {{
+      Object.entries(preset).forEach(([k, v]) => {{
+        const el = document.getElementById("sl_" + k);
+        if (el) {{
+          el.value = v;
+          document.getElementById("val_" + k).textContent = v.toFixed(1) + "x";
+        }}
+      }});
+    }}
+
+    function fitPowerLawOrSemiLog(paretoRows) {{
+      const xs = paretoRows.map(r => r.eff_cost);
+      const lxs = xs.map(x => Math.log(x));
+      const ys = paretoRows.map(r => r.score);
+      const n = ys.length;
+      const yMean = ys.reduce((a, b) => a + b, 0) / n;
+      const tss = ys.reduce((s, y) => s + (y - yMean) ** 2, 0) || 1;
+
+      // Semi-log OLS
+      const lxMean = lxs.reduce((a, b) => a + b, 0) / n;
+      let num = 0, den = 0;
+      for (let i = 0; i < n; i++) {{
+        num += (lxs[i] - lxMean) * (ys[i] - yMean);
+        den += (lxs[i] - lxMean) ** 2;
+      }}
+      const bSemi = den > 0 ? num / den : 0;
+      const aSemi = yMean - bSemi * lxMean;
+      const rssSemi = ys.reduce((s, y, i) => s + (y - (aSemi + bSemi * lxs[i])) ** 2, 0);
+      const r2Semi = 1 - rssSemi / tss;
+      const rmseSemi = Math.sqrt(rssSemi / n);
+
+      // Grid-search Power Law p in [0.02, 0.35] with exact linear OLS for (a, b)
+      let bestPow = {{ p: 0.1, a: aSemi, b: bSemi, rss: Infinity, r2: -1, rmse: Infinity }};
+      for (let p = 0.02; p <= 0.35; p += 0.005) {{
+        const z = xs.map(x => Math.pow(x, p));
+        const zMean = z.reduce((a, b) => a + b, 0) / n;
+        let zNum = 0, zDen = 0;
+        for (let i = 0; i < n; i++) {{
+          zNum += (z[i] - zMean) * (ys[i] - yMean);
+          zDen += (z[i] - zMean) ** 2;
+        }}
+        if (zDen <= 0) continue;
+        const b = zNum / zDen;
+        if (b <= 0) continue;
+        const a = yMean - b * zMean;
+        const rss = ys.reduce((s, y, i) => s + (y - (a + b * z[i])) ** 2, 0);
+        if (rss < bestPow.rss) {{
+          bestPow = {{ p, a, b, rss, r2: 1 - rss / tss, rmse: Math.sqrt(rss / n) }};
+        }}
+      }}
+
+      if (bestPow.r2 > r2Semi + 0.004 && n >= 5) {{
+        return {{
+          kind: "power",
+          r2: bestPow.r2,
+          rmse: bestPow.rmse,
+          label: `${{bestPow.a.toFixed(1)}} + ${{bestPow.b.toFixed(1)}}·C^${{bestPow.p.toFixed(3)}}`,
+          predict: c => bestPow.a + bestPow.b * Math.pow(c, bestPow.p),
+        }};
+      }}
+      return {{
+        kind: "semilog",
+        r2: r2Semi,
+        rmse: rmseSemi,
+        label: `${{aSemi.toFixed(1)}} + ${{bSemi.toFixed(1)}}·ln(C)`,
+        predict: c => aSemi + bSemi * Math.log(c),
+      }};
+    }}
+
+    function recompute() {{
+      const obsOnly = document.getElementById("obsOnly").checked;
+      const showSE = document.getElementById("showSE").checked;
+      const activeProvs = new Set(
+        Array.from(document.querySelectorAll(".prov-chk:checked")).map(c => c.value)
+      );
+      const isSub = currentMode.startsWith("sub");
+      const hitRate = parseFloat(document.getElementById("cacheHit").value) / 100.0;
+      const subs = getSliderSubs();
+
+      let rows = RAW_DATA.filter(r => {{
+        if (obsOnly && r.source !== "Observed") return false;
+        if (!activeProvs.has(r.pgrp)) return false;
+        if (isSub && r.pgrp === "Other") return false;
+        return true;
+      }}).map(r => {{
+        let eff_cost = r.api_cost;
+        let mult = 1.0;
+        if (currentMode === "cached") {{
+          eff_cost = r.api_cost * (OUTPUT_SHARE + INPUT_SHARE * ((1 - hitRate) + hitRate * (1 - r.cache_disc)));
+        }} else if (isSub) {{
+          mult = subs[r.family] || 1.0;
+          eff_cost = r.api_cost / mult;
+        }}
+        return {{ ...r, eff_cost, mult }};
+      }});
+
+      // Compute Pareto frontier
+      const sortedCost = [...rows].sort((a, b) => a.eff_cost - b.eff_cost || b.score - a.score);
+      let bestScore = -Infinity;
+      const paretoSet = new Set();
+      for (const r of sortedCost) {{
+        if (r.score > bestScore) {{
+          paretoSet.add(r.model + "|" + r.effort);
+          bestScore = r.score;
+        }}
+      }}
+      rows.forEach(r => r.pareto = paretoSet.has(r.model + "|" + r.effort));
+
+      const paretoRows = rows.filter(r => r.pareto).sort((a, b) => a.eff_cost - b.eff_cost);
+      const fit = fitPowerLawOrSemiLog(paretoRows.length >= 3 ? paretoRows : rows);
+
+      rows.forEach(r => {{
+        r.expected = fit.predict(r.eff_cost);
+        r.sae = r.score - r.expected;
+      }});
+      rows.sort((a, b) => b.sae - a.sae);
+      rows.forEach((r, idx) => r.rank = idx + 1);
+      currentRows = rows;
+
+      // KPIs
+      if (rows.length > 0) {{
+        const top = rows[0];
+        document.getElementById("kpiTopModel").textContent = `${{top.model}} (${{top.effort}})`;
+        document.getElementById("kpiTopSub").textContent = `${{top.sae >= 0 ? "+" : ""}}${{top.sae.toFixed(1)}} Elo vs. frontier • Score ${{top.score}}`;
+        document.getElementById("kpiFit").textContent = `R² = ${{fit.r2.toFixed(4)}}`;
+        document.getElementById("kpiFitSub").textContent = `${{fit.label}} (RMSE ±${{fit.rmse.toFixed(1)}} Elo)`;
+        document.getElementById("kpiPareto").textContent = `${{paretoRows.length}} configs`;
+        document.getElementById("kpiCountSub").textContent = `out of ${{rows.length}} displayed`;
+
+        const provMap = {{}};
+        rows.forEach(r => {{
+          if (!provMap[r.pgrp]) provMap[r.pgrp] = [];
+          provMap[r.pgrp].push(r.sae);
+        }});
+        const provBest = Object.entries(provMap)
+          .map(([p, arr]) => [p, arr.reduce((a, b) => a + b, 0) / arr.length])
+          .sort((a, b) => b[1] - a[1])[0];
+        document.getElementById("kpiProv").textContent = provBest[0];
+        document.getElementById("kpiProvSub").textContent = `Mean ${{provBest[1] >= 0 ? "+" : ""}}${{provBest[1].toFixed(1)}} Elo vs. frontier`;
+      }}
+
+      renderPlot(rows, paretoRows, fit, showSE, isSub);
+      renderTable();
+    }}
+
+    function fmtCost(c) {{
+      if (c < 0.01) return "$" + c.toFixed(4);
+      if (c < 0.1) return "$" + c.toFixed(3);
+      return "$" + c.toFixed(2);
+    }}
+
+    function renderPlot(rows, paretoRows, fit, showSE, isSub) {{
+      const minC = Math.min(...rows.map(r => r.eff_cost)) * 0.8;
+      const maxC = Math.max(...rows.map(r => r.eff_cost)) * 1.25;
+      const gridX = [], gridY = [], gridUp = [], gridDn = [];
+      for (let i = 0; i <= 120; i++) {{
+        const c = Math.exp(Math.log(minC) + (i / 120) * (Math.log(maxC) - Math.log(minC)));
+        const y = fit.predict(c);
+        gridX.push(c);
+        gridY.push(y);
+        gridUp.push(y + fit.rmse);
+        gridDn.push(y - fit.rmse);
+      }}
+
+      const traces = [
+        {{
+          x: [...gridX, ...[...gridX].reverse()],
+          y: [...gridUp, ...[...gridDn].reverse()],
+          fill: "toself",
+          fillcolor: "rgba(203, 213, 225, 0.35)",
+          line: {{ color: "transparent" }},
+          name: `±1 Frontier RMSE (±${{fit.rmse.toFixed(0)}} Elo)`,
+          hoverinfo: "skip",
+          type: "scatter",
+        }},
+        {{
+          x: gridX,
+          y: gridY,
+          mode: "lines",
+          line: {{ color: "#1E293B", width: 2.5 }},
+          name: `Frontier Curve (${{fit.kind === "power" ? "Power-Law" : "Semi-Log"}})`,
+          hoverinfo: "skip",
+        }},
+        {{
+          x: paretoRows.map(r => r.eff_cost),
+          y: paretoRows.map(r => r.score),
+          mode: "lines",
+          line: {{ color: "#0F766E", width: 1.6, dash: "dash" }},
+          name: `Pareto Frontier (${{paretoRows.length}})`,
+          hoverinfo: "skip",
+        }},
+      ];
+
+      for (const pgrp of ["Anthropic", "Google", "OpenAI", "Other"]) {{
+        for (const isObs of [true, false]) {{
+          const sub = rows.filter(r => r.pgrp === pgrp && (r.source === "Observed") === isObs);
+          if (!sub.length) continue;
+          const trace = {{
+            x: sub.map(r => r.eff_cost),
+            y: sub.map(r => r.score),
+            mode: "markers",
+            type: "scatter",
+            name: `${{pgrp}} (${{isObs ? "Obs" : "Est"}})`,
+            marker: {{
+              size: isObs ? 10 : 8.5,
+              color: isObs ? COLORS[pgrp] : "rgba(255,255,255,0.85)",
+              line: {{ color: isObs ? "#ffffff" : COLORS[pgrp], width: isObs ? 1.2 : 2 }},
+            }},
+            text: sub.map(r =>
+              `<b>${{r.model}} (${{r.effort}})</b><br>` +
+              `Provider: ${{r.provider}} | ${{r.source}}${{r.se > 0 ? ` (±${{r.se}} Elo SE)` : ""}}<br>` +
+              `Arena Score: <b>${{r.score}}</b> (Expected: ${{r.expected.toFixed(1)}})<br>` +
+              `Elo vs. Frontier: <b>${{r.sae >= 0 ? "+" : ""}}${{r.sae.toFixed(1)}}</b> (Rank #${{r.rank}})<br>` +
+              `Effective Cost: <b>${{fmtCost(r.eff_cost)}}</b>` +
+              (isSub ? ` (API ${{fmtCost(r.api_cost)}} / ${{r.mult.toFixed(1)}}x)` : "") +
+              (r.pareto ? "<br><b>★ Pareto Frontier</b>" : "")
+            ),
+            hoverinfo: "text",
+          }};
+          if (showSE && !isObs) {{
+            trace.error_y = {{
+              type: "data",
+              array: sub.map(r => r.se),
+              visible: true,
+              color: COLORS[pgrp],
+              thickness: 1.1,
+              width: 3,
+              opacity: 0.55,
+            }};
+          }}
+          traces.push(trace);
+        }}
+      }}
+
+      const xTitle = isSub
+        ? "Effective Subscription Cost per Arena Benchmark (USD, log scale)"
+        : (currentMode === "cached"
+            ? "Prompt-Cached Coding-Agent Cost per Arena Benchmark (USD, log scale)"
+            : "API Arena Cost (USD, log scale)");
+
+      Plotly.newPlot("chart", traces, {{
+        xaxis: {{ type: "log", title: xTitle, gridcolor: "#e2e8f0", tickprefix: "$" }},
+        yaxis: {{ title: "Arena Score (Elo)", gridcolor: "#e2e8f0", range: [985, 1465] }},
+        margin: {{ l: 64, r: 24, t: 20, b: 56 }},
+        legend: {{ orientation: "h", y: -0.18, x: 0, font: {{ size: 11 }} }},
+        hovermode: "closest",
+        paper_bgcolor: "#ffffff",
+        plot_bgcolor: "#ffffff",
+      }}, {{ responsive: true, displaylogo: false }});
+    }}
+
+    function renderTable() {{
+      const q = document.getElementById("searchBox").value.trim().toLowerCase();
+      const filtered = q
+        ? currentRows.filter(r =>
+            r.model.toLowerCase().includes(q) ||
+            r.provider.toLowerCase().includes(q) ||
+            r.effort.toLowerCase().includes(q)
+          )
+        : currentRows;
+
+      document.getElementById("tableBody").innerHTML = filtered.map(r => `
+        <tr>
+          <td class="num">${{r.rank}}</td>
+          <td><b>${{r.model}}</b></td>
+          <td>${{r.provider}}</td>
+          <td>${{r.effort}}</td>
+          <td class="num">${{fmtCost(r.eff_cost)}}</td>
+          <td class="num">${{r.score}}</td>
+          <td class="num">${{r.expected.toFixed(1)}}</td>
+          <td class="num ${{r.sae >= 0 ? "pos" : "neg"}}">${{r.sae >= 0 ? "+" : ""}}${{r.sae.toFixed(1)}}</td>
+          <td><span class="badge ${{r.source === "Observed" ? "b-obs" : "b-est"}}">${{r.source}}</span></td>
+          <td>${{r.pareto ? '<span class="badge b-par">Pareto</span>' : ""}}</td>
+        </tr>
+      `).join("");
+    }}
+
+    // Wire events
+    document.querySelectorAll(".mode-btn").forEach(btn => {{
+      btn.addEventListener("click", () => {{
+        document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentMode = btn.dataset.mode;
+        document.getElementById("cacheControl").classList.toggle("hidden", currentMode !== "cached");
+        document.getElementById("subControls").classList.toggle("hidden", !currentMode.startsWith("sub"));
+        if (TIER_PRESETS[currentMode]) setSliders(TIER_PRESETS[currentMode]);
+        recompute();
+      }});
+    }});
+
+    document.getElementById("cacheHit").addEventListener("input", e => {{
+      document.getElementById("valCacheHit").textContent = e.target.value + "%";
+      recompute();
+    }});
+
+    ["claude_std", "claude_fable", "gemini_std", "gemini_carbon", "openai_std", "openai_astra"].forEach(k => {{
+      document.getElementById("sl_" + k).addEventListener("input", e => {{
+        document.getElementById("val_" + k).textContent = parseFloat(e.target.value).toFixed(1) + "x";
+        recompute();
+      }});
+    }});
+
+    document.getElementById("obsOnly").addEventListener("change", recompute);
+    document.getElementById("showSE").addEventListener("change", recompute);
+    document.querySelectorAll(".prov-chk").forEach(chk => chk.addEventListener("change", recompute));
+    document.getElementById("searchBox").addEventListener("input", renderTable);
+
+    recompute();
+  </script>
+</body>
+</html>
+"""
+    OUT_HTML.write_text(html, encoding="utf-8")
+    print(f"Wrote {OUT_HTML.relative_to(ROOT)} ({len(records)} configs embedded)")
+
+
+if __name__ == "__main__":
+    main()

@@ -2,6 +2,8 @@
 
 A companion analysis to the [API-cost study](README.md) evaluating all **74 individual Anthropic, Google, and OpenAI model/effort configurations** under **empirically measured per-model subscription subsidization** rather than raw API list prices.
 
+> **Interactive Explorer:** Test `$20/mo`, `$100/mo`, `$200/mo`, or custom subsidy sliders live at [**masonpetrosky.github.io/tokenomics**](https://masonpetrosky.github.io/tokenomics/).
+
 Because AI labs do **not** subsidize all of their own models equally—Anthropic subsidizes `Claude Opus 5.5` roughly **2× deeper** than `Claude Fable 5.2`, Google burns quota **3× faster** on `Gemini 4 Carbon` than `Gemini 4 Neon`, and OpenAI burns quota **~1.5× faster** on `GPT-6 / 6.2 Astra` than `GPT-6.1 / 6.2 Sol`—the intelligence-per-dollar ranking shifts dramatically once you move from API billing to flat-rate subscriptions.
 
 ![Subscription-Adjusted Arena Score vs. Cost](outputs/subscription_score_vs_cost_ranking.png)
@@ -29,7 +31,21 @@ Measured from public community telemetry ([MulletIQ](https://mulletiq.com), [Wok
 | **Google** | `Gemini 4 Neon`, `Hydrogen`, `Argon`, `3.8 Flash` | $600 / wk | **26.0×** | **3.85¢** | Antigravity `/usage` telemetry (`$1.20` per 1% on Pro × 5× Ultra) |
 | **Google** | `Gemini 4 Carbon` | $200 / wk | **8.7×** | **11.54¢** | Antigravity `/usage` telemetry (`$0.40` per 1% on Pro × 5×; **3× burn vs. Neon**) |
 
-> **Tier Sensitivity Note:** On **Google AI Ultra 20x (`$199.99/mo`)**, Google gives 4× the quota of Ultra 5x for 2× the price—doubling Google's subsidy to **52.0×** for `Neon`/`Hydrogen` (matching Anthropic's Opus pool) and **17.3×** for `Carbon`. On **Claude Pro (`$20/mo`)**, Wokey measured `$164/wk` (`35.5×` subsidy on Opus/Sonnet/Haiku, with Fable pay-as-you-go).
+> **Tier Sensitivity Note:** See the dedicated **`$20/mo` vs. `$100/mo` vs. `$200/mo`** comparison directly below—moving from `$100` to `$200` flips the `#1` value model from `Claude Fable 5.2` to `Gemini 4 Neon`.
+
+---
+
+## Tier Sensitivity: `$20/mo` vs. `$100/mo` vs. `$200/mo`
+
+![Subscription Tier Sensitivity: Top 10 Models across $20, $100, and $200 tiers](outputs/subscription_tier_comparison.png)
+
+Because each provider scales quotas and unlocks models differently across price tiers, the top value pick depends on which tier you buy (full side-by-side table in the `Tier Comparison` sheet of [`outputs/subscription_model_ranking.xlsx`](outputs/subscription_model_ranking.xlsx)):
+
+| Tier | Plans Compared | Key Structural Difference | #1 Model vs. Tier Frontier | Runner-Up |
+| --- | --- | --- | --- | --- |
+| **`$20/mo`** | Claude Pro (`$20`), Google AI Pro (`$19.99`), ChatGPT Plus (`$20`) | `Claude Fable 5.2` & `Gemini 4 Carbon` are excluded/PAYG (`1×`); `Claude Opus 5.5` sits at `35.5×` | **`Claude Opus 5.5 (xhigh)`** (`+63.0`) | `Gemini 4 Neon (high)` (`+54.6`) |
+| **`$100/mo`** | Claude Max (`$100`), Google AI Ultra 5x (`$99.99`), ChatGPT Pro 100 (`$100`) | `Claude Fable 5.2` unlocks at `27.7×`; `Opus 5.5` jumps to `54.1×`; `Carbon` unlocks at `8.7×` | **`Claude Fable 5.2 (medium)`** (`+34.3`) | `Claude Fable 5.2 (low)` (`+33.3`) |
+| **`$200/mo`** | Claude Ultra (`$200`), Google AI Ultra 20x (`$199.99`), ChatGPT Pro 200 (`$200`) | `Google AI Ultra 20x` gives **4× Ultra 5x quota for 2× price**, doubling Google's subsidy to **`52.0×` Neon** (`17.3×` Carbon) | **`Gemini 4 Neon (medium)`** (`+37.3`) | `GPT-6 Luna (low)` (`+29.8`) / `Gemini 4 Neon (high)` (`+25.8`) |
 
 ---
 
@@ -59,7 +75,7 @@ Measured from public community telemetry ([MulletIQ](https://mulletiq.com), [Wok
 
 ## Full Subscription-Adjusted Ranking (All 74 Configurations)
 
-`Δ Rank` is the rank change moving from the 3-provider API frontier ranking to the subscription-adjusted frontier ranking (`+` = improved under subscription pricing). Complete workbook (sheets: `Ranking`, `Pareto Frontier`, `Provider Summary`, `Subsidy Multipliers`): [`outputs/subscription_model_ranking.xlsx`](outputs/subscription_model_ranking.xlsx).
+`Δ Rank` is the rank change moving from the 3-provider API frontier ranking to the subscription-adjusted frontier ranking (`+` = improved under subscription pricing). Complete workbook (sheets: `Ranking`, `Pareto Frontier`, `Tier Comparison`, `Provider Summary`, `Subsidy Multipliers`): [`outputs/subscription_model_ranking.xlsx`](outputs/subscription_model_ranking.xlsx).
 
 <details open>
 <summary>All 74 configurations ranked relative to the Subscription Frontier</summary>
@@ -148,6 +164,5 @@ Measured from public community telemetry ([MulletIQ](https://mulletiq.com), [Wok
 ## Reproducing the Analysis
 
 ```bash
-python analyze.py                # Generates outputs/arena_score_vs_cost_ranking.xlsx
-python analyze_subscriptions.py  # Applies per-model subsidies & generates Excel workbook + chart
+python run_all.py                # Rebuilds API workbook, Subscription workbook, all charts & docs/index.html
 ```

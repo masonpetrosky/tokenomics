@@ -1,16 +1,14 @@
 """
 Tokenomics (Subscription-Adjusted): Individual Model Arena Score vs. Effective Subscription Cost.
 
-Applies empirically measured per-model subscription subsidy multipliers (at the
-normalized $100/month power-user tier: Claude Max $100, ChatGPT Pro 100 $100,
-and Google AI Ultra 5x $99.99) to all 74 Anthropic, OpenAI, and Google
-model/effort configurations from outputs/arena_score_vs_cost_ranking.csv.
-
-Effective Subscription Cost = API Arena Cost / Subsidy Multiplier
+Applies empirically measured per-model subscription subsidy multipliers across
+three consumer tier baselines ($20/mo, $100/mo, and $200/mo) to all 74
+Anthropic, OpenAI, and Google configurations from outputs/arena_score_vs_cost_ranking.xlsx.
 
 Outputs:
-  - outputs/subscription_model_ranking.xlsx
-  - outputs/subscription_score_vs_cost_ranking.png
+  - outputs/subscription_model_ranking.xlsx (Ranking, Pareto Frontier, Provider Summary, Tier Comparison, Subsidy Multipliers)
+  - outputs/subscription_score_vs_cost_ranking.png ($100/mo baseline two-panel figure)
+  - outputs/subscription_tier_comparison.png ($20 vs $100 vs $200 tier comparison chart)
 """
 
 from pathlib import Path
@@ -48,7 +46,6 @@ def compute_pareto(df: pd.DataFrame, cost_col: str, score_col: str) -> pd.Series
 
 
 def match_subsidy(model_name: str, sub_rules: pd.DataFrame) -> pd.Series:
-    # Match longest prefix first so "Claude Fable" matches before "Claude"
     matches = sub_rules[
         sub_rules["Model_Prefix"].apply(lambda pref: model_name.startswith(pref))
     ]
@@ -57,34 +54,12 @@ def match_subsidy(model_name: str, sub_rules: pd.DataFrame) -> pd.Series:
     return matches.iloc[matches["Model_Prefix"].str.len().argmax()]
 
 
-def main() -> None:
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    api_df = pd.read_excel(API_RANKING_PATH, sheet_name="Ranking")
-    sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
-
-    # Filter to the 3 major subscription providers (Anthropic, OpenAI, Google)
-    df = api_df[api_df["Provider"].isin(["Anthropic", "OpenAI", "Google"])].copy()
-    df = df.reset_index(drop=True)
-
-    # Re-rank within the 74-model 3-provider API subset for clean API vs Sub rank shift
-    df["API_Rank_3P"] = (
-        df["Score Above Expected"].rank(ascending=False, method="first").astype(int)
-    )
-
-    multipliers, weekly_eqs, tier_labels = [], [], []
-    for m in df["Model"]:
-        rule = match_subsidy(m, sub_rules)
-        multipliers.append(rule["Subsidy_Multiplier"])
-        weekly_eqs.append(rule["Weekly_API_Equiv_USD"])
-        tier_labels.append(rule["Tier_Baseline"])
-
-    df["Subsidy_Multiplier"] = multipliers
-    df["Weekly_API_Equiv_USD"] = weekly_eqs
+def fit_tier(df_base: pd.DataFrame, sub_rules: pd.DataFrame, mult_col: str) -> tuple[pd.DataFrame, tuple]:
+    df = df_base.copy()
+    df["Subsidy_Multiplier"] = [match_subsidy(m, sub_rules)[mult_col] for m in df["Model"]]
     df["Sub_Cost"] = df["Arena Cost"] / df["Subsidy_Multiplier"]
     df["Sub_Pareto"] = compute_pareto(df, "Sub_Cost", "Arena Score")
 
-    # Fit expected frontier curve on the Subscription-Adjusted Pareto Frontier
     pareto_df = df[df["Sub_Pareto"]].copy()
     x_p = pareto_df["Sub_Cost"].values
     lx_p = np.log(x_p)
@@ -100,7 +75,7 @@ def main() -> None:
         power_law,
         x_p,
         y_p,
-        p0=[800, 750, 0.08],
+        p0=[500, 1000, 0.08],
         bounds=([-np.inf, 0, 0.01], [np.inf, np.inf, 1.5]),
         maxfev=10000,
     )
@@ -108,182 +83,23 @@ def main() -> None:
     r2_pow = 1 - np.sum((y_p - yh_pow_p) ** 2) / tss_p
     rmse_pow = np.sqrt(np.mean((y_p - yh_pow_p) ** 2))
 
-    print(
-        f"Subscription-Adjusted Pareto Frontier (n = {len(pareto_df)} frontier of {len(df)} configs):"
-    )
-    print(
-        f"  Semi-Log:  Score = {p_semi[1]:.2f} + {p_semi[0]:.2f} * ln(Sub_Cost)  "
-        f"[R2 = {r2_semi:.4f}, RMSE = {rmse_semi:.2f}]"
-    )
-    print(
-        f"  Power Law: Score = {popt_pow[0]:.2f} + {popt_pow[1]:.2f} * Sub_Cost^{popt_pow[2]:.4f}  "
-        f"[R2 = {r2_pow:.4f}, RMSE = {rmse_pow:.2f}]\n"
-    )
-
-    # Use Power Law if it meaningfully improves on Semi-Log (p > 0.015), else Semi-Log
     use_power = (r2_pow > r2_semi + 0.003) and (popt_pow[2] > 0.015)
     if use_power:
         df["Sub_Expected_Score"] = power_law(df["Sub_Cost"].values, *popt_pow)
-        fit_info = ("power", popt_pow, rmse_pow)
+        fit_info = ("power", popt_pow, rmse_pow, r2_pow, len(pareto_df))
     else:
         df["Sub_Expected_Score"] = np.polyval(p_semi, np.log(df["Sub_Cost"].values))
-        fit_info = ("semilog", p_semi, rmse_semi)
+        fit_info = ("semilog", p_semi, rmse_semi, r2_semi, len(pareto_df))
 
     df["Sub_SAE"] = df["Arena Score"] - df["Sub_Expected_Score"]
-
     ranked = df.sort_values("Sub_SAE", ascending=False).reset_index(drop=True)
     ranked["Sub_Rank"] = ranked.index + 1
     ranked["Rank_Shift_vs_API"] = ranked["API_Rank_3P"] - ranked["Sub_Rank"]
-
-    # Provider summary
-    print("=== Provider Summary (Subscription-Adjusted Score Above Expected) ===")
-    prov_sum = (
-        ranked.groupby("Provider")
-        .agg(
-            Configs=("Sub_SAE", "count"),
-            API_Mean_SAE=("Score Above Expected", "mean"),
-            Sub_Mean_SAE=("Sub_SAE", "mean"),
-            Sub_Median_SAE=("Sub_SAE", "median"),
-            Sub_Max_SAE=("Sub_SAE", "max"),
-        )
-        .sort_values("Sub_Mean_SAE", ascending=False)
-    )
-    print(prov_sum.round(1).to_string())
-
-    print("\n=== TOP 20 (SUBSCRIPTION-ADJUSTED) ===")
-    show_cols = [
-        "Sub_Rank",
-        "Rank_Shift_vs_API",
-        "Model",
-        "Effort",
-        "Arena Cost",
-        "Subsidy_Multiplier",
-        "Sub_Cost",
-        "Arena Score",
-        "Sub_Expected_Score",
-        "Sub_SAE",
-        "Source",
-        "Sub_Pareto",
-    ]
-    print(ranked[show_cols].head(20).to_string(index=False))
-
-    print("\n=== BOTTOM 10 (SUBSCRIPTION-ADJUSTED) ===")
-    print(ranked[show_cols].tail(10).to_string(index=False))
-
-    print("\n=== BIGGEST GAINERS & LOSERS (API -> SUBSCRIPTION) ===")
-    print("Top 8 Gainers:")
-    print(
-        ranked.sort_values("Rank_Shift_vs_API", ascending=False)[
-            ["Sub_Rank", "API_Rank_3P", "Rank_Shift_vs_API", "Model", "Effort", "Subsidy_Multiplier", "Sub_SAE"]
-        ]
-        .head(8)
-        .to_string(index=False)
-    )
-    print("\nTop 8 Losers:")
-    print(
-        ranked.sort_values("Rank_Shift_vs_API", ascending=True)[
-            ["Sub_Rank", "API_Rank_3P", "Rank_Shift_vs_API", "Model", "Effort", "Subsidy_Multiplier", "Sub_SAE"]
-        ]
-        .head(8)
-        .to_string(index=False)
-    )
-
-    print(f"\n=== SUBSCRIPTION-ADJUSTED PARETO FRONTIER ({ranked['Sub_Pareto'].sum()} configs) ===")
-    print(
-        ranked[ranked["Sub_Pareto"]]
-        .sort_values("Sub_Cost")[
-            ["Sub_Rank", "Model", "Effort", "Sub_Cost", "Arena Score", "Sub_Expected_Score", "Sub_SAE", "Source"]
-        ]
-        .to_string(index=False)
-    )
-
-    # Save formatted Excel workbook
-    out_cols = [
-        "Sub_Rank",
-        "API_Rank_3P",
-        "Rank_Shift_vs_API",
-        "Model",
-        "Provider",
-        "Effort",
-        "Arena Cost",
-        "Subsidy_Multiplier",
-        "Sub_Cost",
-        "Arena Score",
-        "Sub_Expected_Score",
-        "Sub_SAE",
-        "Source",
-        "Sub_Pareto",
-    ]
-    out_df = ranked[out_cols].copy()
-    out_df["Sub_Cost"] = out_df["Sub_Cost"].round(4)
-    out_df["Sub_Expected_Score"] = out_df["Sub_Expected_Score"].round(1)
-    out_df["Sub_SAE"] = out_df["Sub_SAE"].round(1)
-
-    pareto_out = out_df[out_df["Sub_Pareto"]].sort_values("Sub_Cost").reset_index(drop=True)
-    prov_out = prov_sum.round(1).reset_index()
-
-    xlsx_path = OUTPUT_DIR / "subscription_model_ranking.xlsx"
-    write_formatted_workbook(
-        xlsx_path,
-        {
-            "Ranking": out_df,
-            "Pareto Frontier": pareto_out,
-            "Provider Summary": prov_out,
-            "Subsidy Multipliers": sub_rules,
-        },
-    )
-
-    # Save chart
-    chart_path = OUTPUT_DIR / "subscription_score_vs_cost_ranking.png"
-    save_chart(ranked, fit_info, chart_path)
-
-    print(f"\nWrote {xlsx_path.relative_to(ROOT)}")
-    print(f"Wrote {chart_path.relative_to(ROOT)}")
+    return ranked, fit_info
 
 
-def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
-    header_fill = PatternFill("solid", fgColor="1E293B")
-    header_font = Font(bold=True, color="FFFFFF")
-    num_formats = {
-        "Rank_Shift_vs_API": "+0;-0;0",
-        "Arena Cost": "$#,##0.00",
-        "Subsidy_Multiplier": '0.0"x"',
-        "Sub_Cost": "$#,##0.0000",
-        "Arena Score": "0",
-        "Sub_Expected_Score": "0.0",
-        "Sub_SAE": "+0.0;-0.0;0.0",
-        "API_Mean_SAE": "+0.0;-0.0;0.0",
-        "Sub_Mean_SAE": "+0.0;-0.0;0.0",
-        "Sub_Median_SAE": "+0.0;-0.0;0.0",
-        "Sub_Max_SAE": "+0.0;-0.0;0.0",
-        "Monthly_Price_USD": "$#,##0.00",
-        "Weekly_API_Equiv_USD": "$#,##0.00",
-    }
-    with pd.ExcelWriter(path, engine="openpyxl") as writer:
-        for sheet_name, frame in sheets.items():
-            frame.to_excel(writer, sheet_name=sheet_name, index=False)
-            ws = writer.sheets[sheet_name]
-            ws.freeze_panes = "A2"
-            ws.auto_filter.ref = ws.dimensions
-            for cell in ws[1]:
-                cell.fill = header_fill
-                cell.font = header_font
-                cell.alignment = Alignment(horizontal="center", vertical="center")
-            for col_idx, col_name in enumerate(frame.columns, start=1):
-                col_letter = get_column_letter(col_idx)
-                fmt = num_formats.get(col_name)
-                if fmt:
-                    for r_idx in range(2, len(frame) + 2):
-                        ws[f"{col_letter}{r_idx}"].number_format = fmt
-                max_len = max(
-                    len(str(col_name)),
-                    frame[col_name].astype(str).map(len).max() if len(frame) else 0,
-                )
-                ws.column_dimensions[col_letter].width = min(max_len + 4, 48)
-
-
-def save_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
-    fit_kind, params, frontier_rmse = fit_info
+def save_main_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
+    fit_kind, params, frontier_rmse, _, _ = fit_info
     pareto_df = df[df["Sub_Pareto"]].sort_values("Sub_Cost")
 
     plt.rcParams["font.sans-serif"] = "DejaVu Sans"
@@ -294,7 +110,6 @@ def save_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
 
     colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77"}
 
-    # --- Panel 1: Arena Score vs Effective Subscription Cost ---
     x_grid = np.geomspace(0.0003, 0.80, 300)
     if fit_kind == "power":
         y_grid = power_law(x_grid, *params)
@@ -302,6 +117,7 @@ def save_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
     else:
         y_grid = np.polyval(params, np.log(x_grid))
         curve_lbl = f"Frontier Semi-Log\n({params[1]:.1f} + {params[0]:.1f}·ln(C))"
+
     ax1.fill_between(
         x_grid,
         y_grid - frontier_rmse,
@@ -310,13 +126,7 @@ def save_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
         alpha=0.35,
         label=f"±1 Frontier RMSE (±{frontier_rmse:.0f} Elo)",
     )
-    ax1.plot(
-        x_grid,
-        y_grid,
-        color="#1E293B",
-        linewidth=2.2,
-        label=curve_lbl,
-    )
+    ax1.plot(x_grid, y_grid, color="#1E293B", linewidth=2.2, label=curve_lbl)
     ax1.plot(
         pareto_df["Sub_Cost"],
         pareto_df["Arena Score"],
@@ -406,7 +216,6 @@ def save_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
     ax1.grid(True, which="major", linestyle=":", alpha=0.55)
     ax1.legend(loc="lower right", fontsize=7.8, ncol=2, framealpha=0.95)
 
-    # --- Panel 2: Top 15 & Bottom 10 ---
     top15 = df.head(15)
     bot10 = df.tail(10)
     comb = pd.concat([top15, bot10]).iloc[::-1]
@@ -422,50 +231,14 @@ def save_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
     ax2.barh(y_pos, vals, color=bar_colors, height=0.70, alpha=0.9)
     ax2.axvline(0, color="#1E293B", linewidth=1.1)
     ax2.axhline(9.5, color="#94A3B8", linestyle="--", linewidth=1.0)
-    ax2.text(
-        -238,
-        9.75,
-        "Top 15 vs. Frontier ↑",
-        fontsize=8.2,
-        color="#0F766E",
-        ha="left",
-        va="bottom",
-        fontweight="bold",
-    )
-    ax2.text(
-        102,
-        9.25,
-        "Bottom 10 vs. Frontier ↓",
-        fontsize=8.2,
-        color="#BE123C",
-        ha="right",
-        va="top",
-        fontweight="bold",
-    )
+    ax2.text(-238, 9.75, "Top 15 vs. Frontier ↑", fontsize=8.2, color="#0F766E", ha="left", va="bottom", fontweight="bold")
+    ax2.text(102, 9.25, "Bottom 10 vs. Frontier ↓", fontsize=8.2, color="#BE123C", ha="right", va="top", fontweight="bold")
 
     for i, v in enumerate(vals):
         if v >= 0:
-            ax2.text(
-                v + 3,
-                i,
-                f"+{v:.1f}",
-                va="center",
-                ha="left",
-                fontsize=8.0,
-                color="#0F172A",
-                fontweight="bold",
-            )
+            ax2.text(v + 3, i, f"+{v:.1f}", va="center", ha="left", fontsize=8.0, color="#0F172A", fontweight="bold")
         else:
-            ax2.text(
-                v - 3,
-                i,
-                f"{v:.1f}",
-                va="center",
-                ha="right",
-                fontsize=8.0,
-                color="#0F172A",
-                fontweight="bold",
-            )
+            ax2.text(v - 3, i, f"{v:.1f}", va="center", ha="right", fontsize=8.0, color="#0F172A", fontweight="bold")
 
     ax2.set_yticks(y_pos)
     ax2.set_yticklabels(labels, fontsize=8.1)
@@ -482,6 +255,203 @@ def save_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
     plt.tight_layout()
     plt.savefig(out_path, dpi=180, bbox_inches="tight")
     plt.close(fig)
+
+
+def save_tier_comparison_chart(
+    tier_dfs: dict[str, pd.DataFrame], out_path: Path
+) -> None:
+    """Three-panel comparison of Top 10 models across $20, $100, and $200 tiers."""
+    colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77"}
+    plt.rcParams["font.sans-serif"] = "DejaVu Sans"
+    fig, axes = plt.subplots(1, 3, figsize=(17.5, 6.2), sharey=False)
+    fig.patch.set_facecolor("white")
+
+    titles = {
+        "$20/mo": "$20/mo Tier\n(Claude Pro / AI Pro / Plus)",
+        "$100/mo": "$100/mo Tier\n(Claude Max / Ultra 5x / Pro 100)",
+        "$200/mo": "$200/mo Tier\n(Claude Ultra / Ultra 20x / Pro 200)",
+    }
+
+    for ax, (tier_name, df_t) in zip(axes, tier_dfs.items()):
+        top10 = df_t.head(10).iloc[::-1]
+        y_pos = np.arange(len(top10))
+        bar_cols = [colors[p] for p in top10["Provider"]]
+        vals = top10["Sub_SAE"].values
+        labels = [
+            f"{r['Model']} ({r['Effort']}) [{round(r['Subsidy_Multiplier'])}x]"
+            for _, r in top10.iterrows()
+        ]
+        ax.barh(y_pos, vals, color=bar_cols, height=0.68, alpha=0.9)
+        ax.axvline(0, color="#1E293B", linewidth=1.0)
+        for i, v in enumerate(vals):
+            if v >= 0:
+                ax.text(v + 1.2, i, f"+{v:.1f}", va="center", ha="left", fontsize=8.2, fontweight="bold", color="#0F172A")
+            else:
+                ax.text(v - 1.2, i, f"{v:.1f}", va="center", ha="right", fontsize=8.2, fontweight="bold", color="#0F172A")
+        ax.set_yticks(y_pos)
+        ax.set_yticklabels(labels, fontsize=8.2)
+        ax.set_xlim(-10, max(vals.max() + 14, 48))
+        ax.set_xlabel("Elo vs. Tier Frontier", fontsize=9.8, fontweight="bold")
+        ax.set_title(titles[tier_name], fontsize=11.0, fontweight="bold", pad=8)
+        ax.grid(True, axis="x", linestyle=":", alpha=0.55)
+
+    # Shared provider legend at bottom
+    handles = [
+        plt.Rectangle((0, 0), 1, 1, color=col, alpha=0.9, label=prov)
+        for prov, col in colors.items()
+    ]
+    fig.legend(handles=handles, loc="lower center", ncol=3, fontsize=9.5, frameon=True, bbox_to_anchor=(0.5, -0.02))
+    fig.suptitle(
+        "Subscription Tier Sensitivity: Top 10 Models by Elo vs. Tier Frontier",
+        fontsize=13.2,
+        fontweight="bold",
+        y=1.02,
+    )
+    plt.tight_layout()
+    plt.savefig(out_path, dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+
+def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
+    header_fill = PatternFill("solid", fgColor="1E293B")
+    header_font = Font(bold=True, color="FFFFFF")
+    num_formats = {
+        "Rank_Shift_vs_API": "+0;-0;0",
+        "Arena Cost": "$#,##0.00",
+        "Subsidy_Multiplier": '0.0"x"',
+        "Sub_Mult_20": '0.0"x"',
+        "Sub_Mult_100": '0.0"x"',
+        "Sub_Mult_200": '0.0"x"',
+        "Sub_Cost": "$#,##0.0000",
+        "Arena Score": "0",
+        "Sub_Expected_Score": "0.0",
+        "Sub_SAE": "+0.0;-0.0;0.0",
+        "SAE_20": "+0.0;-0.0;0.0",
+        "SAE_100": "+0.0;-0.0;0.0",
+        "SAE_200": "+0.0;-0.0;0.0",
+        "API_Mean_SAE": "+0.0;-0.0;0.0",
+        "Sub_Mean_SAE": "+0.0;-0.0;0.0",
+        "Sub_Median_SAE": "+0.0;-0.0;0.0",
+        "Sub_Max_SAE": "+0.0;-0.0;0.0",
+    }
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        for sheet_name, frame in sheets.items():
+            frame.to_excel(writer, sheet_name=sheet_name, index=False)
+            ws = writer.sheets[sheet_name]
+            ws.freeze_panes = "A2"
+            ws.auto_filter.ref = ws.dimensions
+            for cell in ws[1]:
+                cell.fill = header_fill
+                cell.font = header_font
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            for col_idx, col_name in enumerate(frame.columns, start=1):
+                col_letter = get_column_letter(col_idx)
+                fmt = num_formats.get(col_name)
+                if fmt:
+                    for r_idx in range(2, len(frame) + 2):
+                        ws[f"{col_letter}{r_idx}"].number_format = fmt
+                max_len = max(
+                    len(str(col_name)),
+                    frame[col_name].astype(str).map(len).max() if len(frame) else 0,
+                )
+                ws.column_dimensions[col_letter].width = min(max_len + 4, 56)
+
+
+def main() -> None:
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    api_df = pd.read_excel(API_RANKING_PATH, sheet_name="Ranking")
+    sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
+
+    df_base = api_df[api_df["Provider"].isin(["Anthropic", "OpenAI", "Google"])].copy().reset_index(drop=True)
+    df_base["API_Rank_3P"] = (
+        df_base["Score Above Expected"].rank(ascending=False, method="first").astype(int)
+    )
+
+    r20, f20 = fit_tier(df_base, sub_rules, "Sub_Mult_20")
+    r100, f100 = fit_tier(df_base, sub_rules, "Sub_Mult_100")
+    r200, f200 = fit_tier(df_base, sub_rules, "Sub_Mult_200")
+
+    for label, finfo, r_df in [("$20/mo", f20, r20), ("$100/mo", f100, r100), ("$200/mo", f200, r200)]:
+        kind, params, rmse, r2, n_par = finfo
+        print(f"=== {label} Tier ({n_par} frontier configs, {kind}, R2={r2:.4f}, RMSE={rmse:.1f}) ===")
+        print(r_df[["Sub_Rank", "Model", "Effort", "Subsidy_Multiplier", "Sub_Cost", "Arena Score", "Sub_SAE"]].head(5).to_string(index=False))
+        print()
+
+    # Build 3-tier side-by-side comparison table
+    tier_comp = r100[["Model", "Provider", "Effort", "Arena Score", "Arena Cost", "Sub_Rank", "Sub_SAE"]].rename(
+        columns={"Sub_Rank": "Rank_100", "Sub_SAE": "SAE_100"}
+    )
+    tier_comp = tier_comp.merge(
+        r20[["Model", "Effort", "Sub_Rank", "Sub_SAE"]].rename(columns={"Sub_Rank": "Rank_20", "Sub_SAE": "SAE_20"}),
+        on=["Model", "Effort"],
+    )
+    tier_comp = tier_comp.merge(
+        r200[["Model", "Effort", "Sub_Rank", "Sub_SAE"]].rename(columns={"Sub_Rank": "Rank_200", "Sub_SAE": "SAE_200"}),
+        on=["Model", "Effort"],
+    )
+    tier_comp = tier_comp[
+        ["Model", "Provider", "Effort", "Arena Score", "Arena Cost", "Rank_20", "SAE_20", "Rank_100", "SAE_100", "Rank_200", "SAE_200"]
+    ].copy()
+    for c in ["SAE_20", "SAE_100", "SAE_200"]:
+        tier_comp[c] = tier_comp[c].round(1)
+
+    prov_sum = (
+        r100.groupby("Provider")
+        .agg(
+            Configs=("Sub_SAE", "count"),
+            API_Mean_SAE=("Score Above Expected", "mean"),
+            Sub_Mean_SAE=("Sub_SAE", "mean"),
+            Sub_Median_SAE=("Sub_SAE", "median"),
+            Sub_Max_SAE=("Sub_SAE", "max"),
+        )
+        .sort_values("Sub_Mean_SAE", ascending=False)
+        .round(1)
+        .reset_index()
+    )
+
+    out_cols = [
+        "Sub_Rank",
+        "API_Rank_3P",
+        "Rank_Shift_vs_API",
+        "Model",
+        "Provider",
+        "Effort",
+        "Arena Cost",
+        "Subsidy_Multiplier",
+        "Sub_Cost",
+        "Arena Score",
+        "Sub_Expected_Score",
+        "Sub_SAE",
+        "Source",
+        "Sub_Pareto",
+    ]
+    out_df = r100[out_cols].copy()
+    out_df["Sub_Cost"] = out_df["Sub_Cost"].round(4)
+    out_df["Sub_Expected_Score"] = out_df["Sub_Expected_Score"].round(1)
+    out_df["Sub_SAE"] = out_df["Sub_SAE"].round(1)
+    pareto_out = out_df[out_df["Sub_Pareto"]].sort_values("Sub_Cost").reset_index(drop=True)
+
+    xlsx_path = OUTPUT_DIR / "subscription_model_ranking.xlsx"
+    write_formatted_workbook(
+        xlsx_path,
+        {
+            "Ranking": out_df,
+            "Pareto Frontier": pareto_out,
+            "Tier Comparison": tier_comp,
+            "Provider Summary": prov_sum,
+            "Subsidy Multipliers": sub_rules,
+        },
+    )
+
+    save_main_chart(r100, f100, OUTPUT_DIR / "subscription_score_vs_cost_ranking.png")
+    save_tier_comparison_chart(
+        {"$20/mo": r20, "$100/mo": r100, "$200/mo": r200},
+        OUTPUT_DIR / "subscription_tier_comparison.png",
+    )
+    print(f"Wrote {xlsx_path.relative_to(ROOT)}")
+    print("Wrote outputs/subscription_score_vs_cost_ranking.png")
+    print("Wrote outputs/subscription_tier_comparison.png")
 
 
 if __name__ == "__main__":

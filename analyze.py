@@ -2,9 +2,10 @@
 Tokenomics: Arena Score vs. Arena Cost Value Analysis.
 
 Reproduces the full 93-configuration dataset (36 observed + 57 imputed from
-Artificial Analysis benchmarks), evaluates candidate cost-to-score curves,
-computes Score Above Expected (Elo residual) and the Pareto frontier, and
-writes ranked outputs and charts to ./outputs/.
+Artificial Analysis benchmarks), computes imputation uncertainty (SE) and
+prompt-cached coding-agent cost estimates, fits the Pareto-frontier Power-Law
+curve (plus an observed-only sensitivity check), and exports formatted Excel
+workbooks and charts to ./outputs/.
 """
 
 from pathlib import Path
@@ -17,8 +18,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 import pandas as pd
 from scipy.optimize import curve_fit
+from scipy.stats import spearmanr
 from sklearn.model_selection import KFold
-import statsmodels.api as sm
 import statsmodels.formula.api as smf
 
 warnings.filterwarnings("ignore")
@@ -26,6 +27,21 @@ warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parent
 DATA_PATH = ROOT / "data" / "Artificial Analysis vs. Arena Score and Cost.xlsx"
 OUTPUT_DIR = ROOT / "outputs"
+
+# Coding-agent prompt-caching assumptions (85% input / 15% output tokens, 5:1 out/in price ratio)
+INPUT_COST_SHARE = 0.85 / (0.85 + 5.0 * 0.15)  # 0.53125
+OUTPUT_COST_SHARE = 1.0 - INPUT_COST_SHARE     # 0.46875
+DEFAULT_CACHE_HIT_RATE = 0.90
+PROVIDER_CACHE_DISCOUNT = {
+    "Anthropic": 0.95,
+    "Google": 0.95,
+    "OpenAI": 0.95,
+    "DeepSeek": 0.90,
+    "xAI": 0.90,
+    "Muse": 0.90,
+    "GLM": 0.90,
+    "Other": 0.90,
+}
 
 
 def get_provider(model_name: str) -> str:
@@ -50,8 +66,14 @@ def power_law(cost: np.ndarray, a: float, b: float, p: float) -> np.ndarray:
     return a + b * (cost ** p)
 
 
+def compute_cached_cost(api_cost: float, provider: str, hit_rate: float = DEFAULT_CACHE_HIT_RATE) -> float:
+    disc = PROVIDER_CACHE_DISCOUNT.get(provider, 0.90)
+    mult = OUTPUT_COST_SHARE + INPUT_COST_SHARE * ((1.0 - hit_rate) + hit_rate * (1.0 - disc))
+    return api_cost * mult
+
+
 def impute_missing_arena_values(df: pd.DataFrame) -> pd.DataFrame:
-    """Impute missing Arena Score and Arena Cost from Artificial Analysis anchors."""
+    """Impute missing Arena Score, Arena Cost, and score uncertainty (SE)."""
     df = df.copy()
     df["Provider"] = df["Model"].apply(get_provider)
     df["PGrp"] = df["Provider"].where(
@@ -66,6 +88,8 @@ def impute_missing_arena_values(df: pd.DataFrame) -> pd.DataFrame:
     col_key = 'Q("AA Score")'
     fe_score = smf.ols('Q("Arena Score") ~ Q("AA Score") + C(Model)', data=obs).fit()
     beta_fe = fe_score.params[col_key]
+    beta_fe_se = fe_score.bse[col_key]
+    fe_resid_sd = np.sqrt(fe_score.mse_resid)
 
     lmm_score = smf.mixedlm(
         'Q("Arena Score") ~ Q("AA Score") * C(PGrp)', data=obs, groups=obs["Model"]
@@ -91,14 +115,16 @@ def impute_missing_arena_values(df: pd.DataFrame) -> pd.DataFrame:
     beta_cost = fe_cost.params["log_AA_Cost"]
 
     print("Imputation slopes (Elo per AA point):", {k: round(v, 3) for k, v in slopes.items()})
-    print(f"Imputation cost elasticity (beta_cost): {beta_cost:.4f}\n")
+    print(f"Imputation cost elasticity (beta_cost): {beta_cost:.4f}")
+    print(f"Within-model FE residual SD: {fe_resid_sd:.2f} Elo, slope SE: {beta_fe_se:.3f}\n")
 
-    est_scores, est_costs, sources = [], [], []
+    est_scores, est_costs, sources, score_ses = [], [], [], []
     for _, row in df.iterrows():
         if pd.notna(row["Arena Score"]):
             est_scores.append(row["Arena Score"])
             est_costs.append(row["Arena Cost"])
             sources.append("Observed")
+            score_ses.append(0.0)
             continue
 
         model = row["Model"]
@@ -113,10 +139,14 @@ def impute_missing_arena_values(df: pd.DataFrame) -> pd.DataFrame:
             frac = (aa - below["AA Score"]) / (above["AA Score"] - below["AA Score"])
             s_pred = below["Arena Score"] + frac * (above["Arena Score"] - below["Arena Score"])
             src = "Interpolated"
+            # Interpolation uncertainty shrinks near flanking anchors
+            se = fe_resid_sd * np.sqrt(max(frac * (1.0 - frac), 0.1))
         else:
             nearest = anc.iloc[(anc["AA Score"] - aa).abs().argsort()[:1]].iloc[0]
-            s_pred = nearest["Arena Score"] + slope * (aa - nearest["AA Score"])
+            delta_aa = aa - nearest["AA Score"]
+            s_pred = nearest["Arena Score"] + slope * delta_aa
             src = "Extrapolated"
+            se = np.sqrt(fe_resid_sd ** 2 + (beta_fe_se * abs(delta_aa)) ** 2)
 
         anc_c = anc[anc["Arena Cost"] >= 0.04].sort_values("AA Cost")
         if len(anc_c) == 0:
@@ -141,11 +171,27 @@ def impute_missing_arena_values(df: pd.DataFrame) -> pd.DataFrame:
         est_scores.append(round(s_pred))
         est_costs.append(round(c_pred, 2))
         sources.append(src)
+        score_ses.append(round(float(se), 1))
 
     df["Arena Score"] = est_scores
     df["Arena Cost"] = est_costs
     df["Source"] = sources
+    df["Score_SE"] = score_ses
+    df["Cached Cost (90% Hit)"] = [
+        round(compute_cached_cost(c, p), 2) for c, p in zip(df["Arena Cost"], df["Provider"])
+    ]
     return df
+
+
+def compute_pareto(df: pd.DataFrame) -> pd.Series:
+    df_sorted = df.sort_values(["Arena Cost", "Arena Score"], ascending=[True, False])
+    pareto_idx = []
+    best_score = -np.inf
+    for idx, row in df_sorted.iterrows():
+        if row["Arena Score"] > best_score:
+            pareto_idx.append(idx)
+            best_score = row["Arena Score"]
+    return df.index.isin(pareto_idx)
 
 
 def evaluate_models(df: pd.DataFrame) -> tuple[np.ndarray, pd.DataFrame]:
@@ -157,40 +203,31 @@ def evaluate_models(df: pd.DataFrame) -> tuple[np.ndarray, pd.DataFrame]:
     n = len(y)
 
     results = []
-    # Linear
     results.append(("Linear (Cost)", 2, np.polyval(np.polyfit(x, y, 1), x)))
-    # Semi-Log
     results.append(("Semi-Log: a + b*ln(C)", 2, np.polyval(np.polyfit(lx, y, 1), lx)))
-    # Log-Quadratic
     results.append(("Log-Quadratic: poly2(ln C)", 3, np.polyval(np.polyfit(lx, y, 2), lx)))
-    # Log-Cubic
     results.append(("Log-Cubic: poly3(ln C)", 4, np.polyval(np.polyfit(lx, y, 3), lx)))
-    # Shifted Log
+
     def shifted_log(c, a, b, shift):
         return a + b * np.log(c + shift)
+
     popt_sl, _ = curve_fit(
         shifted_log, x, y, p0=[1250, 70, 0.05], bounds=([-np.inf, 0, 1e-6], [np.inf, np.inf, 10])
     )
     results.append((f"Shifted Log: a + b*ln(C+{popt_sl[2]:.3f})", 3, shifted_log(x, *popt_sl)))
-    # Power Law
+
     popt_pow, pcov_pow = curve_fit(
         power_law, x, y, p0=[700, 560, 0.10], bounds=([-np.inf, 0, 0.01], [np.inf, np.inf, 1.5]), maxfev=10000
     )
     results.append((f"Power Law: a + b*C^{popt_pow[2]:.3f}", 3, power_law(x, *popt_pow)))
 
-    # Leave-one-out CV on the Pareto frontier (n=16)
     kf = KFold(n_splits=n)
     cv_err = {"Semi-Log": [], "Log-Quad": [], "Power-Law": []}
     for tr, te in kf.split(x):
         cv_err["Semi-Log"].extend((y[te] - np.polyval(np.polyfit(lx[tr], y[tr], 1), lx[te])) ** 2)
         cv_err["Log-Quad"].extend((y[te] - np.polyval(np.polyfit(lx[tr], y[tr], 2), lx[te])) ** 2)
         pp, _ = curve_fit(
-            power_law,
-            x[tr],
-            y[tr],
-            p0=[700, 560, 0.10],
-            bounds=([-np.inf, 0, 0.01], [np.inf, np.inf, 1.5]),
-            maxfev=10000,
+            power_law, x[tr], y[tr], p0=[700, 560, 0.10], bounds=([-np.inf, 0, 0.01], [np.inf, np.inf, 1.5]), maxfev=10000
         )
         cv_err["Power-Law"].extend((y[te] - power_law(x[te], *pp)) ** 2)
 
@@ -223,15 +260,54 @@ def evaluate_models(df: pd.DataFrame) -> tuple[np.ndarray, pd.DataFrame]:
     return popt_pow, diag_df
 
 
-def compute_pareto(df: pd.DataFrame) -> pd.Series:
-    df_sorted = df.sort_values(["Arena Cost", "Arena Score"], ascending=[True, False])
-    pareto_idx = []
-    best_score = -np.inf
-    for idx, row in df_sorted.iterrows():
-        if row["Arena Score"] > best_score:
-            pareto_idx.append(idx)
-            best_score = row["Arena Score"]
-    return df.index.isin(pareto_idx)
+def observed_sensitivity_check(df: pd.DataFrame, full_popt: np.ndarray) -> pd.DataFrame:
+    """Compare frontier fit on observed-only rows (n=36) vs full 93-row frontier."""
+    obs = df[df["Source"] == "Observed"].copy()
+    obs["Obs_Pareto"] = compute_pareto(obs)
+    obs_par = obs[obs["Obs_Pareto"]].copy()
+
+    x = obs_par["Arena Cost"].values
+    lx = np.log(x)
+    y = obs_par["Arena Score"].values
+    tss = np.sum((y - y.mean()) ** 2)
+
+    p_semi = np.polyfit(lx, y, 1)
+    yh_semi = np.polyval(p_semi, lx)
+    r2_semi = 1 - np.sum((y - yh_semi) ** 2) / tss
+    rmse_semi = np.sqrt(np.mean((y - yh_semi) ** 2))
+
+    popt_obs, _ = curve_fit(
+        power_law, x, y, p0=[700, 560, 0.10], bounds=([-np.inf, 0, 0.01], [np.inf, np.inf, 1.5]), maxfev=10000
+    )
+    yh_pow = power_law(x, *popt_obs)
+    r2_pow = 1 - np.sum((y - yh_pow) ** 2) / tss
+    rmse_pow = np.sqrt(np.mean((y - yh_pow) ** 2))
+
+    obs["Full_Frontier_SAE"] = obs["Arena Score"] - power_law(obs["Arena Cost"].values, *full_popt)
+    obs["Obs_Frontier_SAE"] = obs["Arena Score"] - power_law(obs["Arena Cost"].values, *popt_obs)
+    rho, _ = spearmanr(obs["Full_Frontier_SAE"], obs["Obs_Frontier_SAE"])
+
+    print(f"=== Observed-Only Frontier Sensitivity (n = {len(obs)} obs, {len(obs_par)} obs-frontier) ===")
+    print(f"  Obs-Only Semi-Log:  {p_semi[1]:.1f} + {p_semi[0]:.1f}*ln(C) [R2 = {r2_semi:.4f}, RMSE = {rmse_semi:.1f}]")
+    print(f"  Obs-Only Power Law: {popt_obs[0]:.1f} + {popt_obs[1]:.1f}*C^{popt_obs[2]:.3f} [R2 = {r2_pow:.4f}, RMSE = {rmse_pow:.1f}]")
+    print(f"  Spearman rank correlation (Full vs Obs-Only Frontier residuals on n=36): {rho:.4f}\n")
+
+    sens = obs.sort_values("Obs_Frontier_SAE", ascending=False)[
+        [
+            "Model",
+            "Provider",
+            "Effort",
+            "Arena Cost",
+            "Arena Score",
+            "Full_Frontier_SAE",
+            "Obs_Frontier_SAE",
+            "Obs_Pareto",
+        ]
+    ].copy()
+    sens["Full_Frontier_SAE"] = sens["Full_Frontier_SAE"].round(1)
+    sens["Obs_Frontier_SAE"] = sens["Obs_Frontier_SAE"].round(1)
+    sens.insert(0, "Obs_Rank", range(1, len(sens) + 1))
+    return sens
 
 
 def save_chart(df: pd.DataFrame, popt: np.ndarray, out_path: Path) -> None:
@@ -251,7 +327,6 @@ def save_chart(df: pd.DataFrame, popt: np.ndarray, out_path: Path) -> None:
         "Other": "#7570B3",
     }
 
-    # --- Panel 1: Arena Score vs Arena Cost ---
     x_grid = np.geomspace(0.009, 22, 300)
     y_grid = power_law(x_grid, *popt)
     ax1.fill_between(
@@ -348,7 +423,6 @@ def save_chart(df: pd.DataFrame, popt: np.ndarray, out_path: Path) -> None:
     ax1.grid(True, which="major", linestyle=":", alpha=0.55)
     ax1.legend(loc="lower right", fontsize=7.8, ncol=2, framealpha=0.95)
 
-    # --- Panel 2: Top 15 & Bottom 10 ---
     ranked = df.sort_values("Score Above Expected", ascending=False).reset_index(drop=True)
     comb = pd.concat([ranked.head(15), ranked.tail(10)]).iloc[::-1]
 
@@ -393,79 +467,19 @@ def save_chart(df: pd.DataFrame, popt: np.ndarray, out_path: Path) -> None:
     plt.close(fig)
 
 
-def main() -> None:
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    df = pd.read_excel(DATA_PATH, sheet_name="Sheet1")
-    df = impute_missing_arena_values(df)
-    df["Pareto"] = compute_pareto(df)
-    popt, _ = evaluate_models(df)
-
-    df["Expected Score"] = power_law(df["Arena Cost"].values, *popt)
-    df["Score Above Expected"] = df["Arena Score"] - df["Expected Score"]
-
-    ranked = df.sort_values("Score Above Expected", ascending=False).reset_index(drop=True)
-    ranked.insert(0, "Rank", ranked.index + 1)
-
-    csv_cols = [
-        "Rank",
-        "Model",
-        "Provider",
-        "Effort",
-        "AA Score",
-        "AA Cost",
-        "Arena Cost",
-        "Arena Score",
-        "Expected Score",
-        "Score Above Expected",
-        "Source",
-        "Pareto",
-    ]
-    csv_out = ranked[csv_cols].copy()
-    csv_out["Expected Score"] = csv_out["Expected Score"].round(1)
-    csv_out["Score Above Expected"] = csv_out["Score Above Expected"].round(1)
-
-    pareto_out = csv_out[csv_out["Pareto"]].sort_values("Arena Cost").reset_index(drop=True)
-    prov_out = (
-        df.groupby("Provider")
-        .agg(
-            Configs=("Score Above Expected", "count"),
-            Mean_SAE=("Score Above Expected", "mean"),
-            Median_SAE=("Score Above Expected", "median"),
-            Max_SAE=("Score Above Expected", "max"),
-            Min_SAE=("Score Above Expected", "min"),
-        )
-        .sort_values("Mean_SAE", ascending=False)
-        .round(1)
-        .reset_index()
-    )
-
-    xlsx_path = OUTPUT_DIR / "arena_score_vs_cost_ranking.xlsx"
-    write_formatted_workbook(
-        xlsx_path,
-        {
-            "Ranking": csv_out,
-            "Pareto Frontier": pareto_out,
-            "Provider Summary": prov_out,
-        },
-    )
-
-    chart_path = OUTPUT_DIR / "arena_score_vs_cost_ranking.png"
-    save_chart(df, popt, chart_path)
-
-    print(f"Wrote {xlsx_path.relative_to(ROOT)}")
-    print(f"Wrote {chart_path.relative_to(ROOT)}")
-
-
 def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
     header_fill = PatternFill("solid", fgColor="1E293B")
     header_font = Font(bold=True, color="FFFFFF")
     num_formats = {
         "AA Cost": "$#,##0.00",
         "Arena Cost": "$#,##0.00",
+        "Cached Cost (90% Hit)": "$#,##0.00",
         "Arena Score": "0",
+        "Score_SE": "0.0",
         "Expected Score": "0.0",
         "Score Above Expected": "+0.0;-0.0;0.0",
+        "Full_Frontier_SAE": "+0.0;-0.0;0.0",
+        "Obs_Frontier_SAE": "+0.0;-0.0;0.0",
         "Mean_SAE": "+0.0;-0.0;0.0",
         "Median_SAE": "+0.0;-0.0;0.0",
         "Max_SAE": "+0.0;-0.0;0.0",
@@ -491,7 +505,76 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
                     len(str(col_name)),
                     frame[col_name].astype(str).map(len).max() if len(frame) else 0,
                 )
-                ws.column_dimensions[col_letter].width = min(max_len + 4, 40)
+                ws.column_dimensions[col_letter].width = min(max_len + 4, 42)
+
+
+def main() -> None:
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    df = pd.read_excel(DATA_PATH, sheet_name="Sheet1")
+    df = impute_missing_arena_values(df)
+    df["Pareto"] = compute_pareto(df)
+    popt, _ = evaluate_models(df)
+
+    df["Expected Score"] = power_law(df["Arena Cost"].values, *popt)
+    df["Score Above Expected"] = df["Arena Score"] - df["Expected Score"]
+
+    obs_sens = observed_sensitivity_check(df, popt)
+
+    ranked = df.sort_values("Score Above Expected", ascending=False).reset_index(drop=True)
+    ranked.insert(0, "Rank", ranked.index + 1)
+
+    out_cols = [
+        "Rank",
+        "Model",
+        "Provider",
+        "Effort",
+        "AA Score",
+        "AA Cost",
+        "Arena Cost",
+        "Cached Cost (90% Hit)",
+        "Arena Score",
+        "Score_SE",
+        "Expected Score",
+        "Score Above Expected",
+        "Source",
+        "Pareto",
+    ]
+    out_df = ranked[out_cols].copy()
+    out_df["Expected Score"] = out_df["Expected Score"].round(1)
+    out_df["Score Above Expected"] = out_df["Score Above Expected"].round(1)
+
+    pareto_out = out_df[out_df["Pareto"]].sort_values("Arena Cost").reset_index(drop=True)
+    prov_out = (
+        df.groupby("Provider")
+        .agg(
+            Configs=("Score Above Expected", "count"),
+            Mean_SAE=("Score Above Expected", "mean"),
+            Median_SAE=("Score Above Expected", "median"),
+            Max_SAE=("Score Above Expected", "max"),
+            Min_SAE=("Score Above Expected", "min"),
+        )
+        .sort_values("Mean_SAE", ascending=False)
+        .round(1)
+        .reset_index()
+    )
+
+    xlsx_path = OUTPUT_DIR / "arena_score_vs_cost_ranking.xlsx"
+    write_formatted_workbook(
+        xlsx_path,
+        {
+            "Ranking": out_df,
+            "Pareto Frontier": pareto_out,
+            "Provider Summary": prov_out,
+            "Observed Sensitivity": obs_sens,
+        },
+    )
+
+    chart_path = OUTPUT_DIR / "arena_score_vs_cost_ranking.png"
+    save_chart(df, popt, chart_path)
+
+    print(f"Wrote {xlsx_path.relative_to(ROOT)}")
+    print(f"Wrote {chart_path.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
