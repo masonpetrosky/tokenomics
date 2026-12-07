@@ -85,6 +85,18 @@
       color: #ffffff;
       border-color: #0f172a;
     }
+    .reset-btn {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      padding: 0.42rem 0.78rem;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.82rem;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .reset-btn:hover { background: #f1f5f9; border-color: #94a3b8; color: #0f172a; }
     .toggles { display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; font-size: 0.86rem; }
     .toggles label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
     .sliders-grid {
@@ -187,6 +199,7 @@
           <label><input type="checkbox" class="prov-chk" value="Google" checked /> Google</label>
           <label><input type="checkbox" class="prov-chk" value="OpenAI" checked /> OpenAI</label>
           <label><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
+          <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
         </div>
       </div>
 
@@ -611,6 +624,21 @@
     document.getElementById("showSE").addEventListener("change", recompute);
     document.querySelectorAll(".prov-chk").forEach(chk => chk.addEventListener("change", recompute));
     document.getElementById("searchBox").addEventListener("input", renderTable);
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      document.getElementById("obsOnly").checked = false;
+      document.getElementById("showSE").checked = false;
+      document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
+      document.getElementById("searchBox").value = "";
+      document.getElementById("cacheHit").value = 90;
+      document.getElementById("valCacheHit").textContent = "90%";
+      if (TIER_PRESETS[currentMode]) {
+        setSliders(TIER_PRESETS[currentMode]);
+      } else {
+        setSliders(TIER_PRESETS.sub100);
+      }
+      recompute();
+    });
 
     recompute();
   </script>
