@@ -82,45 +82,54 @@ def main() -> None:
     df["Subsidy_Multiplier"] = multipliers
     df["Weekly_API_Equiv_USD"] = weekly_eqs
     df["Sub_Cost"] = df["Arena Cost"] / df["Subsidy_Multiplier"]
+    df["Sub_Pareto"] = compute_pareto(df, "Sub_Cost", "Arena Score")
 
-    x = df["Sub_Cost"].values
-    lx = np.log(x)
-    y = df["Arena Score"].values
-    n = len(y)
-    tss = np.sum((y - y.mean()) ** 2)
+    # Fit expected frontier curve on the Subscription-Adjusted Pareto Frontier
+    pareto_df = df[df["Sub_Pareto"]].copy()
+    x_p = pareto_df["Sub_Cost"].values
+    lx_p = np.log(x_p)
+    y_p = pareto_df["Arena Score"].values
+    tss_p = np.sum((y_p - y_p.mean()) ** 2)
 
-    # Fit Semi-Log & Power-Law on subscription-adjusted cost
-    p_semi = np.polyfit(lx, y, 1)
-    yh_semi = np.polyval(p_semi, lx)
-    r2_semi = 1 - np.sum((y - yh_semi) ** 2) / tss
-    rmse_semi = np.sqrt(np.mean((y - yh_semi) ** 2))
+    p_semi = np.polyfit(lx_p, y_p, 1)
+    yh_semi_p = np.polyval(p_semi, lx_p)
+    r2_semi = 1 - np.sum((y_p - yh_semi_p) ** 2) / tss_p
+    rmse_semi = np.sqrt(np.mean((y_p - yh_semi_p) ** 2))
 
-    popt_pow, pcov_pow = curve_fit(
+    popt_pow, _ = curve_fit(
         power_law,
-        x,
-        y,
-        p0=[900, 500, 0.15],
+        x_p,
+        y_p,
+        p0=[800, 750, 0.08],
         bounds=([-np.inf, 0, 0.01], [np.inf, np.inf, 1.5]),
         maxfev=10000,
     )
-    yh_pow = power_law(x, *popt_pow)
-    r2_pow = 1 - np.sum((y - yh_pow) ** 2) / tss
-    rmse_pow = np.sqrt(np.mean((y - yh_pow) ** 2))
-    mae_pow = np.mean(np.abs(y - yh_pow))
+    yh_pow_p = power_law(x_p, *popt_pow)
+    r2_pow = 1 - np.sum((y_p - yh_pow_p) ** 2) / tss_p
+    rmse_pow = np.sqrt(np.mean((y_p - yh_pow_p) ** 2))
 
-    print(f"Subscription-Adjusted Models (n = {n} across Anthropic, Google, OpenAI):")
+    print(
+        f"Subscription-Adjusted Pareto Frontier (n = {len(pareto_df)} frontier of {len(df)} configs):"
+    )
     print(
         f"  Semi-Log:  Score = {p_semi[1]:.2f} + {p_semi[0]:.2f} * ln(Sub_Cost)  "
         f"[R2 = {r2_semi:.4f}, RMSE = {rmse_semi:.2f}]"
     )
     print(
         f"  Power Law: Score = {popt_pow[0]:.2f} + {popt_pow[1]:.2f} * Sub_Cost^{popt_pow[2]:.4f}  "
-        f"[R2 = {r2_pow:.4f}, RMSE = {rmse_pow:.2f}, MAE = {mae_pow:.2f}]\n"
+        f"[R2 = {r2_pow:.4f}, RMSE = {rmse_pow:.2f}]\n"
     )
 
-    df["Sub_Expected_Score"] = yh_semi
+    # Use Power Law if it meaningfully improves on Semi-Log (p > 0.015), else Semi-Log
+    use_power = (r2_pow > r2_semi + 0.003) and (popt_pow[2] > 0.015)
+    if use_power:
+        df["Sub_Expected_Score"] = power_law(df["Sub_Cost"].values, *popt_pow)
+        fit_info = ("power", popt_pow, rmse_pow)
+    else:
+        df["Sub_Expected_Score"] = np.polyval(p_semi, np.log(df["Sub_Cost"].values))
+        fit_info = ("semilog", p_semi, rmse_semi)
+
     df["Sub_SAE"] = df["Arena Score"] - df["Sub_Expected_Score"]
-    df["Sub_Pareto"] = compute_pareto(df, "Sub_Cost", "Arena Score")
 
     ranked = df.sort_values("Sub_SAE", ascending=False).reset_index(drop=True)
     ranked["Sub_Rank"] = ranked.index + 1
@@ -226,7 +235,7 @@ def main() -> None:
 
     # Save chart
     chart_path = OUTPUT_DIR / "subscription_score_vs_cost_ranking.png"
-    save_chart(ranked, p_semi, rmse_semi, chart_path)
+    save_chart(ranked, fit_info, chart_path)
 
     print(f"\nWrote {xlsx_path.relative_to(ROOT)}")
     print(f"Wrote {chart_path.relative_to(ROOT)}")
@@ -273,7 +282,8 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
                 ws.column_dimensions[col_letter].width = min(max_len + 4, 48)
 
 
-def save_chart(df: pd.DataFrame, p_semi: np.ndarray, rmse: float, out_path: Path) -> None:
+def save_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
+    fit_kind, params, frontier_rmse = fit_info
     pareto_df = df[df["Sub_Pareto"]].sort_values("Sub_Cost")
 
     plt.rcParams["font.sans-serif"] = "DejaVu Sans"
@@ -286,21 +296,26 @@ def save_chart(df: pd.DataFrame, p_semi: np.ndarray, rmse: float, out_path: Path
 
     # --- Panel 1: Arena Score vs Effective Subscription Cost ---
     x_grid = np.geomspace(0.0003, 0.80, 300)
-    y_grid = np.polyval(p_semi, np.log(x_grid))
+    if fit_kind == "power":
+        y_grid = power_law(x_grid, *params)
+        curve_lbl = f"Frontier Power-Law\n({params[0]:.1f} + {params[1]:.1f}·C^{params[2]:.3f})"
+    else:
+        y_grid = np.polyval(params, np.log(x_grid))
+        curve_lbl = f"Frontier Semi-Log\n({params[1]:.1f} + {params[0]:.1f}·ln(C))"
     ax1.fill_between(
         x_grid,
-        y_grid - rmse,
-        y_grid + rmse,
+        y_grid - frontier_rmse,
+        y_grid + frontier_rmse,
         color="#CBD5E1",
         alpha=0.35,
-        label=f"±1 RMSE Band (±{rmse:.0f} Elo)",
+        label=f"±1 Frontier RMSE (±{frontier_rmse:.0f} Elo)",
     )
     ax1.plot(
         x_grid,
         y_grid,
         color="#1E293B",
         linewidth=2.2,
-        label=f"Semi-Log Expected\n({p_semi[1]:.1f} + {p_semi[0]:.1f}·ln(C))",
+        label=curve_lbl,
     )
     ax1.plot(
         pareto_df["Sub_Cost"],
@@ -383,8 +398,8 @@ def save_chart(df: pd.DataFrame, p_semi: np.ndarray, rmse: float, out_path: Path
     )
     ax1.set_ylabel("Arena Score (Elo)", fontsize=11, fontweight="bold")
     ax1.set_title(
-        "Subscription-Adjusted Arena Score vs. Cost (n = 74; Claude, Gemini, ChatGPT)",
-        fontsize=12.2,
+        f"Subscription-Adjusted Arena Score vs. Cost (n = {len(df)}, {len(pareto_df)} Frontier)",
+        fontsize=12.0,
         fontweight="bold",
         pad=10,
     )
@@ -408,9 +423,9 @@ def save_chart(df: pd.DataFrame, p_semi: np.ndarray, rmse: float, out_path: Path
     ax2.axvline(0, color="#1E293B", linewidth=1.1)
     ax2.axhline(9.5, color="#94A3B8", linestyle="--", linewidth=1.0)
     ax2.text(
-        -158,
+        -238,
         9.75,
-        "Top 15 Outperformers ↑",
+        "Top 15 vs. Frontier ↑",
         fontsize=8.2,
         color="#0F766E",
         ha="left",
@@ -418,9 +433,9 @@ def save_chart(df: pd.DataFrame, p_semi: np.ndarray, rmse: float, out_path: Path
         fontweight="bold",
     )
     ax2.text(
-        150,
+        102,
         9.25,
-        "Bottom 10 Underperformers ↓",
+        "Bottom 10 vs. Frontier ↓",
         fontsize=8.2,
         color="#BE123C",
         ha="right",
@@ -454,11 +469,11 @@ def save_chart(df: pd.DataFrame, p_semi: np.ndarray, rmse: float, out_path: Path
 
     ax2.set_yticks(y_pos)
     ax2.set_yticklabels(labels, fontsize=8.1)
-    ax2.set_xlim(-165, 160)
-    ax2.set_xlabel("Subscription Score Above Expected (Elo)", fontsize=10.5, fontweight="bold")
+    ax2.set_xlim(-248, 108)
+    ax2.set_xlabel("Elo Above / Below Subscription Frontier", fontsize=10.5, fontweight="bold")
     ax2.set_title(
-        "Top 15 & Bottom 10 Under Subscription Pricing\n([Nx] = Model Subsidy Multiplier)",
-        fontsize=12.2,
+        "Top 15 & Bottom 10 Relative to Frontier\n([Nx] = Model Subsidy Multiplier)",
+        fontsize=12.0,
         fontweight="bold",
         pad=10,
     )

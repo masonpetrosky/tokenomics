@@ -149,10 +149,11 @@ def impute_missing_arena_values(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def evaluate_models(df: pd.DataFrame) -> tuple[np.ndarray, pd.DataFrame]:
-    """Compare candidate functional forms and return the fitted Power-Law parameters."""
-    x = df["Arena Cost"].values
+    """Compare candidate functional forms on the Pareto frontier and return Power-Law params."""
+    pareto_df = df[df["Pareto"]].copy()
+    x = pareto_df["Arena Cost"].values
     lx = np.log(x)
-    y = df["Arena Score"].values
+    y = pareto_df["Arena Score"].values
     n = len(y)
 
     results = []
@@ -168,20 +169,17 @@ def evaluate_models(df: pd.DataFrame) -> tuple[np.ndarray, pd.DataFrame]:
     def shifted_log(c, a, b, shift):
         return a + b * np.log(c + shift)
     popt_sl, _ = curve_fit(
-        shifted_log, x, y, p0=[1180, 70, 0.05], bounds=([-np.inf, 0, 1e-6], [np.inf, np.inf, 10])
+        shifted_log, x, y, p0=[1250, 70, 0.05], bounds=([-np.inf, 0, 1e-6], [np.inf, np.inf, 10])
     )
     results.append((f"Shifted Log: a + b*ln(C+{popt_sl[2]:.3f})", 3, shifted_log(x, *popt_sl)))
     # Power Law
     popt_pow, pcov_pow = curve_fit(
-        power_law, x, y, p0=[885, 300, 0.16], bounds=([-np.inf, 0, 0.01], [np.inf, np.inf, 1.5])
+        power_law, x, y, p0=[700, 560, 0.10], bounds=([-np.inf, 0, 0.01], [np.inf, np.inf, 1.5]), maxfev=10000
     )
     results.append((f"Power Law: a + b*C^{popt_pow[2]:.3f}", 3, power_law(x, *popt_pow)))
-    # Huber Robust Semi-Log
-    rlm_lin = sm.RLM(y, sm.add_constant(lx), M=sm.robust.norms.HuberT()).fit()
-    results.append(("Huber Robust Semi-Log", 2, rlm_lin.predict(sm.add_constant(lx))))
 
-    # 10-fold CV for top candidates
-    kf = KFold(n_splits=10, shuffle=True, random_state=42)
+    # Leave-one-out CV on the Pareto frontier (n=16)
+    kf = KFold(n_splits=n)
     cv_err = {"Semi-Log": [], "Log-Quad": [], "Power-Law": []}
     for tr, te in kf.split(x):
         cv_err["Semi-Log"].extend((y[te] - np.polyval(np.polyfit(lx[tr], y[tr], 1), lx[te])) ** 2)
@@ -190,8 +188,9 @@ def evaluate_models(df: pd.DataFrame) -> tuple[np.ndarray, pd.DataFrame]:
             power_law,
             x[tr],
             y[tr],
-            p0=[900, 300, 0.16],
+            p0=[700, 560, 0.10],
             bounds=([-np.inf, 0, 0.01], [np.inf, np.inf, 1.5]),
+            maxfev=10000,
         )
         cv_err["Power-Law"].extend((y[te] - power_law(x[te], *pp)) ** 2)
 
@@ -209,15 +208,15 @@ def evaluate_models(df: pd.DataFrame) -> tuple[np.ndarray, pd.DataFrame]:
         )
 
     diag_df = pd.DataFrame(rows)
-    print("=== Candidate Functional Forms (n = 93) ===")
+    print(f"=== Candidate Functional Forms on Pareto Frontier (n = {n}) ===")
     print(diag_df.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
-    print("\n10-Fold CV RMSE:")
+    print("\nLeave-One-Out CV RMSE (Frontier):")
     for k, v in cv_err.items():
         print(f"  {k:12s}: {np.sqrt(np.mean(v)):.2f}")
 
     perr = np.sqrt(np.diag(pcov_pow))
     print(
-        f"\nPower-Law Fit: Expected Score = {popt_pow[0]:.2f} + "
+        f"\nFrontier Power-Law Fit: Expected Score = {popt_pow[0]:.2f} + "
         f"{popt_pow[1]:.2f} * Cost^{popt_pow[2]:.4f}"
     )
     print(f"Std Errors: a +/- {perr[0]:.2f}, b +/- {perr[1]:.2f}, p +/- {perr[2]:.4f}\n")
@@ -236,8 +235,8 @@ def compute_pareto(df: pd.DataFrame) -> pd.Series:
 
 
 def save_chart(df: pd.DataFrame, popt: np.ndarray, out_path: Path) -> None:
-    rmse = np.sqrt(np.mean(df["Score Above Expected"] ** 2))
     pareto_df = df[df["Pareto"]].sort_values("Arena Cost")
+    frontier_rmse = np.sqrt(np.mean(pareto_df["Score Above Expected"] ** 2))
 
     plt.rcParams["font.sans-serif"] = "DejaVu Sans"
     fig, (ax1, ax2) = plt.subplots(
@@ -257,18 +256,18 @@ def save_chart(df: pd.DataFrame, popt: np.ndarray, out_path: Path) -> None:
     y_grid = power_law(x_grid, *popt)
     ax1.fill_between(
         x_grid,
-        y_grid - rmse,
-        y_grid + rmse,
+        y_grid - frontier_rmse,
+        y_grid + frontier_rmse,
         color="#CBD5E1",
         alpha=0.35,
-        label=f"±1 RMSE Band (±{rmse:.0f} Elo)",
+        label=f"±1 Frontier RMSE (±{frontier_rmse:.0f} Elo)",
     )
     ax1.plot(
         x_grid,
         y_grid,
         color="#1E293B",
         linewidth=2.2,
-        label=f"Power-Law Expected\n({popt[0]:.1f} + {popt[1]:.1f}·C^{popt[2]:.3f})",
+        label=f"Frontier Power-Law\n({popt[0]:.1f} + {popt[1]:.1f}·C^{popt[2]:.3f})",
     )
     ax1.plot(
         pareto_df["Arena Cost"],
@@ -341,8 +340,8 @@ def save_chart(df: pd.DataFrame, popt: np.ndarray, out_path: Path) -> None:
     ax1.set_xlabel("Arena Cost (USD, log scale)", fontsize=11, fontweight="bold")
     ax1.set_ylabel("Arena Score (Elo)", fontsize=11, fontweight="bold")
     ax1.set_title(
-        "Arena Score vs. Cost: Power-Law Expected Curve (n = 93)",
-        fontsize=12.5,
+        "Arena Score vs. Cost: Pareto-Frontier Curve (n = 93, 16 Frontier)",
+        fontsize=12.2,
         fontweight="bold",
         pad=10,
     )
@@ -365,10 +364,10 @@ def save_chart(df: pd.DataFrame, popt: np.ndarray, out_path: Path) -> None:
     ax2.axvline(0, color="#1E293B", linewidth=1.1)
     ax2.axhline(9.5, color="#94A3B8", linestyle="--", linewidth=1.0)
     ax2.text(
-        -168, 9.75, "Top 15 Outperformers ↑", fontsize=8.2, color="#0F766E", ha="left", va="bottom", fontweight="bold"
+        -282, 9.75, "Top 15 vs. Frontier ↑", fontsize=8.2, color="#0F766E", ha="left", va="bottom", fontweight="bold"
     )
     ax2.text(
-        155, 9.25, "Bottom 10 Underperformers ↓", fontsize=8.2, color="#BE123C", ha="right", va="top", fontweight="bold"
+        92, 9.25, "Bottom 10 vs. Frontier ↓", fontsize=8.2, color="#BE123C", ha="right", va="top", fontweight="bold"
     )
 
     for i, v in enumerate(vals):
@@ -379,11 +378,11 @@ def save_chart(df: pd.DataFrame, popt: np.ndarray, out_path: Path) -> None:
 
     ax2.set_yticks(y_pos)
     ax2.set_yticklabels(labels, fontsize=8.2)
-    ax2.set_xlim(-175, 162)
-    ax2.set_xlabel("Score Above Expected (Elo)", fontsize=11, fontweight="bold")
+    ax2.set_xlim(-292, 98)
+    ax2.set_xlabel("Elo Above / Below Frontier Curve", fontsize=11, fontweight="bold")
     ax2.set_title(
-        "Top 15 & Bottom 10 by Value Residual\n[O = Observed, E = Estimated]",
-        fontsize=12.5,
+        "Top 15 & Bottom 10 Relative to Frontier\n[O = Observed, E = Estimated]",
+        fontsize=12.2,
         fontweight="bold",
         pad=10,
     )
@@ -399,11 +398,11 @@ def main() -> None:
 
     df = pd.read_excel(DATA_PATH, sheet_name="Sheet1")
     df = impute_missing_arena_values(df)
+    df["Pareto"] = compute_pareto(df)
     popt, _ = evaluate_models(df)
 
     df["Expected Score"] = power_law(df["Arena Cost"].values, *popt)
     df["Score Above Expected"] = df["Arena Score"] - df["Expected Score"]
-    df["Pareto"] = compute_pareto(df)
 
     ranked = df.sort_values("Score Above Expected", ascending=False).reset_index(drop=True)
     ranked.insert(0, "Rank", ranked.index + 1)
