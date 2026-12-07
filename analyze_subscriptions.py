@@ -110,7 +110,7 @@ def save_main_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
 
     colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77", "Muse": "#7570B3"}
 
-    x_grid = np.geomspace(0.0003, 0.80, 300)
+    x_grid = np.geomspace(0.0003, 1.9, 300)
     if fit_kind == "power":
         y_grid = power_law(x_grid, *params)
         curve_lbl = f"Frontier Power-Law\n({params[0]:.1f} + {params[1]:.1f}·C^{params[2]:.3f})"
@@ -197,7 +197,7 @@ def save_main_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
         )
 
     ax1.set_xscale("log")
-    ax1.set_xlim(0.00028, 0.95)
+    ax1.set_xlim(0.00028, 2.2)
     ax1.set_ylim(995, 1468)
     ax1.xaxis.set_major_formatter(
         ticker.FuncFormatter(lambda v, _: f"${v:.3f}" if v < 0.01 else f"${v:g}")
@@ -232,8 +232,8 @@ def save_main_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
     ax2.barh(y_pos, vals, color=bar_colors, height=0.70, alpha=0.9)
     ax2.axvline(0, color="#1E293B", linewidth=1.1)
     ax2.axhline(9.5, color="#94A3B8", linestyle="--", linewidth=1.0)
-    ax2.text(-238, 9.75, "Top 15 vs. Frontier ↑", fontsize=8.2, color="#0F766E", ha="left", va="bottom", fontweight="bold")
-    ax2.text(102, 9.25, "Bottom 10 vs. Frontier ↓", fontsize=8.2, color="#BE123C", ha="right", va="top", fontweight="bold")
+    ax2.text(-282, 9.75, "Top 15 vs. Frontier ↑", fontsize=8.2, color="#0F766E", ha="left", va="bottom", fontweight="bold")
+    ax2.text(92, 9.25, "Bottom 10 vs. Frontier ↓", fontsize=8.2, color="#BE123C", ha="right", va="top", fontweight="bold")
 
     for i, v in enumerate(vals):
         if v >= 0:
@@ -243,7 +243,7 @@ def save_main_chart(df: pd.DataFrame, fit_info: tuple, out_path: Path) -> None:
 
     ax2.set_yticks(y_pos)
     ax2.set_yticklabels(labels, fontsize=8.1)
-    ax2.set_xlim(-248, 108)
+    ax2.set_xlim(-292, 98)
     ax2.set_xlabel("Elo Above / Below Subscription Frontier", fontsize=10.5, fontweight="bold")
     ax2.set_title(
         "Top 15 & Bottom 10 Relative to Frontier\n([Nx] = Model Subsidy Multiplier)",

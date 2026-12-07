@@ -18,8 +18,12 @@ OUT_HTML = ROOT / "docs" / "index.html"
 def classify_family(model: str, provider: str) -> str:
     if model.startswith("Claude Fable"):
         return "claude_fable"
-    if provider == "Anthropic":
-        return "claude_std"
+    if model.startswith("Claude Opus"):
+        return "claude_opus"
+    if model.startswith("Claude Sonnet"):
+        return "claude_sonnet"
+    if model.startswith("Claude Haiku"):
+        return "claude_haiku"
     if model.startswith("Gemini 4 Carbon"):
         return "gemini_carbon"
     if provider == "Google":
@@ -28,10 +32,8 @@ def classify_family(model: str, provider: str) -> str:
         return "openai_astra"
     if provider == "OpenAI":
         return "openai_std"
-    if model.startswith("Muse Wonder"):
-        return "muse_wonder"
     if provider == "Muse":
-        return "muse_std"
+        return "muse"
     return "other"
 
 
@@ -275,36 +277,40 @@ def main() -> None:
 
       <div id="subControls" class="sliders-grid hidden">
         <div class="slider-item">
-          <label>Claude Opus / Sonnet / Haiku <span id="val_claude_std">54.1x</span></label>
-          <input type="range" id="sl_claude_std" min="1" max="80" step="0.5" value="54.1" />
+          <label>Claude Opus 5.5 <span id="val_claude_opus">57.3x</span></label>
+          <input type="range" id="sl_claude_opus" min="1" max="80" step="0.1" value="57.3" />
         </div>
         <div class="slider-item">
-          <label>Claude Fable 5.2 / 5.1 <span id="val_claude_fable">27.7x</span></label>
-          <input type="range" id="sl_claude_fable" min="1" max="80" step="0.5" value="27.7" />
+          <label>Claude Fable 5.2 <span id="val_claude_fable">12.3x</span></label>
+          <input type="range" id="sl_claude_fable" min="1" max="80" step="0.1" value="12.3" />
         </div>
         <div class="slider-item">
-          <label>Gemini Neon / Hydrogen / Argon <span id="val_gemini_std">26.0x</span></label>
-          <input type="range" id="sl_gemini_std" min="1" max="80" step="0.5" value="26.0" />
+          <label>Claude Sonnet 5.5 <span id="val_claude_sonnet">42.1x</span></label>
+          <input type="range" id="sl_claude_sonnet" min="1" max="80" step="0.1" value="42.1" />
+        </div>
+        <div class="slider-item">
+          <label>Claude Haiku 5.5 <span id="val_claude_haiku">38.4x</span></label>
+          <input type="range" id="sl_claude_haiku" min="1" max="80" step="0.1" value="38.4" />
+        </div>
+        <div class="slider-item">
+          <label>Gemini Neon / Hydrogen <span id="val_gemini_std">26.1x</span></label>
+          <input type="range" id="sl_gemini_std" min="1" max="80" step="0.1" value="26.1" />
         </div>
         <div class="slider-item">
           <label>Gemini 4 Carbon <span id="val_gemini_carbon">8.7x</span></label>
-          <input type="range" id="sl_gemini_carbon" min="1" max="80" step="0.5" value="8.7" />
+          <input type="range" id="sl_gemini_carbon" min="1" max="80" step="0.1" value="8.7" />
         </div>
         <div class="slider-item">
-          <label>OpenAI Sol / Terra / Luna <span id="val_openai_std">28.2x</span></label>
-          <input type="range" id="sl_openai_std" min="1" max="80" step="0.5" value="28.2" />
+          <label>ChatGPT Sol / Terra / Luna <span id="val_openai_std">21.8x</span></label>
+          <input type="range" id="sl_openai_std" min="1" max="80" step="0.1" value="21.8" />
         </div>
         <div class="slider-item">
-          <label>OpenAI Astra (6 / 6.2) <span id="val_openai_astra">18.8x</span></label>
-          <input type="range" id="sl_openai_astra" min="1" max="80" step="0.5" value="18.8" />
+          <label>ChatGPT Astra (6 / 6.2) <span id="val_openai_astra">17.6x</span></label>
+          <input type="range" id="sl_openai_astra" min="1" max="80" step="0.1" value="17.6" />
         </div>
         <div class="slider-item">
-          <label>Meta Muse (Ember / Spark) <span id="val_muse_std">26.0x</span></label>
-          <input type="range" id="sl_muse_std" min="1" max="80" step="0.5" value="26.0" />
-        </div>
-        <div class="slider-item">
-          <label>Meta Muse Wonder <span id="val_muse_wonder">26.0x</span></label>
-          <input type="range" id="sl_muse_wonder" min="1" max="80" step="0.5" value="26.0" />
+          <label>Muse Code (Meta) <span id="val_muse">10.1x</span></label>
+          <input type="range" id="sl_muse" min="1" max="80" step="0.1" value="10.1" />
         </div>
       </div>
     </section>
@@ -367,10 +373,11 @@ def main() -> None:
     const RAW_DATA = {data_json};
     const COLORS = {{ Anthropic: "#D95F02", Google: "#1B78D0", OpenAI: "#1B9E77", Muse: "#7570B3", Other: "#64748B" }};
     const TIER_PRESETS = {{
-      sub20:  {{ claude_std: 35.5, claude_fable: 1.0,  gemini_std: 26.0, gemini_carbon: 1.0,  openai_std: 28.2, openai_astra: 18.8, muse_std: 21.7, muse_wonder: 1.0 }},
-      sub100: {{ claude_std: 54.1, claude_fable: 27.7, gemini_std: 26.0, gemini_carbon: 8.7,  openai_std: 28.2, openai_astra: 18.8, muse_std: 26.0, muse_wonder: 26.0 }},
-      sub200: {{ claude_std: 54.0, claude_fable: 27.7, gemini_std: 52.0, gemini_carbon: 17.3, openai_std: 28.2, openai_astra: 18.8, muse_std: 26.0, muse_wonder: 26.0 }},
+      sub20:  {{ claude_opus: 58.9, claude_fable: 1.0,  claude_sonnet: 41.9, claude_haiku: 46.7, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 9.3,  openai_astra: 1.0,  muse: 8.1  }},
+      sub100: {{ claude_opus: 57.3, claude_fable: 12.3, claude_sonnet: 42.1, claude_haiku: 38.4, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 21.8, openai_astra: 17.6, muse: 10.1 }},
+      sub200: {{ claude_opus: 58.6, claude_fable: 12.3, claude_sonnet: 42.7, claude_haiku: 38.4, gemini_std: 52.2, gemini_carbon: 17.4, openai_std: 22.4, openai_astra: 17.7, muse: 10.1 }},
     }};
+    const SLIDER_KEYS = ["claude_opus", "claude_fable", "claude_sonnet", "claude_haiku", "gemini_std", "gemini_carbon", "openai_std", "openai_astra", "muse"];
     const INPUT_SHARE = 0.85 / (0.85 + 5.0 * 0.15);
     const OUTPUT_SHARE = 1.0 - INPUT_SHARE;
 
@@ -378,17 +385,11 @@ def main() -> None:
     let currentRows = [];
 
     function getSliderSubs() {{
-      return {{
-        claude_std: parseFloat(document.getElementById("sl_claude_std").value),
-        claude_fable: parseFloat(document.getElementById("sl_claude_fable").value),
-        gemini_std: parseFloat(document.getElementById("sl_gemini_std").value),
-        gemini_carbon: parseFloat(document.getElementById("sl_gemini_carbon").value),
-        openai_std: parseFloat(document.getElementById("sl_openai_std").value),
-        openai_astra: parseFloat(document.getElementById("sl_openai_astra").value),
-        muse_std: parseFloat(document.getElementById("sl_muse_std").value),
-        muse_wonder: parseFloat(document.getElementById("sl_muse_wonder").value),
-        other: 1.0,
-      }};
+      const out = {{ other: 1.0 }};
+      SLIDER_KEYS.forEach(k => {{
+        out[k] = parseFloat(document.getElementById("sl_" + k).value);
+      }});
+      return out;
     }}
 
     function setSliders(preset) {{
@@ -686,7 +687,7 @@ def main() -> None:
       recompute();
     }});
 
-    ["claude_std", "claude_fable", "gemini_std", "gemini_carbon", "openai_std", "openai_astra", "muse_std", "muse_wonder"].forEach(k => {{
+    SLIDER_KEYS.forEach(k => {{
       document.getElementById("sl_" + k).addEventListener("input", e => {{
         document.getElementById("val_" + k).textContent = parseFloat(e.target.value).toFixed(1) + "x";
         recompute();
