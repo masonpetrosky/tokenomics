@@ -196,17 +196,17 @@ python analyze.py
 ```text
 .
 ├── analyze.py                                          # API-cost imputation, curve fitting, and plotting
-├── analyze_subscriptions.py                            # Consumer subscription value & break-even analysis
+├── analyze_subscriptions.py                            # Per-model subscription subsidy & value analysis
 ├── data/
 │   ├── Artificial Analysis vs. Arena Score and Cost.xlsx
-│   └── subscription_plans.csv                          # Public Dec 2026 ChatGPT, Claude & Gemini plans
+│   └── subscription_subsidies.csv                      # Measured per-model subsidy multipliers (Dec 2026)
 ├── outputs/
 │   ├── arena_score_vs_cost_ranking.csv                 # Full 93-row API-cost ranking
 │   ├── arena_score_vs_cost_ranking.png                 # API-cost two-panel figure
-│   ├── subscription_value_ranking.csv                  # Subscription value, capacity & break-even table
-│   └── subscription_score_vs_price.png                 # Subscription two-panel figure
+│   ├── subscription_model_ranking.csv                  # Full 74-row subscription-adjusted model ranking
+│   └── subscription_score_vs_cost_ranking.png          # Subscription-adjusted two-panel figure
 ├── requirements.txt
 ├── LICENSE
 ├── README.md                                           # API-cost tokenomics report
-└── SUBSCRIPTIONS.md                                    # Consumer subscription tokenomics report
+└── SUBSCRIPTIONS.md                                    # Per-model subscription tokenomics report
 ```

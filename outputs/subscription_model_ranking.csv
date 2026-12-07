@@ -1,0 +1,75 @@
+Sub_Rank,API_Rank_3P,Rank_Shift_vs_API,Model,Provider,Effort,Arena Cost,Subsidy_Multiplier,Sub_Cost,Arena Score,Sub_Expected_Score,Sub_SAE,Source,Sub_Pareto
+1,3,2,Claude Fable 5.2,Anthropic,high,6.44,27.73,0.2322,1412.0,1294.2,117.8,Extrapolated,True
+2,1,-1,Claude Fable 5.2,Anthropic,medium,2.81,27.73,0.1013,1365.0,1257.0,108.0,Extrapolated,True
+3,2,-1,Claude Fable 5.2,Anthropic,low,2.32,27.73,0.0837,1350.0,1248.4,101.6,Extrapolated,True
+4,6,2,Claude Fable 5.2,Anthropic,xhigh,10.28,27.73,0.3707,1412.0,1315.2,96.8,Extrapolated,False
+5,8,3,Claude Fable 5.2,Anthropic,max,17.89,27.73,0.6451,1435.0,1340.0,95.0,Observed,True
+6,9,3,Claude Opus 5.5,Anthropic,xhigh,4.49,54.08,0.083,1338.0,1248.1,89.9,Interpolated,True
+7,26,19,Claude Opus 5.5,Anthropic,max,8.54,54.08,0.1579,1348.0,1276.9,71.1,Observed,False
+8,5,-3,Gemini 4 Neon,Google,high,1.7,26.0,0.0654,1302.0,1237.4,64.6,Extrapolated,True
+9,4,-5,Gemini 4 Neon,Google,medium,0.89,26.0,0.0342,1272.0,1208.3,63.7,Extrapolated,True
+10,17,7,Claude Opus 5.5,Anthropic,high,2.21,54.08,0.0409,1276.0,1216.3,59.7,Observed,True
+11,7,-4,Gemini 4 Neon,Google,xhigh,2.85,26.0,0.1096,1314.0,1260.5,53.5,Observed,False
+12,28,16,Claude Opus 5.5,Anthropic,medium,1.59,54.08,0.0294,1245.0,1201.5,43.5,Extrapolated,True
+13,33,20,Claude Sonnet 5.5,Anthropic,xhigh,2.0,54.08,0.037,1248.0,1211.8,36.2,Interpolated,False
+14,11,-3,Gemini 4 Hydrogen,Google,high,0.91,26.0,0.035,1244.0,1209.3,34.7,Extrapolated,False
+15,39,24,Claude Sonnet 5.5,Anthropic,max,4.56,54.08,0.0843,1281.0,1248.8,32.2,Observed,False
+16,13,-3,Gemini 4 Neon,Google,low,0.43,26.0,0.0165,1206.0,1175.7,30.3,Extrapolated,True
+17,14,-3,Gemini 4 Hydrogen,Google,xhigh,1.5,26.0,0.0577,1262.0,1231.8,30.2,Observed,False
+18,15,-3,GPT-6.1 Sol,OpenAI,medium,0.5,28.17,0.0177,1207.0,1178.9,28.1,Observed,True
+19,16,-3,GPT-6.1 Terra,OpenAI,high,0.31,28.17,0.011,1183.0,1157.5,25.5,Interpolated,True
+20,18,-2,GPT-6.1 Sol,OpenAI,high,0.76,28.17,0.027,1221.0,1197.7,23.3,Interpolated,True
+21,19,-2,GPT-6.1 Sol,OpenAI,xhigh,0.94,28.17,0.0334,1228.0,1207.2,20.8,Interpolated,False
+22,20,-2,GPT-6.1 Terra,OpenAI,xhigh,0.47,28.17,0.0167,1196.0,1176.1,19.9,Interpolated,False
+23,37,14,Claude Haiku 5.5,Anthropic,xhigh,0.27,54.08,0.005,1141.0,1122.0,19.0,Extrapolated,True
+24,22,-2,GPT-6.1 Terra,OpenAI,max,1.14,28.17,0.0405,1232.0,1215.9,16.1,Observed,False
+25,38,13,Claude Sonnet 5.5,Anthropic,high,0.86,54.08,0.0159,1190.0,1174.0,16.0,Observed,True
+26,27,1,GPT-6.1 Terra,OpenAI,medium,0.2,28.17,0.0071,1153.0,1137.8,15.2,Observed,True
+27,21,-6,GPT-6.2 Sol,OpenAI,high,0.63,28.17,0.0224,1204.0,1189.3,14.7,Extrapolated,False
+28,23,-5,GPT-6.2 Sol,OpenAI,xhigh,0.72,28.17,0.0256,1209.0,1195.2,13.8,Extrapolated,True
+29,25,-4,GPT-6.2 Sol,OpenAI,medium,0.47,28.17,0.0167,1189.0,1176.1,12.9,Extrapolated,False
+30,51,21,GPT-6 Luna,OpenAI,low,0.01,28.17,0.0004,1016.0,1003.5,12.5,Observed,True
+31,60,29,Claude Haiku 5.5,Anthropic,low,0.02,54.08,0.0004,1017.0,1005.3,11.7,Extrapolated,True
+32,29,-3,GPT-6.1 Sol,OpenAI,max,1.45,28.17,0.0515,1238.0,1226.6,11.4,Observed,False
+33,24,-9,Gemini 4 Hydrogen,Google,medium,0.41,26.0,0.0158,1184.0,1173.6,10.4,Extrapolated,True
+34,31,-3,GPT-6.1 Sol,OpenAI,low,0.23,28.17,0.0082,1153.0,1144.1,8.9,Extrapolated,False
+35,41,6,Claude Haiku 5.5,Anthropic,max,0.48,54.08,0.0089,1156.0,1147.8,8.2,Extrapolated,True
+36,35,-1,GPT-6.1 Terra,OpenAI,low,0.09,28.17,0.0032,1109.0,1102.0,7.0,Extrapolated,True
+37,47,10,Claude Haiku 5.5,Anthropic,high,0.16,54.08,0.003,1102.0,1098.6,3.4,Observed,True
+38,32,-6,Gemini 4 Argon,Google,high,1.41,26.0,0.0542,1232.0,1229.0,3.0,Observed,False
+39,57,18,Claude Haiku 5.5,Anthropic,medium,0.07,54.08,0.0013,1063.0,1061.5,1.5,Extrapolated,True
+40,34,-6,GPT-6.2 Sol,OpenAI,max,1.1,28.17,0.039,1214.0,1214.2,-0.2,Observed,False
+41,10,-31,Gemini 4 Carbon,Google,high,2.84,8.67,0.3276,1305.0,1309.6,-4.6,Observed,False
+42,43,1,GPT-6 Luna,OpenAI,medium,0.04,28.17,0.0014,1061.0,1065.6,-4.6,Observed,False
+43,36,-7,GPT-6.2 Sol,OpenAI,low,0.21,28.17,0.0075,1135.0,1140.0,-5.0,Extrapolated,False
+44,12,-32,Gemini 4 Carbon,Google,medium,2.43,8.67,0.2803,1293.0,1302.6,-9.6,Extrapolated,False
+45,44,-1,GPT-6 Luna,OpenAI,high,0.06,28.17,0.0021,1073.0,1083.8,-10.8,Interpolated,True
+46,40,-6,GPT-6 Luna,OpenAI,max,0.11,28.17,0.0039,1100.0,1111.0,-11.0,Observed,False
+47,46,-1,GPT-6 Luna,OpenAI,xhigh,0.08,28.17,0.0028,1080.0,1096.7,-16.7,Interpolated,True
+48,58,10,Claude Opus 5.5,Anthropic,low,0.66,54.08,0.0122,1144.0,1162.1,-18.1,Extrapolated,False
+49,42,-7,Gemini 4 Argon,Google,medium,1.71,26.0,0.0658,1214.0,1237.6,-23.6,Extrapolated,False
+50,45,-5,GPT-6 Astra,OpenAI,high,4.93,18.78,0.2625,1272.0,1299.7,-27.7,Extrapolated,False
+51,61,10,Claude Sonnet 5.5,Anthropic,medium,0.42,54.08,0.0078,1112.0,1141.8,-29.8,Extrapolated,False
+52,63,11,Claude Fable 5.1,Anthropic,xhigh,9.2,27.73,0.3318,1280.0,1310.2,-30.2,Extrapolated,False
+53,49,-4,GPT-6 Astra,OpenAI,xhigh,5.54,18.78,0.295,1272.0,1304.9,-32.9,Extrapolated,False
+54,48,-6,GPT-6 Astra,OpenAI,medium,4.19,18.78,0.2231,1257.0,1292.4,-35.4,Extrapolated,False
+55,54,-1,GPT-6.1 Terra,OpenAI,non-reasoning,0.27,28.17,0.0096,1114.0,1151.3,-37.3,Extrapolated,False
+56,30,-26,Gemini 4 Carbon,Google,low,2.64,8.67,0.3045,1269.0,1306.3,-37.3,Extrapolated,False
+57,64,7,Claude Fable 5.1,Anthropic,high,6.51,27.73,0.2348,1256.0,1294.7,-38.7,Extrapolated,False
+58,55,-3,Gemini 4 Hydrogen,Google,low,0.19,26.0,0.0073,1100.0,1139.1,-39.1,Extrapolated,False
+59,52,-7,GPT-6.2 Astra,OpenAI,xhigh,3.14,18.78,0.1672,1236.0,1279.5,-43.5,Extrapolated,False
+60,50,-10,GPT-6.2 Astra,OpenAI,high,2.61,18.78,0.139,1226.0,1271.2,-45.2,Extrapolated,False
+61,62,1,GPT-6 Astra,OpenAI,max,9.21,18.78,0.4904,1282.0,1327.7,-45.7,Observed,False
+62,69,7,Claude Fable 5.1,Anthropic,max,10.92,27.73,0.3938,1272.0,1317.9,-45.9,Observed,False
+63,53,-10,GPT-6.2 Astra,OpenAI,medium,2.06,18.78,0.1097,1211.0,1260.6,-49.6,Extrapolated,False
+64,68,4,Claude Sonnet 5.5,Anthropic,low,0.28,54.08,0.0052,1074.0,1123.6,-49.6,Extrapolated,False
+65,56,-9,GPT-6 Astra,OpenAI,low,2.25,18.78,0.1198,1213.0,1264.5,-51.5,Extrapolated,False
+66,66,0,Claude Fable 5.1,Anthropic,medium,4.87,27.73,0.1756,1225.0,1281.7,-56.7,Extrapolated,False
+67,65,-2,GPT-6.2 Astra,OpenAI,max,4.88,18.78,0.2599,1236.0,1299.2,-63.2,Observed,False
+68,59,-9,GPT-6.2 Astra,OpenAI,low,0.88,18.78,0.0469,1157.0,1222.4,-65.4,Extrapolated,False
+69,67,-2,GPT-6 Sol,OpenAI,max,2.14,28.17,0.076,1176.0,1244.1,-68.1,Observed,False
+70,72,2,GPT-6 Luna,OpenAI,non-reasoning,0.06,28.17,0.0021,1011.0,1083.8,-72.8,Extrapolated,False
+71,73,2,Claude Fable 5.1,Anthropic,low,3.95,27.73,0.1424,1194.0,1272.3,-78.3,Extrapolated,False
+72,70,-2,Gemini 3.8 Flash,Google,medium,0.81,26.0,0.0312,1114.0,1204.1,-90.1,Extrapolated,False
+73,71,-2,Gemini 3.8 Flash,Google,high,0.93,26.0,0.0358,1120.0,1210.3,-90.3,Observed,False
+74,74,0,Claude Opus 5,Anthropic,max,9.68,54.08,0.179,1179.0,1282.5,-103.5,Observed,False
