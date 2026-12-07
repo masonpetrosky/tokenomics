@@ -1,0 +1,16 @@
+Provider,Product,Plan,Monthly_Price_USD,Annual_Monthly_USD,Top_Model,Top_Effort,Workhorse_Model,Workhorse_Effort,Capacity_Multiplier_vs_20,Bundled_API_Credits_USD,Context_Window_K,No_5hr_Lockout,Bundled_Storage_TB,Notes
+OpenAI,ChatGPT,Free,0.00,0.00,GPT-6 Luna,medium,GPT-6 Luna,low,0.2,0,32,False,0.0,Baseline Luna access with strict caps
+OpenAI,ChatGPT,Go,8.00,8.00,GPT-6 Luna,max,GPT-6 Luna,medium,0.5,0,128,False,0.0,Higher uploads/messages on baseline Luna; may include ads
+OpenAI,ChatGPT,Plus,20.00,20.00,GPT-6.1 Sol,max,GPT-6.1 Sol,medium,1.0,0,256,False,0.0,Sol + Terra + rolling Work/Codex access to GPT-6.2 Astra
+OpenAI,ChatGPT,Pro 100,100.00,100.00,GPT-6 Astra,max,GPT-6.2 Astra,high,5.0,100,400,True,0.0,~5x Plus quota; unlocks GPT-6 Pro (Astra) + $100 API credits
+OpenAI,ChatGPT,Pro 200,200.00,200.00,GPT-6 Astra,max,GPT-6.2 Astra,high,10.0,200,400,True,0.0,~10x Plus quota; unlocks GPT-6 Pro (Astra) + $200 API credits
+OpenAI,ChatGPT,Pro 500,500.00,500.00,GPT-6 Astra,max,GPT-6.2 Astra,high,25.0,500,400,True,0.0,~25x Plus quota; Ultrafast 300 tok/s + Dot + $500 API credits
+Anthropic,Claude,Free,0.00,0.00,Claude Sonnet 5.5,high,Claude Haiku 5.5,high,0.2,0,200,False,0.0,Sonnet & Haiku only; Opus and Fable excluded
+Anthropic,Claude,Pro,20.00,16.67,Claude Opus 5.5,max,Claude Opus 5.5,high,1.0,0,1000,False,0.0,Unlocks Opus 5.5 + Claude Code; Fable via pay-as-you-go credits
+Anthropic,Claude,Max,100.00,100.00,Claude Fable 5.2,max,Claude Fable 5.2,medium,5.0,100,1000,False,0.0,5x Pro usage; native Fable 5.2 (up to 50% weekly) + $100 API credits
+Anthropic,Claude,Ultra,200.00,200.00,Claude Fable 5.2,max,Claude Fable 5.2,medium,10.0,200,1000,True,0.0,10x Pro weekly; no 5-hour session cap + Fable 5.2 + $200 API credits
+Google,Gemini,Free,0.00,0.00,Gemini 4 Hydrogen,high,Gemini 4 Hydrogen,medium,0.25,0,32,False,0.015,Automated routing on Hydrogen/Flash; 15 GB storage
+Google,Gemini,Google AI Plus,4.99,4.99,Gemini 4 Hydrogen,xhigh,Gemini 4 Hydrogen,high,0.5,0,128,False,0.4,2x Free compute limits + 400 GB Google One storage
+Google,Gemini,Google AI Pro,19.99,16.66,Gemini 4 Neon,xhigh,Gemini 4 Neon,medium,1.0,0,1000,False,5.0,4x Free limits; unlocks Neon + Workspace + 5 TB storage
+Google,Gemini,Google AI Ultra (5x),99.99,99.99,Gemini 4 Neon,xhigh,Gemini 4 Carbon,high,5.0,0,1000,False,20.0,5x Pro limits; unlocks Carbon + 20 TB storage
+Google,Gemini,Google AI Ultra (20x),199.99,199.99,Gemini 4 Neon,xhigh,Gemini 4 Carbon,high,20.0,0,1000,False,30.0,20x Pro limits; unlocks Carbon + 30 TB storage + YouTube Premium

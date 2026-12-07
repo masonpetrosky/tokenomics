@@ -2,6 +2,8 @@
 
 A reproducible statistical analysis of LLM intelligence-per-dollar across **93 model/effort configurations** (30 unique models: 36 observed on Arena + 57 imputed from Artificial Analysis benchmarks).
 
+> **Looking for consumer subscription pricing?** See the companion analysis for ChatGPT, Claude, and Gemini plans in [**`SUBSCRIPTIONS.md`**](SUBSCRIPTIONS.md).
+
 ![Arena Score vs. Cost: Power-Law Expected Curve & Value Residuals](outputs/arena_score_vs_cost_ranking.png)
 
 ## Summary
@@ -193,13 +195,18 @@ python analyze.py
 
 ```text
 .
-├── analyze.py                                          # End-to-end imputation, curve fitting, and plotting
+├── analyze.py                                          # API-cost imputation, curve fitting, and plotting
+├── analyze_subscriptions.py                            # Consumer subscription value & break-even analysis
 ├── data/
-│   └── Artificial Analysis vs. Arena Score and Cost.xlsx
+│   ├── Artificial Analysis vs. Arena Score and Cost.xlsx
+│   └── subscription_plans.csv                          # Public Dec 2026 ChatGPT, Claude & Gemini plans
 ├── outputs/
-│   ├── arena_score_vs_cost_ranking.csv                 # Full 93-row ranked dataset
-│   └── arena_score_vs_cost_ranking.png                 # Two-panel summary figure
+│   ├── arena_score_vs_cost_ranking.csv                 # Full 93-row API-cost ranking
+│   ├── arena_score_vs_cost_ranking.png                 # API-cost two-panel figure
+│   ├── subscription_value_ranking.csv                  # Subscription value, capacity & break-even table
+│   └── subscription_score_vs_price.png                 # Subscription two-panel figure
 ├── requirements.txt
 ├── LICENSE
-└── README.md
+├── README.md                                           # API-cost tokenomics report
+└── SUBSCRIPTIONS.md                                    # Consumer subscription tokenomics report
 ```
