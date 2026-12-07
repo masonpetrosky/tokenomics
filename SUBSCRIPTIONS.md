@@ -18,7 +18,7 @@ $$\widehat{\text{Arena Score}} = 1359.7 + 44.84 \times \ln(\text{Sub-Adjusted Co
 
 ### Per-Model Subscription Subsidy Multipliers (`$100/mo` Tier = `$23.08/week`)
 
-Measured from public community telemetry ([MulletIQ](https://mulletiq.com), [Wokey AI](https://wokey.ai), Google Developer Forum Antigravity `/usage` tracking, and Codex quota tracking) in [`data/subscription_subsidies.csv`](data/subscription_subsidies.csv):
+Measured from public community telemetry ([MulletIQ](https://mulletiq.com), [Wokey AI](https://wokey.ai), Google Developer Forum Antigravity `/usage` tracking, and Codex quota tracking) in [`data/subscription_subsidies.xlsx`](data/subscription_subsidies.xlsx):
 
 | Provider | Model Family | `$100/mo` Weekly API-Eq | Subsidy Multiplier | Effective Cents / API $ | Basis |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -64,7 +64,7 @@ Measured from public community telemetry ([MulletIQ](https://mulletiq.com), [Wok
 
 ## Full Subscription-Adjusted Ranking (All 74 Configurations)
 
-`Δ Rank` is the rank change moving from the 3-provider API ranking to the subscription-adjusted ranking (`+` = improved under subscription pricing). Complete CSV: [`outputs/subscription_model_ranking.csv`](outputs/subscription_model_ranking.csv).
+`Δ Rank` is the rank change moving from the 3-provider API ranking to the subscription-adjusted ranking (`+` = improved under subscription pricing). Complete workbook (sheets: `Ranking`, `Pareto Frontier`, `Provider Summary`, `Subsidy Multipliers`): [`outputs/subscription_model_ranking.xlsx`](outputs/subscription_model_ranking.xlsx).
 
 <details open>
 <summary>All 74 configurations ranked by Subscription Score Above Expected</summary>
@@ -153,6 +153,6 @@ Measured from public community telemetry ([MulletIQ](https://mulletiq.com), [Wok
 ## Reproducing the Analysis
 
 ```bash
-python analyze.py                # Generates outputs/arena_score_vs_cost_ranking.csv
-python analyze_subscriptions.py  # Applies per-model subsidies & generates chart + CSV
+python analyze.py                # Generates outputs/arena_score_vs_cost_ranking.xlsx
+python analyze_subscriptions.py  # Applies per-model subsidies & generates Excel workbook + chart
 ```

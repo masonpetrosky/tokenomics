@@ -77,7 +77,7 @@ Configurations where no cheaper model achieves a higher Arena Score (ordered by 
 
 ## Full Ranking by Score Above Expected (All 93 Configurations)
 
-The complete ranked dataset is also available as [`outputs/arena_score_vs_cost_ranking.csv`](outputs/arena_score_vs_cost_ranking.csv).
+The complete ranked dataset is also available as [`outputs/arena_score_vs_cost_ranking.xlsx`](outputs/arena_score_vs_cost_ranking.xlsx) (sheets: `Ranking`, `Pareto Frontier`, `Provider Summary`).
 
 <details>
 <summary>Expand full 93-row ranking table</summary>
@@ -199,11 +199,11 @@ python analyze.py
 ├── analyze_subscriptions.py                            # Per-model subscription subsidy & value analysis
 ├── data/
 │   ├── Artificial Analysis vs. Arena Score and Cost.xlsx
-│   └── subscription_subsidies.csv                      # Measured per-model subsidy multipliers (Dec 2026)
+│   └── subscription_subsidies.xlsx                     # Measured per-model subsidy multipliers (Dec 2026)
 ├── outputs/
-│   ├── arena_score_vs_cost_ranking.csv                 # Full 93-row API-cost ranking
+│   ├── arena_score_vs_cost_ranking.xlsx                # Full 93-row API-cost ranking workbook
 │   ├── arena_score_vs_cost_ranking.png                 # API-cost two-panel figure
-│   ├── subscription_model_ranking.csv                  # Full 74-row subscription-adjusted model ranking
+│   ├── subscription_model_ranking.xlsx                 # Full 74-row subscription-adjusted ranking workbook
 │   └── subscription_score_vs_cost_ranking.png          # Subscription-adjusted two-panel figure
 ├── requirements.txt
 ├── LICENSE

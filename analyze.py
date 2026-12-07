@@ -13,6 +13,8 @@ import warnings
 import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
 import numpy as np
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 import pandas as pd
 from scipy.optimize import curve_fit
 from sklearn.model_selection import KFold
@@ -423,14 +425,74 @@ def main() -> None:
     csv_out = ranked[csv_cols].copy()
     csv_out["Expected Score"] = csv_out["Expected Score"].round(1)
     csv_out["Score Above Expected"] = csv_out["Score Above Expected"].round(1)
-    csv_path = OUTPUT_DIR / "arena_score_vs_cost_ranking.csv"
-    csv_out.to_csv(csv_path, index=False)
+
+    pareto_out = csv_out[csv_out["Pareto"]].sort_values("Arena Cost").reset_index(drop=True)
+    prov_out = (
+        df.groupby("Provider")
+        .agg(
+            Configs=("Score Above Expected", "count"),
+            Mean_SAE=("Score Above Expected", "mean"),
+            Median_SAE=("Score Above Expected", "median"),
+            Max_SAE=("Score Above Expected", "max"),
+            Min_SAE=("Score Above Expected", "min"),
+        )
+        .sort_values("Mean_SAE", ascending=False)
+        .round(1)
+        .reset_index()
+    )
+
+    xlsx_path = OUTPUT_DIR / "arena_score_vs_cost_ranking.xlsx"
+    write_formatted_workbook(
+        xlsx_path,
+        {
+            "Ranking": csv_out,
+            "Pareto Frontier": pareto_out,
+            "Provider Summary": prov_out,
+        },
+    )
 
     chart_path = OUTPUT_DIR / "arena_score_vs_cost_ranking.png"
     save_chart(df, popt, chart_path)
 
-    print(f"Wrote {csv_path.relative_to(ROOT)}")
+    print(f"Wrote {xlsx_path.relative_to(ROOT)}")
     print(f"Wrote {chart_path.relative_to(ROOT)}")
+
+
+def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
+    header_fill = PatternFill("solid", fgColor="1E293B")
+    header_font = Font(bold=True, color="FFFFFF")
+    num_formats = {
+        "AA Cost": "$#,##0.00",
+        "Arena Cost": "$#,##0.00",
+        "Arena Score": "0",
+        "Expected Score": "0.0",
+        "Score Above Expected": "+0.0;-0.0;0.0",
+        "Mean_SAE": "+0.0;-0.0;0.0",
+        "Median_SAE": "+0.0;-0.0;0.0",
+        "Max_SAE": "+0.0;-0.0;0.0",
+        "Min_SAE": "+0.0;-0.0;0.0",
+    }
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        for sheet_name, frame in sheets.items():
+            frame.to_excel(writer, sheet_name=sheet_name, index=False)
+            ws = writer.sheets[sheet_name]
+            ws.freeze_panes = "A2"
+            ws.auto_filter.ref = ws.dimensions
+            for cell in ws[1]:
+                cell.fill = header_fill
+                cell.font = header_font
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            for col_idx, col_name in enumerate(frame.columns, start=1):
+                col_letter = get_column_letter(col_idx)
+                fmt = num_formats.get(col_name)
+                if fmt:
+                    for r_idx in range(2, len(frame) + 2):
+                        ws[f"{col_letter}{r_idx}"].number_format = fmt
+                max_len = max(
+                    len(str(col_name)),
+                    frame[col_name].astype(str).map(len).max() if len(frame) else 0,
+                )
+                ws.column_dimensions[col_letter].width = min(max_len + 4, 40)
 
 
 if __name__ == "__main__":

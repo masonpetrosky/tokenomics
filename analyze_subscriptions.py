@@ -9,7 +9,7 @@ model/effort configurations from outputs/arena_score_vs_cost_ranking.csv.
 Effective Subscription Cost = API Arena Cost / Subsidy Multiplier
 
 Outputs:
-  - outputs/subscription_model_ranking.csv
+  - outputs/subscription_model_ranking.xlsx
   - outputs/subscription_score_vs_cost_ranking.png
 """
 
@@ -19,14 +19,16 @@ import warnings
 import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
 import numpy as np
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 import pandas as pd
 from scipy.optimize import curve_fit
 
 warnings.filterwarnings("ignore")
 
 ROOT = Path(__file__).resolve().parent
-API_RANKING_PATH = ROOT / "outputs" / "arena_score_vs_cost_ranking.csv"
-SUBSIDY_PATH = ROOT / "data" / "subscription_subsidies.csv"
+API_RANKING_PATH = ROOT / "outputs" / "arena_score_vs_cost_ranking.xlsx"
+SUBSIDY_PATH = ROOT / "data" / "subscription_subsidies.xlsx"
 OUTPUT_DIR = ROOT / "outputs"
 
 
@@ -58,8 +60,8 @@ def match_subsidy(model_name: str, sub_rules: pd.DataFrame) -> pd.Series:
 def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    api_df = pd.read_csv(API_RANKING_PATH)
-    sub_rules = pd.read_csv(SUBSIDY_PATH)
+    api_df = pd.read_excel(API_RANKING_PATH, sheet_name="Ranking")
+    sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
 
     # Filter to the 3 major subscription providers (Anthropic, OpenAI, Google)
     df = api_df[api_df["Provider"].isin(["Anthropic", "OpenAI", "Google"])].copy()
@@ -186,8 +188,8 @@ def main() -> None:
         .to_string(index=False)
     )
 
-    # Save CSV
-    csv_cols = [
+    # Save formatted Excel workbook
+    out_cols = [
         "Sub_Rank",
         "API_Rank_3P",
         "Rank_Shift_vs_API",
@@ -203,19 +205,72 @@ def main() -> None:
         "Source",
         "Sub_Pareto",
     ]
-    out_df = ranked[csv_cols].copy()
+    out_df = ranked[out_cols].copy()
     out_df["Sub_Cost"] = out_df["Sub_Cost"].round(4)
     out_df["Sub_Expected_Score"] = out_df["Sub_Expected_Score"].round(1)
     out_df["Sub_SAE"] = out_df["Sub_SAE"].round(1)
-    csv_path = OUTPUT_DIR / "subscription_model_ranking.csv"
-    out_df.to_csv(csv_path, index=False)
+
+    pareto_out = out_df[out_df["Sub_Pareto"]].sort_values("Sub_Cost").reset_index(drop=True)
+    prov_out = prov_sum.round(1).reset_index()
+
+    xlsx_path = OUTPUT_DIR / "subscription_model_ranking.xlsx"
+    write_formatted_workbook(
+        xlsx_path,
+        {
+            "Ranking": out_df,
+            "Pareto Frontier": pareto_out,
+            "Provider Summary": prov_out,
+            "Subsidy Multipliers": sub_rules,
+        },
+    )
 
     # Save chart
     chart_path = OUTPUT_DIR / "subscription_score_vs_cost_ranking.png"
     save_chart(ranked, p_semi, rmse_semi, chart_path)
 
-    print(f"\nWrote {csv_path.relative_to(ROOT)}")
+    print(f"\nWrote {xlsx_path.relative_to(ROOT)}")
     print(f"Wrote {chart_path.relative_to(ROOT)}")
+
+
+def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
+    header_fill = PatternFill("solid", fgColor="1E293B")
+    header_font = Font(bold=True, color="FFFFFF")
+    num_formats = {
+        "Rank_Shift_vs_API": "+0;-0;0",
+        "Arena Cost": "$#,##0.00",
+        "Subsidy_Multiplier": '0.0"x"',
+        "Sub_Cost": "$#,##0.0000",
+        "Arena Score": "0",
+        "Sub_Expected_Score": "0.0",
+        "Sub_SAE": "+0.0;-0.0;0.0",
+        "API_Mean_SAE": "+0.0;-0.0;0.0",
+        "Sub_Mean_SAE": "+0.0;-0.0;0.0",
+        "Sub_Median_SAE": "+0.0;-0.0;0.0",
+        "Sub_Max_SAE": "+0.0;-0.0;0.0",
+        "Monthly_Price_USD": "$#,##0.00",
+        "Weekly_API_Equiv_USD": "$#,##0.00",
+    }
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        for sheet_name, frame in sheets.items():
+            frame.to_excel(writer, sheet_name=sheet_name, index=False)
+            ws = writer.sheets[sheet_name]
+            ws.freeze_panes = "A2"
+            ws.auto_filter.ref = ws.dimensions
+            for cell in ws[1]:
+                cell.fill = header_fill
+                cell.font = header_font
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            for col_idx, col_name in enumerate(frame.columns, start=1):
+                col_letter = get_column_letter(col_idx)
+                fmt = num_formats.get(col_name)
+                if fmt:
+                    for r_idx in range(2, len(frame) + 2):
+                        ws[f"{col_letter}{r_idx}"].number_format = fmt
+                max_len = max(
+                    len(str(col_name)),
+                    frame[col_name].astype(str).map(len).max() if len(frame) else 0,
+                )
+                ws.column_dimensions[col_letter].width = min(max_len + 4, 48)
 
 
 def save_chart(df: pd.DataFrame, p_semi: np.ndarray, rmse: float, out_path: Path) -> None:
