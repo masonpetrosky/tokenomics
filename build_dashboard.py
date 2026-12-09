@@ -204,6 +204,11 @@ def main() -> None:
       gap: 0.75rem;
       margin-bottom: 0.75rem;
     }}
+    .table-sub {{
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 0.15rem;
+    }}
     .table-head input {{
       padding: 0.45rem 0.75rem;
       border: 1px solid var(--border);
@@ -215,6 +220,45 @@ def main() -> None:
     table {{ width: 100%; border-collapse: collapse; font-size: 0.85rem; }}
     th, td {{ padding: 0.5rem 0.65rem; text-align: left; border-bottom: 1px solid #f1f5f9; white-space: nowrap; }}
     th {{ position: sticky; top: 0; background: #0f172a; color: #ffffff; font-weight: 600; z-index: 2; }}
+    th.sortable {{
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.12s;
+    }}
+    th.sortable:hover {{ background: #1e293b; }}
+    th.sortable:focus-visible {{ outline: 2px solid #5eead4; outline-offset: -2px; }}
+    th.sortable.sort-active {{
+      background: #1e293b;
+      box-shadow: inset 0 -2px 0 #5eead4;
+    }}
+    th.sortable .sort-ind {{
+      display: inline-flex;
+      flex-direction: column;
+      vertical-align: middle;
+      margin-left: 0.35rem;
+      gap: 2px;
+      position: relative;
+      top: -1px;
+    }}
+    th.sortable .sort-ind::before,
+    th.sortable .sort-ind::after {{
+      content: "";
+      display: block;
+      width: 0;
+      height: 0;
+      border-left: 3.5px solid transparent;
+      border-right: 3.5px solid transparent;
+      opacity: 0.35;
+      transition: opacity 0.12s, border-color 0.12s;
+    }}
+    th.sortable .sort-ind::before {{ border-bottom: 4.5px solid #cbd5e1; }}
+    th.sortable .sort-ind::after {{ border-top: 4.5px solid #cbd5e1; }}
+    th.sortable:hover .sort-ind::before,
+    th.sortable:hover .sort-ind::after {{ opacity: 0.7; }}
+    th.sortable.sort-asc .sort-ind::before {{ opacity: 1; border-bottom-color: #5eead4; }}
+    th.sortable.sort-asc .sort-ind::after {{ opacity: 0.2; }}
+    th.sortable.sort-desc .sort-ind::after {{ opacity: 1; border-top-color: #5eead4; }}
+    th.sortable.sort-desc .sort-ind::before {{ opacity: 0.2; }}
     tr:hover td {{ background: #f8fafc; }}
     .num {{ text-align: right; font-variant-numeric: tabular-nums; }}
     .pos {{ color: #0f766e; font-weight: 700; }}
@@ -344,23 +388,26 @@ def main() -> None:
 
     <section class="card">
       <div class="table-head">
-        <h3 style="margin:0;font-size:1.05rem;">Live Ranking Relative to Pareto Frontier</h3>
+        <div>
+          <h3 style="margin:0;font-size:1.05rem;">Live Ranking Relative to Pareto Frontier</h3>
+          <div class="table-sub" id="tableMeta">Click any column header to sort</div>
+        </div>
         <input type="text" id="searchBox" placeholder="Filter by model, provider, or effort..." />
       </div>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th class="num">Rank</th>
-              <th>Model</th>
-              <th>Provider</th>
-              <th>Effort</th>
-              <th class="num">Effective Cost</th>
-              <th class="num">Arena Score</th>
-              <th class="num">Frontier Expected</th>
-              <th class="num">Elo vs. Frontier</th>
-              <th>Source</th>
-              <th>Pareto</th>
+              <th class="num sortable" data-sort="rank" tabindex="0" aria-sort="ascending">Rank<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="model" tabindex="0" aria-sort="none">Model<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="provider" tabindex="0" aria-sort="none">Provider<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="effort" tabindex="0" aria-sort="none">Effort<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="eff_cost" tabindex="0" aria-sort="none">Effective Cost<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Arena Score<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="expected" tabindex="0" aria-sort="none">Frontier Expected<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="sae" tabindex="0" aria-sort="none">Elo vs. Frontier<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="source" tabindex="0" aria-sort="none">Source<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="pareto" tabindex="0" aria-sort="none">Pareto<span class="sort-ind" aria-hidden="true"></span></th>
             </tr>
           </thead>
           <tbody id="tableBody"></tbody>
@@ -381,8 +428,37 @@ def main() -> None:
     const INPUT_SHARE = 0.85 / (0.85 + 5.0 * 0.15);
     const OUTPUT_SHARE = 1.0 - INPUT_SHARE;
 
+    const EFFORT_ORDER = {{
+      "none given": 0,
+      "non-reasoning": 1,
+      "low": 2,
+      "medium": 3,
+      "high": 4,
+      "xhigh": 5,
+      "max": 6,
+    }};
+    const SOURCE_ORDER = {{
+      "Extrapolated": 0,
+      "Interpolated": 1,
+      "Observed": 2,
+    }};
+    const DEFAULT_SORT_DIR = {{
+      rank: "asc",
+      model: "asc",
+      provider: "asc",
+      effort: "desc",
+      eff_cost: "asc",
+      score: "desc",
+      expected: "desc",
+      sae: "desc",
+      source: "desc",
+      pareto: "desc",
+    }};
+
     let currentMode = "api";
     let currentRows = [];
+    let sortKey = "rank";
+    let sortDir = "asc";
 
     function getSliderSubs() {{
       const out = {{ other: 1.0 }};
@@ -643,7 +719,84 @@ def main() -> None:
       }}, {{ responsive: true, displaylogo: false }});
     }}
 
+    function effortRank(val) {{
+      const key = String(val || "").toLowerCase();
+      return Object.prototype.hasOwnProperty.call(EFFORT_ORDER, key) ? EFFORT_ORDER[key] : 99;
+    }}
+
+    function sourceRank(val) {{
+      return Object.prototype.hasOwnProperty.call(SOURCE_ORDER, val) ? SOURCE_ORDER[val] : -1;
+    }}
+
+    function compareRows(a, b) {{
+      const dir = sortDir === "asc" ? 1 : -1;
+      let cmp = 0;
+
+      switch (sortKey) {{
+        case "rank":
+          cmp = a.rank - b.rank;
+          break;
+        case "model":
+          cmp = a.model.localeCompare(b.model, undefined, {{ numeric: true, sensitivity: "base" }});
+          if (cmp !== 0) return cmp * dir;
+          cmp = effortRank(a.effort) - effortRank(b.effort);
+          if (cmp !== 0) return cmp;
+          return a.rank - b.rank;
+        case "provider":
+          cmp = a.provider.localeCompare(b.provider, undefined, {{ sensitivity: "base" }});
+          break;
+        case "effort":
+          cmp = effortRank(a.effort) - effortRank(b.effort);
+          if (cmp === 0) cmp = a.effort.localeCompare(b.effort, undefined, {{ sensitivity: "base" }});
+          break;
+        case "eff_cost":
+          cmp = a.eff_cost - b.eff_cost;
+          break;
+        case "score":
+          cmp = a.score - b.score;
+          break;
+        case "expected":
+          cmp = a.expected - b.expected;
+          break;
+        case "sae":
+          cmp = a.sae - b.sae;
+          break;
+        case "source":
+          cmp = sourceRank(a.source) - sourceRank(b.source);
+          if (cmp === 0) cmp = a.source.localeCompare(b.source, undefined, {{ sensitivity: "base" }});
+          break;
+        case "pareto":
+          cmp = (a.pareto ? 1 : 0) - (b.pareto ? 1 : 0);
+          break;
+      }}
+
+      if (cmp !== 0) return cmp * dir;
+      return a.rank - b.rank;
+    }}
+
+    function updateSortHeaders() {{
+      document.querySelectorAll("th.sortable").forEach(th => {{
+        const key = th.dataset.sort;
+        const isActive = key === sortKey;
+        th.classList.toggle("sort-active", isActive);
+        th.classList.toggle("sort-asc", isActive && sortDir === "asc");
+        th.classList.toggle("sort-desc", isActive && sortDir === "desc");
+        th.setAttribute("aria-sort", isActive ? (sortDir === "asc" ? "ascending" : "descending") : "none");
+      }});
+    }}
+
+    function toggleSort(key) {{
+      if (sortKey === key) {{
+        sortDir = sortDir === "asc" ? "desc" : "asc";
+      }} else {{
+        sortKey = key;
+        sortDir = DEFAULT_SORT_DIR[key] || "asc";
+      }}
+      renderTable();
+    }}
+
     function renderTable() {{
+      updateSortHeaders();
       const q = document.getElementById("searchBox").value.trim().toLowerCase();
       const filtered = q
         ? currentRows.filter(r =>
@@ -653,7 +806,21 @@ def main() -> None:
           )
         : currentRows;
 
-      document.getElementById("tableBody").innerHTML = filtered.map(r => `
+      const sorted = [...filtered].sort(compareRows);
+      const meta = document.getElementById("tableMeta");
+      if (meta) {{
+        meta.textContent = q
+          ? `Showing ${{sorted.length}} of ${{currentRows.length}} configs • Click any column header to sort`
+          : `${{currentRows.length}} configs • Click any column header to sort`;
+      }}
+
+      if (!sorted.length) {{
+        document.getElementById("tableBody").innerHTML =
+          '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching configurations</td></tr>';
+        return;
+      }}
+
+      document.getElementById("tableBody").innerHTML = sorted.map(r => `
         <tr>
           <td class="num">${{r.rank}}</td>
           <td><b>${{r.model}}</b></td>
@@ -698,6 +865,15 @@ def main() -> None:
     document.getElementById("showSE").addEventListener("change", recompute);
     document.querySelectorAll(".prov-chk").forEach(chk => chk.addEventListener("change", recompute));
     document.getElementById("searchBox").addEventListener("input", renderTable);
+    document.querySelectorAll("th.sortable").forEach(th => {{
+      th.addEventListener("click", () => toggleSort(th.dataset.sort));
+      th.addEventListener("keydown", e => {{
+        if (e.key === "Enter" || e.key === " ") {{
+          e.preventDefault();
+          toggleSort(th.dataset.sort);
+        }}
+      }});
+    }});
 
     document.getElementById("resetBtn").addEventListener("click", () => {{
       document.getElementById("obsOnly").checked = false;
@@ -706,6 +882,8 @@ def main() -> None:
       document.getElementById("searchBox").value = "";
       document.getElementById("cacheHit").value = 90;
       document.getElementById("valCacheHit").textContent = "90%";
+      sortKey = "rank";
+      sortDir = "asc";
       if (TIER_PRESETS[currentMode]) {{
         setSliders(TIER_PRESETS[currentMode]);
       }} else {{
