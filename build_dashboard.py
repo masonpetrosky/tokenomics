@@ -61,6 +61,8 @@ def main() -> None:
         )
 
     data_json = json.dumps(records)
+    n_total = len(records)
+    n_obs = sum(1 for r in records if r["source"] == "Observed")
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -281,7 +283,7 @@ def main() -> None:
     <div class="wrap">
       <div>
         <h1>Tokenomics: Interactive LLM Value Explorer</h1>
-        <p>Arena Score vs. Cost across 93 model/effort configurations — live Pareto frontier, prompt caching, and per-model subscription subsidies</p>
+        <p>Arena Score vs. Cost across {n_total} model/effort configurations — live Pareto frontier, prompt caching, and per-model subscription subsidies</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -294,14 +296,14 @@ def main() -> None:
     <section class="card">
       <div class="mode-bar">
         <div class="btn-group" id="modeButtons">
-          <button class="mode-btn active" data-mode="api">API Pricing (All 93)</button>
+          <button class="mode-btn active" data-mode="api">API Pricing (All {n_total})</button>
           <button class="mode-btn" data-mode="cached">API + Prompt Caching</button>
           <button class="mode-btn" data-mode="sub20">Sub: $20/mo</button>
           <button class="mode-btn" data-mode="sub100">Sub: $100/mo</button>
           <button class="mode-btn" data-mode="sub200">Sub: $200/mo</button>
         </div>
         <div class="toggles">
-          <label><input type="checkbox" id="obsOnly" /> Observed Only (n=36)</label>
+          <label><input type="checkbox" id="obsOnly" /> Observed Only (n={n_obs})</label>
           <label><input type="checkbox" id="showSE" /> Show ±1 SE Error Bars</label>
           <label><input type="checkbox" class="prov-chk" value="Anthropic" checked /> Anthropic</label>
           <label><input type="checkbox" class="prov-chk" value="Google" checked /> Google</label>
@@ -478,7 +480,62 @@ def main() -> None:
       }});
     }}
 
-    function fitPowerLawOrSemiLog(paretoRows) {{
+    function aiccGauss(rss, n, kReg) {{
+      const k = kReg + 1; // include residual variance sigma^2 (Burnham & Anderson)
+      const mse = Math.max(rss / n, 1e-12);
+      const aic = n * Math.log(mse) + 2 * k;
+      if (n - k - 1 <= 0) return Infinity;
+      return aic + (2 * k * (k + 1)) / (n - k - 1);
+    }}
+
+    function olsFromFeature(zs, ys) {{
+      const n = ys.length;
+      const zMean = zs.reduce((a, b) => a + b, 0) / n;
+      const yMean = ys.reduce((a, b) => a + b, 0) / n;
+      let num = 0, den = 0;
+      for (let i = 0; i < n; i++) {{
+        const dz = zs[i] - zMean;
+        num += dz * (ys[i] - yMean);
+        den += dz * dz;
+      }}
+      if (den <= 1e-18) return {{ a: 0, b: 0, rss: Infinity }};
+      const b = num / den;
+      if (b <= 0) return {{ a: 0, b: 0, rss: Infinity }};
+      const a = yMean - b * zMean;
+      let rss = 0;
+      for (let i = 0; i < n; i++) {{
+        const err = ys[i] - (a + b * zs[i]);
+        rss += err * err;
+      }}
+      return {{ a, b, rss }};
+    }}
+
+    function minimize1D(fn, lo, hi, steps = 200) {{
+      let bestX = lo, bestVal = Infinity;
+      for (let i = 0; i <= steps; i++) {{
+        const x = lo + (i / steps) * (hi - lo);
+        const v = fn(x);
+        if (v < bestVal) {{ bestVal = v; bestX = x; }}
+      }}
+      // Golden-section refinement around grid optimum
+      const h = (hi - lo) / steps;
+      let a = Math.max(lo, bestX - h), b = Math.min(hi, bestX + h);
+      const phi = (Math.sqrt(5) - 1) / 2;
+      let c = b - phi * (b - a), d = a + phi * (b - a);
+      let fc = fn(c), fd = fn(d);
+      for (let iter = 0; iter < 30; iter++) {{
+        if (fc < fd) {{
+          b = d; d = c; fd = fc; c = b - phi * (b - a); fc = fn(c);
+        }} else {{
+          a = c; c = d; fc = fd; d = a + phi * (b - a); fd = fn(d);
+        }}
+      }}
+      return (a + b) / 2;
+    }}
+
+    function fitBestFrontier(paretoRows) {{
+      // Select minimum-AICc model among strictly increasing, strictly concave families:
+      // Semi-Log (k=2), Generalized Box-Cox Power Law (k=3, p in [-0.5, 0.5]), Shifted Log (k=3)
       const xs = paretoRows.map(r => r.eff_cost);
       const lxs = xs.map(x => Math.log(x));
       const ys = paretoRows.map(r => r.score);
@@ -486,55 +543,66 @@ def main() -> None:
       const yMean = ys.reduce((a, b) => a + b, 0) / n;
       const tss = ys.reduce((s, y) => s + (y - yMean) ** 2, 0) || 1;
 
-      // Semi-log OLS
-      const lxMean = lxs.reduce((a, b) => a + b, 0) / n;
-      let num = 0, den = 0;
-      for (let i = 0; i < n; i++) {{
-        num += (lxs[i] - lxMean) * (ys[i] - yMean);
-        den += (lxs[i] - lxMean) ** 2;
-      }}
-      const bSemi = den > 0 ? num / den : 0;
-      const aSemi = yMean - bSemi * lxMean;
-      const rssSemi = ys.reduce((s, y, i) => s + (y - (aSemi + bSemi * lxs[i])) ** 2, 0);
-      const r2Semi = 1 - rssSemi / tss;
-      const rmseSemi = Math.sqrt(rssSemi / n);
-
-      // Grid-search Power Law p in [0.02, 0.35] with exact linear OLS for (a, b)
-      let bestPow = {{ p: 0.1, a: aSemi, b: bSemi, rss: Infinity, r2: -1, rmse: Infinity }};
-      for (let p = 0.02; p <= 0.35; p += 0.005) {{
-        const z = xs.map(x => Math.pow(x, p));
-        const zMean = z.reduce((a, b) => a + b, 0) / n;
-        let zNum = 0, zDen = 0;
-        for (let i = 0; i < n; i++) {{
-          zNum += (z[i] - zMean) * (ys[i] - yMean);
-          zDen += (z[i] - zMean) ** 2;
-        }}
-        if (zDen <= 0) continue;
-        const b = zNum / zDen;
-        if (b <= 0) continue;
-        const a = yMean - b * zMean;
-        const rss = ys.reduce((s, y, i) => s + (y - (a + b * z[i])) ** 2, 0);
-        if (rss < bestPow.rss) {{
-          bestPow = {{ p, a, b, rss, r2: 1 - rss / tss, rmse: Math.sqrt(rss / n) }};
-        }}
-      }}
-
-      if (bestPow.r2 > r2Semi + 0.004 && n >= 5) {{
-        return {{
-          kind: "power",
-          r2: bestPow.r2,
-          rmse: bestPow.rmse,
-          label: `${{bestPow.a.toFixed(1)}} + ${{bestPow.b.toFixed(1)}}·C^${{bestPow.p.toFixed(3)}}`,
-          predict: c => bestPow.a + bestPow.b * Math.pow(c, bestPow.p),
-        }};
-      }}
-      return {{
+      // 1. Semi-Log (k_reg = 2)
+      const slOls = olsFromFeature(lxs, ys);
+      const semiCand = {{
         kind: "semilog",
-        r2: r2Semi,
-        rmse: rmseSemi,
-        label: `${{aSemi.toFixed(1)}} + ${{bSemi.toFixed(1)}}·ln(C)`,
-        predict: c => aSemi + bSemi * Math.log(c),
+        name: "Semi-Log",
+        r2: 1 - slOls.rss / tss,
+        rmse: Math.sqrt(slOls.rss / n),
+        aicc: aiccGauss(slOls.rss, n, 2),
+        label: `${{slOls.a.toFixed(1)}} + ${{slOls.b.toFixed(1)}}·ln(C)`,
+        predict: c => slOls.a + slOls.b * Math.log(c),
       }};
+      if (n <= 5) return semiCand;
+
+      // 2. Generalized Box-Cox Power Law: a + b*(C^p - 1)/p, p in [-0.5, 0.5]
+      const bcFeat = (c, p) => Math.abs(p) < 1e-5 ? Math.log(c) : (Math.pow(c, p) - 1) / p;
+      const pOpt = minimize1D(p => olsFromFeature(xs.map(x => bcFeat(x, p)), ys).rss, -0.5, 0.5, 200);
+      const bcOls = olsFromFeature(xs.map(x => bcFeat(x, pOpt)), ys);
+      let bcName = "Box-Cox Power", bcLabel = `${{bcOls.a.toFixed(1)}} + ${{bcOls.b.toFixed(1)}}·(C^${{pOpt.toFixed(3)}}-1)/${{pOpt.toFixed(3)}}`;
+      if (pOpt > 0.005) {{
+        const a0 = bcOls.a - bcOls.b / pOpt, b0 = bcOls.b / pOpt;
+        bcName = "Power Law";
+        bcLabel = `${{a0.toFixed(1)}} + ${{b0.toFixed(1)}}·C^${{pOpt.toFixed(3)}}`;
+      }} else if (pOpt < -0.005) {{
+        const sMax = bcOls.a - bcOls.b / pOpt, b0 = -bcOls.b / pOpt;
+        bcName = "Saturating Power";
+        bcLabel = `${{sMax.toFixed(1)}} - ${{b0.toFixed(1)}}·C^${{pOpt.toFixed(3)}}`;
+      }}
+      const bcCand = {{
+        kind: pOpt < -0.005 ? "saturating_power" : "power",
+        name: bcName,
+        r2: 1 - bcOls.rss / tss,
+        rmse: Math.sqrt(bcOls.rss / n),
+        aicc: aiccGauss(bcOls.rss, n, 3),
+        label: bcLabel,
+        predict: c => bcOls.a + bcOls.b * bcFeat(c, pOpt),
+      }};
+
+      // 3. Shifted Log: a + b*ln(C + s), s > 0
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const logLo = Math.log(minX * 1e-4), logHi = Math.log(maxX * 2.0);
+      const lsOpt = minimize1D(ls => {{
+        const s = Math.exp(ls);
+        return olsFromFeature(xs.map(x => Math.log(x + s)), ys).rss;
+      }}, logLo, logHi, 200);
+      const sOpt = Math.exp(lsOpt);
+      const shOls = olsFromFeature(xs.map(x => Math.log(x + sOpt)), ys);
+      const sFmt = sOpt < 0.01 ? sOpt.toFixed(4) : sOpt.toFixed(3);
+      const shCand = {{
+        kind: "shifted_log",
+        name: "Shifted Log",
+        r2: 1 - shOls.rss / tss,
+        rmse: Math.sqrt(shOls.rss / n),
+        aicc: aiccGauss(shOls.rss, n, 3),
+        label: `${{shOls.a.toFixed(1)}} + ${{shOls.b.toFixed(1)}}·ln(C + ${{sFmt}})`,
+        predict: c => shOls.a + shOls.b * Math.log(c + sOpt),
+      }};
+
+      const cands = [semiCand, bcCand, shCand];
+      cands.sort((a, b) => a.aicc - b.aicc);
+      return cands[0];
     }}
 
     function recompute() {{
@@ -577,7 +645,7 @@ def main() -> None:
       rows.forEach(r => r.pareto = paretoSet.has(r.model + "|" + r.effort));
 
       const paretoRows = rows.filter(r => r.pareto).sort((a, b) => a.eff_cost - b.eff_cost);
-      const fit = fitPowerLawOrSemiLog(paretoRows.length >= 3 ? paretoRows : rows);
+      const fit = fitBestFrontier(paretoRows.length >= 3 ? paretoRows : rows);
 
       rows.forEach(r => {{
         r.expected = fit.predict(r.eff_cost);
@@ -592,8 +660,8 @@ def main() -> None:
         const top = rows[0];
         document.getElementById("kpiTopModel").textContent = `${{top.model}} (${{top.effort}})`;
         document.getElementById("kpiTopSub").textContent = `${{top.sae >= 0 ? "+" : ""}}${{top.sae.toFixed(1)}} Elo vs. frontier • Score ${{top.score}}`;
-        document.getElementById("kpiFit").textContent = `R² = ${{fit.r2.toFixed(4)}}`;
-        document.getElementById("kpiFitSub").textContent = `${{fit.label}} (RMSE ±${{fit.rmse.toFixed(1)}} Elo)`;
+        document.getElementById("kpiFit").textContent = `${{fit.name}} (R² = ${{fit.r2.toFixed(4)}})`;
+        document.getElementById("kpiFitSub").textContent = `${{fit.label}} • RMSE ±${{fit.rmse.toFixed(1)}} Elo`;
         document.getElementById("kpiPareto").textContent = `${{paretoRows.length}} configs`;
         document.getElementById("kpiCountSub").textContent = `out of ${{rows.length}} displayed`;
 
@@ -648,7 +716,7 @@ def main() -> None:
           y: gridY,
           mode: "lines",
           line: {{ color: "#1E293B", width: 2.5 }},
-          name: `Frontier Curve (${{fit.kind === "power" ? "Power-Law" : "Semi-Log"}})`,
+          name: `Frontier Curve (${{fit.name}})`,
           hoverinfo: "skip",
         }},
         {{
