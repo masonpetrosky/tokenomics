@@ -1,16 +1,20 @@
 """
-Principled Pareto-frontier curve fitting and selection.
+Principled Pareto-frontier curve fitting and Akaike (AICc) model averaging.
 
 Evaluates three strictly increasing, strictly concave (in cost C) diminishing-returns
-families via exact 1D-profiled OLS and selects the best parsimonious model using
-small-sample corrected Akaike Information Criterion (AICc, counting sigma^2 per
-Burnham & Anderson 2002):
+families via exact 1D-profiled global OLS and combines them using small-sample
+corrected Akaike weights (AICc, counting sigma^2 per Burnham & Anderson 2002):
 
   1. Semi-Log (k_reg = 2):       a + b * ln(C),                 b > 0
-  2. Box-Cox Power (k_reg = 3):  a + b * (C^p - 1) / p,         b > 0, p in [-0.5, 0.5]
+  2. Box-Cox Power (k_reg = 3):  a + b * (C^p - 1) / p,         b > 0, p in [-0.5, 0.25]
      - p > 0: Power Law          a0 + b0 * C^p
      - p < 0: Saturating Power   S_max - b0 * C^(-|p|)
-  3. Shifted Log (k_reg = 3):    a + b * ln(C + s),             b > 0, s > 0
+  3. Shifted Log (k_reg = 3):    a + b * ln(C + s),             b > 0, 0 < s <= s_hi
+
+Because each component is strictly increasing and strictly concave in C and Akaike
+weights are nonnegative and sum to 1, the Akaike-averaged frontier curve preserves
+strict monotonicity and strict concavity everywhere while avoiding brittle hard
+switching when delta-AICc < 2.
 """
 
 from dataclasses import dataclass
@@ -18,6 +22,9 @@ from typing import Callable
 
 import numpy as np
 from scipy.optimize import minimize_scalar
+
+BOXCOX_P_BOUNDS: tuple[float, float] = (-0.5, 0.25)
+SHIFTED_LOG_S_MEDIAN_CAP: float = 0.5
 
 
 @dataclass
@@ -36,6 +43,38 @@ class FrontierFit:
     predict: Callable[[np.ndarray], np.ndarray]
 
 
+@dataclass
+class AkaikeFrontier:
+    """Akaike-weighted convex combination of monotone-concave frontier fits."""
+
+    candidates: list[FrontierFit]
+    weights: np.ndarray  # aligned with candidates, sums to 1
+    best: FrontierFit  # minimum-AICc component
+    r2: float
+    rmse: float
+    mae: float
+    predict: Callable[[np.ndarray], np.ndarray]
+
+    @property
+    def summary_label(self) -> str:
+        parts = [f"{c.name} {w * 100:.0f}%" for c, w in zip(self.candidates, self.weights) if w >= 0.01]
+        return "AICc Avg (" + ", ".join(parts) + ")"
+
+
+def compute_pareto_mask(costs: np.ndarray, scores: np.ndarray) -> np.ndarray:
+    """Return boolean mask of non-dominated (cost, score) rows (no cheaper row scores higher)."""
+    c_arr = np.asarray(costs, dtype=float)
+    s_arr = np.asarray(scores, dtype=float)
+    order = np.lexsort((-s_arr, c_arr))
+    mask = np.zeros(len(c_arr), dtype=bool)
+    best_score = -np.inf
+    for idx in order:
+        if s_arr[idx] > best_score:
+            mask[idx] = True
+            best_score = s_arr[idx]
+    return mask
+
+
 def compute_aicc(rss: float, n: int, k_reg: int) -> tuple[float, float]:
     """Return (AIC, AICc) for Gaussian OLS/NLS with k = k_reg + 1 (including sigma^2)."""
     k = k_reg + 1
@@ -45,6 +84,20 @@ def compute_aicc(rss: float, n: int, k_reg: int) -> tuple[float, float]:
         return float(aic), float("inf")
     aicc = aic + (2.0 * k * (k + 1.0)) / (n - k - 1.0)
     return float(aic), float(aicc)
+
+
+def compute_akaike_weights(aiccs: list[float] | np.ndarray) -> np.ndarray:
+    """Return normalized Akaike weights exp(-0.5 * delta_AICc) across candidate models."""
+    arr = np.asarray(aiccs, dtype=float)
+    finite = np.isfinite(arr)
+    if not np.any(finite):
+        return np.full(len(arr), 1.0 / len(arr))
+    min_a = float(np.min(arr[finite]))
+    raw = np.where(finite, np.exp(-0.5 * np.clip(arr - min_a, 0.0, 500.0)), 0.0)
+    total = float(np.sum(raw))
+    if total <= 0.0:
+        return np.full(len(arr), 1.0 / len(arr))
+    return raw / total
 
 
 def _ols_from_feature(z: np.ndarray, y: np.ndarray) -> tuple[float, float, float]:
@@ -61,6 +114,21 @@ def _ols_from_feature(z: np.ndarray, y: np.ndarray) -> tuple[float, float, float
     a = ym - b * zm
     resid = y - (a + b * z)
     return a, b, float(np.dot(resid, resid))
+
+
+def _ols_rss_batch(Z: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Vectorized OLS RSS across rows of Z (shape M x n) with monotonicity check b > 0."""
+    ym = float(np.mean(y))
+    dy = y - ym
+    tss = float(np.dot(dy, dy))
+    zm = np.mean(Z, axis=1, keepdims=True)
+    dZ = Z - zm
+    den = np.sum(dZ * dZ, axis=1)
+    num = dZ @ dy
+    valid = (den > 1e-18) & (num > 0.0)
+    rss = np.full(Z.shape[0], np.inf, dtype=float)
+    rss[valid] = np.maximum(tss - (num[valid] ** 2) / den[valid], 0.0)
+    return rss
 
 
 def _make_fit(
@@ -114,7 +182,9 @@ def fit_semilog(x: np.ndarray, y: np.ndarray) -> FrontierFit:
     )
 
 
-def fit_boxcox(x: np.ndarray, y: np.ndarray, p_bounds: tuple[float, float] = (-0.5, 0.5)) -> FrontierFit:
+def fit_boxcox(
+    x: np.ndarray, y: np.ndarray, p_bounds: tuple[float, float] = BOXCOX_P_BOUNDS
+) -> FrontierFit:
     lx = np.log(x)
 
     def feat(c: np.ndarray, p: float) -> np.ndarray:
@@ -122,12 +192,21 @@ def fit_boxcox(x: np.ndarray, y: np.ndarray, p_bounds: tuple[float, float] = (-0
             return np.log(c)
         return (np.power(c, p) - 1.0) / p
 
+    # Fast vectorized grid search + bounded golden-section refinement
+    grid = np.linspace(p_bounds[0], p_bounds[1], 151)
+    p_col = grid[:, None]
+    near_zero = np.abs(grid) < 1e-5
+    Z = np.empty((len(grid), len(x)), dtype=float)
+    Z[near_zero] = lx[None, :]
+    nz = ~near_zero
+    Z[nz] = (np.exp(p_col[nz] * lx[None, :]) - 1.0) / p_col[nz]
+    rss_grid = _ols_rss_batch(Z, y)
+    p0 = float(grid[int(np.argmin(rss_grid))])
+    step = (p_bounds[1] - p_bounds[0]) / 75.0
+
     def obj(p: float) -> float:
         return _ols_from_feature(feat(x, p), y)[2]
 
-    grid = np.linspace(p_bounds[0], p_bounds[1], 201)
-    p0 = float(grid[int(np.argmin([obj(float(p)) for p in grid]))])
-    step = (p_bounds[1] - p_bounds[0]) / 100.0
     res = minimize_scalar(
         obj,
         bounds=(max(p_bounds[0], p0 - step), min(p_bounds[1], p0 + step)),
@@ -172,17 +251,24 @@ def fit_boxcox(x: np.ndarray, y: np.ndarray, p_bounds: tuple[float, float] = (-0
     )
 
 
-def fit_shifted_log(x: np.ndarray, y: np.ndarray) -> FrontierFit:
+def fit_shifted_log(
+    x: np.ndarray, y: np.ndarray, s_median_cap: float = SHIFTED_LOG_S_MEDIAN_CAP
+) -> FrontierFit:
+    # Cap shift s to keep it interpretable as a fixed baseline overhead floor
+    # rather than degenerating into a linear model when extrapolating right-tail costs.
     s_lo = float(np.min(x)) * 1e-4
-    s_hi = float(np.max(x)) * 2.0
+    s_hi = max(float(np.median(x)) * s_median_cap, float(np.min(x)) * 10.0)
     log_lo, log_hi = np.log(s_lo), np.log(s_hi)
+
+    grid = np.linspace(log_lo, log_hi, 151)
+    Z = np.log(x[None, :] + np.exp(grid)[:, None])
+    rss_grid = _ols_rss_batch(Z, y)
+    ls0 = float(grid[int(np.argmin(rss_grid))])
+    step = (log_hi - log_lo) / 75.0
 
     def obj(log_s: float) -> float:
         return _ols_from_feature(np.log(x + np.exp(log_s)), y)[2]
 
-    grid = np.linspace(log_lo, log_hi, 201)
-    ls0 = float(grid[int(np.argmin([obj(float(ls)) for ls in grid]))])
-    step = (log_hi - log_lo) / 100.0
     res = minimize_scalar(
         obj,
         bounds=(max(log_lo, ls0 - step), min(log_hi, ls0 + step)),
@@ -204,19 +290,52 @@ def fit_shifted_log(x: np.ndarray, y: np.ndarray) -> FrontierFit:
     )
 
 
-def select_best_frontier(x: np.ndarray, y: np.ndarray) -> tuple[FrontierFit, list[FrontierFit]]:
+def fit_akaike_frontier(x: np.ndarray, y: np.ndarray) -> AkaikeFrontier:
     """
-    Fit all three monotone-concave candidate families and return (best_by_AICc, candidates).
+    Fit all three monotone-concave families and combine them via AICc Akaike weights.
 
-    Falls back to Semi-Log automatically when n <= 5 (where k=4 AICc is undefined).
+    Falls back to Semi-Log alone when n <= 5 (where k=4 AICc is undefined).
     """
     x_arr = np.asarray(x, dtype=float)
     y_arr = np.asarray(y, dtype=float)
     c_semi = fit_semilog(x_arr, y_arr)
     if len(y_arr) <= 5:
-        return c_semi, [c_semi]
-    c_bc = fit_boxcox(x_arr, y_arr)
-    c_sl = fit_shifted_log(x_arr, y_arr)
-    cands = [c_semi, c_bc, c_sl]
+        cands = [c_semi]
+        weights = np.array([1.0], dtype=float)
+    else:
+        cands = [c_semi, fit_boxcox(x_arr, y_arr), fit_shifted_log(x_arr, y_arr)]
+        weights = compute_akaike_weights([c.aicc for c in cands])
+
     best = min(cands, key=lambda c: c.aicc)
-    return best, cands
+
+    def predict(c: np.ndarray, cands_=cands, weights_=weights) -> np.ndarray:
+        arr = np.asarray(c, dtype=float)
+        out = np.zeros_like(arr, dtype=float)
+        for wt, cand in zip(weights_, cands_):
+            if wt > 0.0:
+                out = out + wt * cand.predict(arr)
+        return out
+
+    y_hat = predict(x_arr)
+    resid = y_arr - y_hat
+    tss = float(np.sum((y_arr - np.mean(y_arr)) ** 2))
+    rss = float(np.dot(resid, resid))
+    r2 = 1.0 - rss / tss if tss > 0 else 1.0
+    rmse = float(np.sqrt(rss / len(y_arr)))
+    mae = float(np.mean(np.abs(resid)))
+
+    return AkaikeFrontier(
+        candidates=cands,
+        weights=weights,
+        best=best,
+        r2=r2,
+        rmse=rmse,
+        mae=mae,
+        predict=predict,
+    )
+
+
+def select_best_frontier(x: np.ndarray, y: np.ndarray) -> tuple[FrontierFit, list[FrontierFit]]:
+    """Return (min-AICc FrontierFit, all candidates) for backward compatibility."""
+    avg = fit_akaike_frontier(x, y)
+    return avg.best, avg.candidates

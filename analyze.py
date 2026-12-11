@@ -1,13 +1,25 @@
 """
 Tokenomics: Arena Score vs. Arena Cost Value Analysis.
 
-Reproduces the full configuration dataset (observed Arena rows + imputed rows
-from Artificial Analysis benchmarks), computes imputation uncertainty (SE) and
-prompt-cached coding-agent cost estimates, fits the Pareto-frontier curve via
-AICc selection across strictly monotone concave families (plus an observed-only
-sensitivity check), and exports formatted Excel workbooks and charts to ./outputs/.
+Reproduces the full 94-configuration dataset (37 observed Arena rows + 57 imputed
+rows from Artificial Analysis benchmarks) using:
+  1. Pure within-model Fixed Effects (FE) for score extrapolation (unconfounded by
+     between-model differences; exact Joint REML confirms tau_slope ~ 0) and linear
+     interpolation between flanking observed anchors, keeping full float precision.
+  2. Iterated inverse-variance Weighted Least Squares (WLS) log-log cost elasticity
+     on uncensored rows (> $0.01) accounting for 2-decimal dollar rounding variance.
+  3. Exact predictive SE formulas for both Score and log-Cost (including anchor noise
+     and parameter uncertainty), validated via leave-one-out CV.
+  4. Rubin Multiple Imputation (M = 1,000 correlated Monte Carlo draws) combined with
+     Akaike-weighted (AICc) model averaging across strictly monotone concave frontier
+     families (Semi-Log, Box-Cox Power Law, Shifted Log), eliminating single-imputation
+     winner's-curse spikes and brittle AICc hard-switching while reporting honest 95%
+     CIs and P(Pareto) for every configuration.
+
+Exports formatted Excel workbook and two-panel figure to ./outputs/.
 """
 
+from dataclasses import dataclass
 from pathlib import Path
 import warnings
 
@@ -22,12 +34,13 @@ from sklearn.model_selection import KFold
 import statsmodels.formula.api as smf
 
 from frontier import (
-    FrontierFit,
+    AkaikeFrontier,
     compute_aicc,
+    compute_pareto_mask,
+    fit_akaike_frontier,
     fit_boxcox,
     fit_semilog,
     fit_shifted_log,
-    select_best_frontier,
 )
 
 warnings.filterwarnings("ignore")
@@ -55,6 +68,52 @@ PROVIDER_CACHE_DISCOUNT = {
 ARENA_COST_FLOOR = 0.01
 ROUNDING_SD_USD = 0.005 / np.sqrt(3.0)
 
+# Rubin Multiple Imputation settings (shared across API and Subscription pipelines)
+MI_DRAWS = 1000
+MI_SEED = 42
+
+
+@dataclass
+class ImputationModel:
+    """Fitted within-model imputation parameters and exact unrounded point estimates."""
+
+    beta_score: float
+    se_score: float
+    sigma_score: float
+    df_score: int
+    beta_cost: float
+    se_cost: float
+    sigma_cost: float
+    df_cost: int
+    n_uncensored_cost: int
+    row_meta: list[dict]
+    point_scores: np.ndarray
+    point_costs: np.ndarray
+    sources: list[str]
+    score_ses: np.ndarray
+    cost_log_ses: np.ndarray
+
+
+@dataclass
+class MIFrontierResult:
+    """Rubin-pooled Multiple Imputation summary across M Akaike-averaged frontiers."""
+
+    n_draws: int
+    mi_expected: np.ndarray
+    mi_sae: np.ndarray
+    sae_sd: np.ndarray
+    ci_lo: np.ndarray
+    ci_hi: np.ndarray
+    p_pareto: np.ndarray
+    mean_weights: np.ndarray  # [Semi-Log, Box-Cox, Shifted-Log]
+    mean_n_pareto: float
+    mean_frontier_rmse: float
+    x_grid: np.ndarray
+    curve_mean: np.ndarray
+    curve_sd: np.ndarray
+    curve_lo: np.ndarray
+    curve_hi: np.ndarray
+
 
 def get_provider(model_name: str) -> str:
     if model_name.startswith("Claude"):
@@ -80,25 +139,12 @@ def compute_cached_cost(api_cost: float, provider: str, hit_rate: float = DEFAUL
     return api_cost * mult
 
 
-def impute_missing_arena_values(df: pd.DataFrame) -> pd.DataFrame:
+def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd.DataFrame, ImputationModel]:
     """
-    Impute missing Arena Score, Arena Cost, and score uncertainty (SE).
-
-    Score imputation:
-      - Interpolated linearly by AA Score between flanking observed anchors of the same model.
-      - Extrapolated otherwise from the nearest same-model anchor using inverse-variance
-        precision-weighted Empirical Bayes pooling of each provider group's LMM slope
-        with the pure within-model fixed-effects slope (guarding against between-model
-        confounding while capturing provider-level scaling heterogeneity).
-
-    Cost imputation:
-      - Log-linearly interpolated between flanking uncensored same-model anchors (> $0.01).
-      - Extrapolated otherwise via within-model log-log cost elasticity estimated by
-        iterated inverse-variance Weighted Least Squares (WLS) on uncensored rows (> $0.01),
-        weighting each row by 1 / (sigma_model^2 + sigma_round^2) where sigma_round =
-        (0.005 / sqrt(3)) / Arena_Cost captures 2-decimal dollar rounding variance.
+    Fit pure within-model FE score slope and uncensored WLS cost elasticity,
+    producing full-precision point estimates and calibrated predictive SEs.
     """
-    df = df.copy()
+    df = df_raw.copy()
     df["Provider"] = df["Model"].apply(get_provider)
     df["PGrp"] = df["Provider"].where(
         df["Provider"].isin(["Anthropic", "OpenAI", "Google"]), "Other"
@@ -108,149 +154,299 @@ def impute_missing_arena_values(df: pd.DataFrame) -> pd.DataFrame:
     obs["log_AA_Cost"] = np.log(obs["AA Cost"])
     obs["log_Arena_Cost"] = np.log(obs["Arena Cost"])
 
-    # 1. Within-model FE slope + precision-weighted EB pooling with provider-group LMM slopes
+    # 1. Pure within-model FE score slope (unconfounded by between-model differences;
+    #    exact Joint REML on multi-anchor models confirms random-slope tau ~ 0)
     col_key = 'Q("AA Score")'
     fe_score = smf.ols('Q("Arena Score") ~ Q("AA Score") + C(Model)', data=obs).fit()
-    beta_fe = float(fe_score.params[col_key])
-    var_fe = float(fe_score.bse[col_key] ** 2)
-    fe_resid_sd = float(np.sqrt(fe_score.mse_resid))
+    beta_score = float(fe_score.params[col_key])
+    se_score = float(fe_score.bse[col_key])
+    sigma_score = float(np.sqrt(fe_score.mse_resid))
+    df_score = int(fe_score.df_resid)
 
-    lmm_score = smf.mixedlm(
-        'Q("Arena Score") ~ Q("AA Score") * C(PGrp)', data=obs, groups=obs["Model"]
-    ).fit()
-    cov = lmm_score.cov_params()
-
-    slopes: dict[str, float] = {}
-    slope_ses: dict[str, float] = {}
-    shrink_weights: dict[str, float] = {}
-    for pg in ["Anthropic", "Google", "OpenAI", "Other"]:
-        if pg == "Other":
-            # 'Other' aggregates heterogeneous labs; use pure within-model FE slope
-            slopes[pg] = beta_fe
-            slope_ses[pg] = float(np.sqrt(var_fe))
-            shrink_weights[pg] = 0.0
-            continue
-        if pg == "Anthropic":
-            b_lmm = float(lmm_score.params[col_key])
-            var_lmm = float(cov.loc[col_key, col_key])
-        else:
-            inter = f'Q("AA Score"):C(PGrp)[T.{pg}]'
-            b_lmm = float(lmm_score.params[col_key] + lmm_score.params[inter])
-            var_lmm = float(
-                cov.loc[col_key, col_key]
-                + cov.loc[inter, inter]
-                + 2.0 * cov.loc[col_key, inter]
-            )
-        # Inverse-variance precision weighting between provider LMM and within-model FE
-        w_lmm = (1.0 / var_lmm) / (1.0 / var_lmm + 1.0 / var_fe)
-        slopes[pg] = w_lmm * b_lmm + (1.0 - w_lmm) * beta_fe
-        # Conservative SE (weighted variance without assuming FE/LMM independence)
-        slope_ses[pg] = float(np.sqrt(w_lmm * var_lmm + (1.0 - w_lmm) * var_fe))
-        shrink_weights[pg] = w_lmm
-
-    # 2. Uncensored WLS log-log cost elasticity (excluding left-censored $0.01 display floor)
+    # 2. Uncensored WLS log-log cost elasticity (excluding left-censored $0.01 floor)
     obs_uncens = obs[obs["Arena Cost"] > ARENA_COST_FLOOR].copy()
     fe_cost_init = smf.ols("log_Arena_Cost ~ log_AA_Cost + C(Model)", data=obs_uncens).fit()
-    sigma_model = max(float(np.sqrt(fe_cost_init.mse_resid)), 0.05)
+    sigma_cost = max(float(np.sqrt(fe_cost_init.mse_resid)), 0.05)
     sig_round = ROUNDING_SD_USD / obs_uncens["Arena Cost"].values
     for _ in range(5):
-        weights = 1.0 / (sigma_model ** 2 + sig_round ** 2)
+        weights = 1.0 / (sigma_cost ** 2 + sig_round ** 2)
         wls_cost = smf.wls(
             "log_Arena_Cost ~ log_AA_Cost + C(Model)", data=obs_uncens, weights=weights
         ).fit()
         hi_mask = obs_uncens["Arena Cost"].values >= 0.10
         hi_dof = max(int(hi_mask.sum()) - int(obs_uncens.loc[hi_mask, "Model"].nunique()) - 1, 1)
-        sigma_model = max(float(np.sqrt(np.sum(wls_cost.resid.values[hi_mask] ** 2) / hi_dof)), 0.05)
+        sigma_cost = max(float(np.sqrt(np.sum(wls_cost.resid.values[hi_mask] ** 2) / hi_dof)), 0.05)
 
     beta_cost = float(wls_cost.params["log_AA_Cost"])
-    beta_cost_se = float(wls_cost.bse["log_AA_Cost"])
+    se_cost = float(wls_cost.bse["log_AA_Cost"])
+    df_cost = int(wls_cost.df_resid)
 
-    print("Imputation slopes (precision-weighted EB, Elo per AA point):", {k: round(v, 3) for k, v in slopes.items()})
-    print("  LMM shrinkage weights:", {k: round(v, 3) for k, v in shrink_weights.items()})
-    print(f"  Within-model FE slope: {beta_fe:.3f} +/- {np.sqrt(var_fe):.3f} Elo/AA, resid SD: {fe_resid_sd:.2f} Elo")
-    print(
-        f"Uncensored WLS cost elasticity (> ${ARENA_COST_FLOOR:.2f}, n={len(obs_uncens)}): "
-        f"beta_cost = {beta_cost:.4f} +/- {beta_cost_se:.4f}\n"
-    )
+    if verbose:
+        print(
+            f"Within-model FE score slope (df={df_score}): "
+            f"beta_W = {beta_score:.4f} +/- {se_score:.4f} Elo/AA, resid SD = {sigma_score:.2f} Elo"
+        )
+        print(
+            f"Uncensored WLS cost elasticity (> ${ARENA_COST_FLOOR:.2f}, n={len(obs_uncens)}, df={df_cost}): "
+            f"beta_cost = {beta_cost:.4f} +/- {se_cost:.4f}, log-cost SD = {sigma_cost:.4f}\n"
+        )
 
-    est_scores, est_costs, sources, score_ses = [], [], [], []
-    for _, row in df.iterrows():
-        if pd.notna(row["Arena Score"]):
-            est_scores.append(row["Arena Score"])
-            est_costs.append(row["Arena Cost"])
+    n_rows = len(df)
+    is_obs = df["Arena Score"].notna().values
+    models = df["Model"].values
+    aa_scores = df["AA Score"].values.astype(float)
+    aa_costs = df["AA Cost"].values.astype(float)
+    raw_scores = df["Arena Score"].values.astype(float)
+    raw_costs = df["Arena Cost"].values.astype(float)
+
+    row_meta: list[dict] = []
+    point_scores = np.empty(n_rows, dtype=float)
+    point_costs = np.empty(n_rows, dtype=float)
+    sources: list[str] = []
+    score_ses = np.zeros(n_rows, dtype=float)
+    cost_log_ses = np.zeros(n_rows, dtype=float)
+
+    for i in range(n_rows):
+        if is_obs[i]:
+            point_scores[i] = raw_scores[i]
+            point_costs[i] = raw_costs[i]
             sources.append("Observed")
-            score_ses.append(0.0)
+            row_meta.append({"obs": True, "score": raw_scores[i], "cost": raw_costs[i]})
             continue
 
-        model = row["Model"]
-        slope = slopes[row["PGrp"]]
-        slope_se = slope_ses[row["PGrp"]]
-        aa = row["AA Score"]
-        aa_cost = row["AA Cost"]
+        m = models[i]
+        aa = aa_scores[i]
+        ac = aa_costs[i]
+        anc_idx = np.where((models == m) & is_obs)[0]
 
-        anc = obs[obs["Model"] == model].sort_values("AA Score")
+        # Score anchor relation
+        o_s = np.argsort(aa_scores[anc_idx])
+        anc_idx_s = anc_idx[o_s]
+        anc_aa = aa_scores[anc_idx_s]
+        anc_s = raw_scores[anc_idx_s]
+        if aa > anc_aa[0] and aa < anc_aa[-1]:
+            pos = int(np.searchsorted(anc_aa, aa))
+            i1, i2 = int(anc_idx_s[pos - 1]), int(anc_idx_s[pos])
+            frac_s = float((aa - anc_aa[pos - 1]) / (anc_aa[pos] - anc_aa[pos - 1]))
+            s_pred = float(anc_s[pos - 1] + frac_s * (anc_s[pos] - anc_s[pos - 1]))
+            # Exact predictive SE: Var(eps_new - (1-f)*eps_1 - f*eps_2)
+            s_se = float(sigma_score * np.sqrt(1.0 + (1.0 - frac_s) ** 2 + frac_s ** 2))
+            s_info = ("interp", i1, i2, frac_s, s_pred)
+            src = "Interpolated"
+        else:
+            k = int(np.argmin(np.abs(anc_aa - aa)))
+            ia = int(anc_idx_s[k])
+            daa = float(aa - anc_aa[k])
+            s_pred = float(anc_s[k] + beta_score * daa)
+            # Exact predictive SE: Var(eps_new - eps_anc + (beta - beta_hat) * dAA)
+            s_se = float(np.sqrt(2.0 * sigma_score ** 2 + (se_score * daa) ** 2))
+            s_info = ("extrap", ia, daa, s_pred)
+            src = "Extrapolated"
+
+        # Cost anchor relation (prefer uncensored anchors > $0.01)
+        unc_mask = raw_costs[anc_idx] > ARENA_COST_FLOOR
+        c_idx = anc_idx[unc_mask] if np.any(unc_mask) else anc_idx
+        o_c = np.argsort(aa_costs[c_idx])
+        c_idx = c_idx[o_c]
+        anc_ac = aa_costs[c_idx]
+        anc_c = raw_costs[c_idx]
+        if ac > anc_ac[0] and ac < anc_ac[-1]:
+            pos = int(np.searchsorted(anc_ac, ac))
+            c1, c2 = int(c_idx[pos - 1]), int(c_idx[pos])
+            frac_c = float(
+                (np.log(ac) - np.log(anc_ac[pos - 1])) / (np.log(anc_ac[pos]) - np.log(anc_ac[pos - 1]))
+            )
+            c_pred = float(
+                np.exp(np.log(anc_c[pos - 1]) + frac_c * (np.log(anc_c[pos]) - np.log(anc_c[pos - 1])))
+            )
+            c_lse = float(sigma_cost * np.sqrt(1.0 + (1.0 - frac_c) ** 2 + frac_c ** 2))
+            c_info = ("interp", c1, c2, frac_c, c_pred)
+        else:
+            k = int(np.argmin(np.abs(np.log(anc_ac) - np.log(ac))))
+            ca = int(c_idx[k])
+            dlnc = float(np.log(ac / anc_ac[k]))
+            c_pred = float(anc_c[k] * np.exp(beta_cost * dlnc))
+            c_lse = float(np.sqrt(2.0 * sigma_cost ** 2 + (se_cost * dlnc) ** 2))
+            c_info = ("extrap", ca, dlnc, c_pred)
+
+        point_scores[i] = s_pred
+        point_costs[i] = c_pred
+        sources.append(src)
+        score_ses[i] = s_se
+        cost_log_ses[i] = c_lse
+        row_meta.append({"obs": False, "s_info": s_info, "c_info": c_info})
+
+    # Keep full float precision throughout modeling (no premature rounding!)
+    df["Arena Score"] = point_scores
+    df["Arena Cost"] = point_costs
+    df["Source"] = sources
+    df["Score_SE"] = score_ses
+    df["Cost_Log_SE"] = cost_log_ses
+    df["Cached Cost (90% Hit)"] = [
+        compute_cached_cost(c, p) for c, p in zip(point_costs, df["Provider"])
+    ]
+
+    model = ImputationModel(
+        beta_score=beta_score,
+        se_score=se_score,
+        sigma_score=sigma_score,
+        df_score=df_score,
+        beta_cost=beta_cost,
+        se_cost=se_cost,
+        sigma_cost=sigma_cost,
+        df_cost=df_cost,
+        n_uncensored_cost=len(obs_uncens),
+        row_meta=row_meta,
+        point_scores=point_scores,
+        point_costs=point_costs,
+        sources=sources,
+        score_ses=score_ses,
+        cost_log_ses=cost_log_ses,
+    )
+    return df, model
+
+
+def run_imputation_loocv(df_raw: pd.DataFrame) -> tuple[float, float, int]:
+    """Leave-one-out CV on all multi-anchor observed rows for the within-model FE imputer."""
+    obs = df_raw[df_raw["Arena Score"].notna()].copy().reset_index(drop=True)
+    counts = obs["Model"].value_counts()
+    multi_models = counts[counts >= 2].index
+    multi_idx = obs[obs["Model"].isin(multi_models)].index.tolist()
+
+    errs = []
+    for idx in multi_idx:
+        tr = obs.drop(index=idx)
+        te = obs.loc[idx]
+        fe_t = smf.ols('Q("Arena Score") ~ Q("AA Score") + C(Model)', data=tr).fit()
+        b_t = float(fe_t.params['Q("AA Score")'])
+        anc = tr[tr["Model"] == te["Model"]].sort_values("AA Score")
+        aa = float(te["AA Score"])
         if aa > anc["AA Score"].min() and aa < anc["AA Score"].max():
             below = anc[anc["AA Score"] <= aa].iloc[-1]
             above = anc[anc["AA Score"] >= aa].iloc[0]
             frac = (aa - below["AA Score"]) / (above["AA Score"] - below["AA Score"])
-            s_pred = below["Arena Score"] + frac * (above["Arena Score"] - below["Arena Score"])
-            src = "Interpolated"
-            se = fe_resid_sd * np.sqrt(max(frac * (1.0 - frac), 0.1))
+            pred = float(below["Arena Score"] + frac * (above["Arena Score"] - below["Arena Score"]))
         else:
-            nearest = anc.iloc[(anc["AA Score"] - aa).abs().argsort()[:1]].iloc[0]
-            delta_aa = aa - nearest["AA Score"]
-            s_pred = nearest["Arena Score"] + slope * delta_aa
-            src = "Extrapolated"
-            se = np.sqrt(fe_resid_sd ** 2 + (slope_se * abs(delta_aa)) ** 2)
+            nr = anc.iloc[(anc["AA Score"] - aa).abs().argsort()[:1]].iloc[0]
+            pred = float(nr["Arena Score"] + b_t * (aa - nr["AA Score"]))
+        errs.append(float(te["Arena Score"]) - pred)
 
-        anc_c = anc[anc["Arena Cost"] > ARENA_COST_FLOOR].sort_values("AA Cost")
-        if len(anc_c) == 0:
-            anc_c = anc.sort_values("AA Cost")
+    arr = np.asarray(errs, dtype=float)
+    rmse = float(np.sqrt(np.mean(arr ** 2)))
+    mae = float(np.mean(np.abs(arr)))
+    return rmse, mae, len(arr)
 
-        if aa_cost > anc_c["AA Cost"].min() and aa_cost < anc_c["AA Cost"].max():
-            below = anc_c[anc_c["AA Cost"] <= aa_cost].iloc[-1]
-            above = anc_c[anc_c["AA Cost"] >= aa_cost].iloc[0]
-            frac = (np.log(aa_cost) - np.log(below["AA Cost"])) / (
-                np.log(above["AA Cost"]) - np.log(below["AA Cost"])
-            )
-            c_pred = np.exp(
-                np.log(below["Arena Cost"])
-                + frac * (np.log(above["Arena Cost"]) - np.log(below["Arena Cost"]))
-            )
+
+def generate_mi_draws(
+    model: ImputationModel, n_draws: int = MI_DRAWS, seed: int = MI_SEED
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Generate M correlated Rubin Multiple Imputation draws of (Arena Score, Arena Cost).
+
+    Observed rows stay fixed at their observed values; imputed rows share the draw's
+    global slope parameters (beta_score, beta_cost) and anchor-level residuals across
+    effort tiers of the same model, plus independent per-config deviations.
+    """
+    rng = np.random.default_rng(seed)
+    n_rows = len(model.row_meta)
+    score_draws = np.broadcast_to(model.point_scores, (n_draws, n_rows)).copy()
+    cost_draws = np.broadcast_to(model.point_costs, (n_draws, n_rows)).copy()
+
+    b_s_draws = rng.normal(model.beta_score, model.se_score, size=n_draws)
+    b_c_draws = rng.normal(model.beta_cost, model.se_cost, size=n_draws)
+    eps_s = rng.normal(0.0, model.sigma_score, size=(n_draws, n_rows))
+    eps_c = rng.normal(0.0, model.sigma_cost, size=(n_draws, n_rows))
+
+    for i, rm in enumerate(model.row_meta):
+        if rm["obs"]:
+            continue
+        si = rm["s_info"]
+        if si[0] == "interp":
+            _, i1, i2, f, s_hat = si
+            score_draws[:, i] = s_hat + eps_s[:, i] - (1.0 - f) * eps_s[:, i1] - f * eps_s[:, i2]
         else:
-            nearest = anc_c.iloc[
-                (np.log(anc_c["AA Cost"]) - np.log(aa_cost)).abs().argsort()[:1]
-            ].iloc[0]
-            c_pred = nearest["Arena Cost"] * (aa_cost / nearest["AA Cost"]) ** beta_cost
+            _, ia, daa, _ = si
+            score_draws[:, i] = model.point_scores[ia] + b_s_draws * daa + eps_s[:, i] - eps_s[:, ia]
 
-        est_scores.append(round(s_pred))
-        est_costs.append(round(c_pred, 2))
-        sources.append(src)
-        score_ses.append(round(float(se), 1))
+        ci = rm["c_info"]
+        if ci[0] == "interp":
+            _, c1, c2, f, c_hat = ci
+            cost_draws[:, i] = c_hat * np.exp(eps_c[:, i] - (1.0 - f) * eps_c[:, c1] - f * eps_c[:, c2])
+        else:
+            _, ca, dlnc, _ = ci
+            cost_draws[:, i] = model.point_costs[ca] * np.exp(b_c_draws * dlnc + eps_c[:, i] - eps_c[:, ca])
 
-    df["Arena Score"] = est_scores
-    df["Arena Cost"] = est_costs
-    df["Source"] = sources
-    df["Score_SE"] = score_ses
-    df["Cached Cost (90% Hit)"] = [
-        round(compute_cached_cost(c, p), 2) for c, p in zip(df["Arena Cost"], df["Provider"])
-    ]
-    return df
+    return score_draws, cost_draws
 
 
-def compute_pareto(df: pd.DataFrame) -> pd.Series:
-    df_sorted = df.sort_values(["Arena Cost", "Arena Score"], ascending=[True, False])
-    pareto_idx = []
-    best_score = -np.inf
-    for idx, row in df_sorted.iterrows():
-        if row["Arena Score"] > best_score:
-            pareto_idx.append(idx)
-            best_score = row["Arena Score"]
-    return df.index.isin(pareto_idx)
+def evaluate_mi_frontier(
+    score_draws: np.ndarray,
+    cost_draws: np.ndarray,
+    x_grid: np.ndarray,
+    row_indices: np.ndarray | None = None,
+    cost_divisors: np.ndarray | None = None,
+) -> MIFrontierResult:
+    """
+    Fit the Akaike-weighted monotone-concave frontier on each of M MI draws and
+    aggregate Rubin-pooled residuals, 95% CIs, P(Pareto), and frontier curves.
+    """
+    if row_indices is not None:
+        sc_mat = score_draws[:, row_indices]
+        co_mat = cost_draws[:, row_indices]
+    else:
+        sc_mat = score_draws
+        co_mat = cost_draws
+
+    if cost_divisors is not None:
+        co_mat = co_mat / np.asarray(cost_divisors, dtype=float)[None, :]
+
+    n_draws, n_sub = sc_mat.shape
+    exp_draws = np.empty((n_draws, n_sub), dtype=float)
+    sae_draws = np.empty((n_draws, n_sub), dtype=float)
+    par_draws = np.zeros((n_draws, n_sub), dtype=bool)
+    wt_draws = np.zeros((n_draws, 3), dtype=float)
+    rmse_draws = np.empty(n_draws, dtype=float)
+    curve_draws = np.empty((n_draws, len(x_grid)), dtype=float)
+
+    for d in range(n_draws):
+        sc = sc_mat[d]
+        co = co_mat[d]
+        pm = compute_pareto_mask(co, sc)
+        par_draws[d] = pm
+        pi = np.where(pm)[0]
+        po = pi[np.argsort(co[pi])]
+        akaike = fit_akaike_frontier(co[po], sc[po])
+        if len(akaike.weights) == 3:
+            wt_draws[d] = akaike.weights
+        else:
+            wt_draws[d, 0] = 1.0
+        rmse_draws[d] = akaike.rmse
+        exp_d = akaike.predict(co)
+        exp_draws[d] = exp_d
+        sae_draws[d] = sc - exp_d
+        curve_draws[d] = akaike.predict(x_grid)
+
+    return MIFrontierResult(
+        n_draws=n_draws,
+        mi_expected=exp_draws.mean(axis=0),
+        mi_sae=sae_draws.mean(axis=0),
+        sae_sd=sae_draws.std(axis=0, ddof=1),
+        ci_lo=np.percentile(sae_draws, 2.5, axis=0),
+        ci_hi=np.percentile(sae_draws, 97.5, axis=0),
+        p_pareto=par_draws.mean(axis=0),
+        mean_weights=wt_draws.mean(axis=0),
+        mean_n_pareto=float(par_draws.sum(axis=1).mean()),
+        mean_frontier_rmse=float(rmse_draws.mean()),
+        x_grid=x_grid,
+        curve_mean=curve_draws.mean(axis=0),
+        curve_sd=curve_draws.std(axis=0, ddof=1),
+        curve_lo=np.percentile(curve_draws, 2.5, axis=0),
+        curve_hi=np.percentile(curve_draws, 97.5, axis=0),
+    )
 
 
-def evaluate_models(df: pd.DataFrame) -> tuple[FrontierFit, pd.DataFrame]:
-    """Compare candidate functional forms on the Pareto frontier and select the best monotone-concave fit via AICc."""
+def evaluate_point_frontier_diagnostics(df: pd.DataFrame) -> tuple[AkaikeFrontier, pd.DataFrame]:
+    """Compare candidate functional forms on the point-estimate Pareto frontier (unrounded)."""
     pareto_df = df[df["Pareto"]].sort_values("Arena Cost").copy()
     x = pareto_df["Arena Cost"].values
     lx = np.log(x)
@@ -258,11 +454,10 @@ def evaluate_models(df: pd.DataFrame) -> tuple[FrontierFit, pd.DataFrame]:
     n = len(y)
     tss = float(np.sum((y - y.mean()) ** 2))
 
-    best_fit, monotone_cands = select_best_frontier(x, y)
+    akaike_fit = fit_akaike_frontier(x, y)
 
-    # Diagnostic baselines (Linear + unconstrained polynomials for comparison only)
     diag_rows = []
-    for cand in monotone_cands:
+    for cand, wt in zip(akaike_fit.candidates, akaike_fit.weights):
         diag_rows.append(
             {
                 "Model": f"{cand.name}: {cand.equation}",
@@ -272,8 +467,8 @@ def evaluate_models(df: pd.DataFrame) -> tuple[FrontierFit, pd.DataFrame]:
                 "AdjR2": cand.adj_r2,
                 "RMSE": cand.rmse,
                 "MAE": cand.mae,
-                "AIC": cand.aic,
                 "AICc": cand.aicc,
+                "Akaike_Wt": f"{wt * 100:.1f}%",
             }
         )
 
@@ -285,7 +480,7 @@ def evaluate_models(df: pd.DataFrame) -> tuple[FrontierFit, pd.DataFrame]:
         rss = float(np.sum((y - yh) ** 2))
         r2 = 1.0 - rss / tss
         adj_r2 = 1.0 - (1.0 - r2) * (n - 1) / (n - k_reg)
-        aic, aicc = compute_aicc(rss, n, k_reg)
+        _, aicc = compute_aicc(rss, n, k_reg)
         diag_rows.append(
             {
                 "Model": name,
@@ -295,55 +490,56 @@ def evaluate_models(df: pd.DataFrame) -> tuple[FrontierFit, pd.DataFrame]:
                 "AdjR2": adj_r2,
                 "RMSE": float(np.sqrt(rss / n)),
                 "MAE": float(np.mean(np.abs(y - yh))),
-                "AIC": aic,
                 "AICc": aicc,
+                "Akaike_Wt": "—",
             }
         )
 
     diag_df = pd.DataFrame(diag_rows).sort_values("AICc").reset_index(drop=True)
 
-    # Leave-One-Out CV RMSE across monotone-concave candidates
+    # Leave-One-Out CV RMSE across monotone-concave candidates + Akaike average
     kf = KFold(n_splits=n)
-    cv_err = {"Semi-Log": [], "Box-Cox": [], "Shifted-Log": [], "Log-Quad": []}
+    cv_err = {"Semi-Log": [], "Box-Cox": [], "Shifted-Log": [], "AICc-Avg": [], "Log-Quad": []}
     for tr, te in kf.split(x):
         cv_err["Semi-Log"].extend((y[te] - fit_semilog(x[tr], y[tr]).predict(x[te])) ** 2)
         cv_err["Box-Cox"].extend((y[te] - fit_boxcox(x[tr], y[tr]).predict(x[te])) ** 2)
         cv_err["Shifted-Log"].extend((y[te] - fit_shifted_log(x[tr], y[tr]).predict(x[te])) ** 2)
+        cv_err["AICc-Avg"].extend((y[te] - fit_akaike_frontier(x[tr], y[tr]).predict(x[te])) ** 2)
         cv_err["Log-Quad"].extend((y[te] - np.polyval(np.polyfit(lx[tr], y[tr], 2), lx[te])) ** 2)
 
-    print(f"=== Candidate Functional Forms on Pareto Frontier (n = {n}) ===")
+    print(f"=== Candidate Functional Forms on Point-Estimate Pareto Frontier (n = {n}) ===")
     print(diag_df.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     print("\nLeave-One-Out CV RMSE (Frontier):")
     for k, v in cv_err.items():
         print(f"  {k:12s}: {np.sqrt(np.mean(v)):.2f}")
-
     print(
-        f"\nSelected Frontier Model (min AICc among monotone concave): "
-        f"{best_fit.name} [{best_fit.equation}] "
-        f"(R2 = {best_fit.r2:.4f}, RMSE = {best_fit.rmse:.2f}, AICc = {best_fit.aicc:.2f})\n"
+        f"\nPoint-Estimate {akaike_fit.summary_label} "
+        f"(R2 = {akaike_fit.r2:.4f}, RMSE = {akaike_fit.rmse:.2f} Elo)\n"
     )
-    return best_fit, diag_df
+    return akaike_fit, diag_df
 
 
-def observed_sensitivity_check(df: pd.DataFrame, full_fit: FrontierFit) -> pd.DataFrame:
-    """Compare AICc-selected frontier fit on observed-only rows vs full dataset frontier."""
+def observed_sensitivity_check(df: pd.DataFrame) -> pd.DataFrame:
+    """Compare Akaike-averaged frontier on observed-only rows vs full MI frontier."""
     obs = df[df["Source"] == "Observed"].copy()
-    obs["Obs_Pareto"] = compute_pareto(obs)
+    obs["Obs_Pareto"] = compute_pareto_mask(obs["Arena Cost"].values, obs["Arena Score"].values)
     obs_par = obs[obs["Obs_Pareto"]].sort_values("Arena Cost").copy()
 
-    obs_fit, obs_cands = select_best_frontier(
-        obs_par["Arena Cost"].values, obs_par["Arena Score"].values
-    )
+    obs_fit = fit_akaike_frontier(obs_par["Arena Cost"].values, obs_par["Arena Score"].values)
 
-    obs["Full_Frontier_SAE"] = obs["Arena Score"] - full_fit.predict(obs["Arena Cost"].values)
+    obs["Full_MI_SAE"] = obs["Score Above Expected"]
     obs["Obs_Frontier_SAE"] = obs["Arena Score"] - obs_fit.predict(obs["Arena Cost"].values)
-    rho, _ = spearmanr(obs["Full_Frontier_SAE"], obs["Obs_Frontier_SAE"])
+    rho, _ = spearmanr(obs["Full_MI_SAE"], obs["Obs_Frontier_SAE"])
 
     print(f"=== Observed-Only Frontier Sensitivity (n = {len(obs)} obs, {len(obs_par)} obs-frontier) ===")
-    for c in obs_cands:
-        tag = " <-- selected" if c.kind == obs_fit.kind else ""
-        print(f"  {c.name:16s}: {c.equation} [R2={c.r2:.4f}, RMSE={c.rmse:.1f}, AICc={c.aicc:.2f}]{tag}")
-    print(f"  Spearman rank correlation (Full vs Obs-Only Frontier residuals on n={len(obs)}): {rho:.4f}\n")
+    for c, wt in zip(obs_fit.candidates, obs_fit.weights):
+        print(f"  {c.name:16s}: {c.equation:34s} [R2={c.r2:.4f}, RMSE={c.rmse:5.2f}, AICc={c.aicc:6.2f}, w={wt*100:5.1f}%]")
+    print(
+        f"  Obs-Only {obs_fit.summary_label} (R2={obs_fit.r2:.4f}, RMSE={obs_fit.rmse:.1f} Elo)"
+    )
+    print(
+        f"  Spearman rank correlation (Full MI vs Obs-Only Akaike residuals on n={len(obs)}): {rho:.4f}\n"
+    )
 
     sens = obs.sort_values("Obs_Frontier_SAE", ascending=False)[
         [
@@ -352,24 +548,24 @@ def observed_sensitivity_check(df: pd.DataFrame, full_fit: FrontierFit) -> pd.Da
             "Effort",
             "Arena Cost",
             "Arena Score",
-            "Full_Frontier_SAE",
+            "Full_MI_SAE",
             "Obs_Frontier_SAE",
             "Obs_Pareto",
         ]
     ].copy()
-    sens["Full_Frontier_SAE"] = sens["Full_Frontier_SAE"].round(1)
+    sens["Full_MI_SAE"] = sens["Full_MI_SAE"].round(1)
     sens["Obs_Frontier_SAE"] = sens["Obs_Frontier_SAE"].round(1)
     sens.insert(0, "Obs_Rank", range(1, len(sens) + 1))
     return sens
 
 
-def save_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
+def save_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) -> None:
     pareto_df = df[df["Pareto"]].sort_values("Arena Cost")
-    frontier_rmse = fit.rmse
+    w = mi_res.mean_weights
 
     plt.rcParams["font.sans-serif"] = "DejaVu Sans"
     fig, (ax1, ax2) = plt.subplots(
-        1, 2, figsize=(16.5, 7.8), gridspec_kw={"width_ratios": [1.35, 1.0]}
+        1, 2, figsize=(16.8, 8.0), gridspec_kw={"width_ratios": [1.35, 1.0]}
     )
     fig.patch.set_facecolor("white")
 
@@ -380,22 +576,23 @@ def save_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
         "Other": "#7570B3",
     }
 
-    x_grid = np.geomspace(0.009, 22, 300)
-    y_grid = fit.predict(x_grid)
     ax1.fill_between(
-        x_grid,
-        y_grid - frontier_rmse,
-        y_grid + frontier_rmse,
+        mi_res.x_grid,
+        mi_res.curve_mean - mi_res.curve_sd,
+        mi_res.curve_mean + mi_res.curve_sd,
         color="#CBD5E1",
-        alpha=0.35,
-        label=f"±1 Frontier RMSE (±{frontier_rmse:.0f} Elo)",
+        alpha=0.45,
+        label="MI Frontier ±1 SD Band (M=1,000)",
     )
     ax1.plot(
-        x_grid,
-        y_grid,
+        mi_res.x_grid,
+        mi_res.curve_mean,
         color="#1E293B",
         linewidth=2.2,
-        label=f"Frontier {fit.name}\n({fit.equation})",
+        label=(
+            f"MI AICc-Avg Frontier\n"
+            f"(SL {w[0]*100:.0f}% / BC {w[1]*100:.0f}% / ShL {w[2]*100:.0f}%)"
+        ),
     )
     ax1.plot(
         pareto_df["Arena Cost"],
@@ -404,7 +601,7 @@ def save_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
         linestyle="--",
         linewidth=1.4,
         alpha=0.85,
-        label=f"Pareto Frontier ({len(pareto_df)} configs)",
+        label=f"Point Pareto ({len(pareto_df)} configs)",
     )
 
     for pgrp, col in colors.items():
@@ -435,25 +632,25 @@ def save_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
         )
 
     callouts = [
-        ("Claude Fable 5.2", "max", (-2, -36), "center"),
-        ("Claude Fable 5.2", "high", (-10, 8), "right"),
-        ("Claude Fable 5.2", "medium", (-10, 8), "right"),
+        ("Claude Fable 5.2", "max", (-2, -34), "center"),
+        ("Claude Fable 5.2", "high", (-10, 10), "right"),
+        ("Claude Fable 5.2", "low", (-10, 8), "right"),
         ("Gemini 4 Neon", "medium", (-10, 10), "right"),
         ("Gemini 4 Neon", "xhigh", (10, -2), "left"),
-        ("GPT-6.1 Sol", "medium", (-12, 10), "right"),
+        ("GPT-6.1 Sol", "medium", (-24, 18), "right"),
         ("Muse Ember 1.1", "max", (6, 20), "left"),
         ("Claude Opus 5", "max", (-10, -14), "right"),
         ("Grok 4.7", "xhigh", (10, -2), "left"),
     ]
     for m_name, eff, offset, ha in callouts:
         r = df[(df["Model"] == m_name) & (df["Effort"] == eff)].iloc[0]
-        short_label = f"{m_name} ({eff})\n{r['Score Above Expected']:+.0f} Elo"
+        short_label = f"{m_name} ({eff})\n{r['Score Above Expected']:+.0f} ± {r['SAE_SD']:.0f} Elo"
         ax1.annotate(
             short_label,
             xy=(r["Arena Cost"], r["Arena Score"]),
             xytext=offset,
             textcoords="offset points",
-            fontsize=8.0,
+            fontsize=7.8,
             fontweight="bold" if abs(r["Score Above Expected"]) > 90 else "normal",
             color="#0F172A",
             ha=ha,
@@ -463,18 +660,18 @@ def save_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
 
     ax1.set_xscale("log")
     ax1.set_xlim(0.008, 25)
-    ax1.set_ylim(985, 1468)
+    ax1.set_ylim(985, 1480)
     ax1.xaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: f"${v:g}"))
     ax1.set_xlabel("Arena Cost (USD, log scale)", fontsize=11, fontweight="bold")
     ax1.set_ylabel("Arena Score (Elo)", fontsize=11, fontweight="bold")
     ax1.set_title(
-        f"Arena Score vs. Cost: Pareto-Frontier Curve (n = {len(df)}, {len(pareto_df)} Frontier)",
-        fontsize=12.2,
+        f"Arena Score vs. Cost: Rubin MI Akaike Frontier (n = {len(df)}, M = {mi_res.n_draws})",
+        fontsize=12.0,
         fontweight="bold",
         pad=10,
     )
     ax1.grid(True, which="major", linestyle=":", alpha=0.55)
-    ax1.legend(loc="lower right", fontsize=7.8, ncol=2, framealpha=0.95)
+    ax1.legend(loc="lower right", fontsize=7.6, ncol=2, framealpha=0.95)
 
     ranked = df.sort_values("Score Above Expected", ascending=False).reset_index(drop=True)
     comb = pd.concat([ranked.head(15), ranked.tail(10)]).iloc[::-1]
@@ -484,14 +681,23 @@ def save_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
         for _, r in comb.iterrows()
     ]
     vals = comb["Score Above Expected"].values
+    sds = comb["SAE_SD"].values
     bar_colors = ["#0D9488" if v >= 0 else "#E11D48" for v in vals]
 
     y_pos = np.arange(len(comb))
-    ax2.barh(y_pos, vals, color=bar_colors, height=0.70, alpha=0.9)
+    ax2.barh(
+        y_pos,
+        vals,
+        xerr=sds,
+        color=bar_colors,
+        height=0.68,
+        alpha=0.88,
+        error_kw=dict(ecolor="#334155", elinewidth=1.0, capsize=2.2, alpha=0.75),
+    )
     ax2.axvline(0, color="#1E293B", linewidth=1.1)
     ax2.axhline(9.5, color="#94A3B8", linestyle="--", linewidth=1.0)
-    x_left = min(-300.0, float(vals.min()) - 56.0)
-    x_right = max(118.0, float(vals.max()) + 65.0)
+    x_left = min(-315.0, float((vals - sds).min()) - 62.0)
+    x_right = max(135.0, float((vals + sds).max()) + 65.0)
     ax2.text(
         x_left + 10, 9.75, "Top 15 vs. Frontier ↑", fontsize=8.2, color="#0F766E", ha="left", va="bottom", fontweight="bold"
     )
@@ -499,19 +705,19 @@ def save_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
         x_right - 6, 9.25, "Bottom 10 vs. Frontier ↓", fontsize=8.2, color="#BE123C", ha="right", va="top", fontweight="bold"
     )
 
-    for i, v in enumerate(vals):
+    for i, (v, sd) in enumerate(zip(vals, sds)):
         if v >= 0:
-            ax2.text(v + 3.5, i, f"+{v:.1f}", va="center", ha="left", fontsize=8.0, color="#0F172A", fontweight="bold")
+            ax2.text(v + sd + 4.0, i, f"+{v:.1f}", va="center", ha="left", fontsize=7.9, color="#0F172A", fontweight="bold")
         else:
-            ax2.text(v - 3.5, i, f"{v:.1f}", va="center", ha="right", fontsize=8.0, color="#0F172A", fontweight="bold")
+            ax2.text(v - sd - 4.0, i, f"{v:.1f}", va="center", ha="right", fontsize=7.9, color="#0F172A", fontweight="bold")
 
     ax2.set_yticks(y_pos)
-    ax2.set_yticklabels(labels, fontsize=8.2)
+    ax2.set_yticklabels(labels, fontsize=8.1)
     ax2.set_xlim(x_left, x_right)
-    ax2.set_xlabel("Elo Above / Below Frontier Curve", fontsize=11, fontweight="bold")
+    ax2.set_xlabel("MI Mean Elo Above / Below Frontier (±1 SD)", fontsize=10.6, fontweight="bold")
     ax2.set_title(
-        "Top 15 & Bottom 10 Relative to Frontier\n[O = Observed, E = Estimated]",
-        fontsize=12.2,
+        "Top 15 & Bottom 10 Relative to Frontier\n[O = Observed, E = Estimated; bars ±1 MI SD]",
+        fontsize=11.8,
         fontweight="bold",
         pad=10,
     )
@@ -529,17 +735,23 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
         "AA Cost": "$#,##0.00",
         "Arena Cost": "$#,##0.00",
         "Cached Cost (90% Hit)": "$#,##0.00",
-        "Arena Score": "0",
+        "Arena Score": "0.0",
         "Score_SE": "0.0",
+        "Cost_Log_SE": "0.000",
         "Expected Score": "0.0",
         "Score Above Expected": "+0.0;-0.0;0.0",
-        "Full_Frontier_SAE": "+0.0;-0.0;0.0",
+        "SAE_SD": "0.0",
+        "SAE_CI_Low": "+0.0;-0.0;0.0",
+        "SAE_CI_High": "+0.0;-0.0;0.0",
+        "P_Pareto": "0.0%",
+        "Full_MI_SAE": "+0.0;-0.0;0.0",
         "Obs_Frontier_SAE": "+0.0;-0.0;0.0",
         "Mean_SAE": "+0.0;-0.0;0.0",
         "Median_SAE": "+0.0;-0.0;0.0",
         "Max_SAE": "+0.0;-0.0;0.0",
         "Min_SAE": "+0.0;-0.0;0.0",
     }
+    cost_cols = {"Arena Cost", "Cached Cost (90% Hit)"}
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
         for sheet_name, frame in sheets.items():
             frame.to_excel(writer, sheet_name=sheet_name, index=False)
@@ -555,7 +767,13 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
                 fmt = num_formats.get(col_name)
                 if fmt:
                     for r_idx in range(2, len(frame) + 2):
-                        ws[f"{col_letter}{r_idx}"].number_format = fmt
+                        cell = ws[f"{col_letter}{r_idx}"]
+                        if col_name in cost_cols and isinstance(cell.value, (int, float)) and 0 < cell.value < 0.10:
+                            cell.number_format = "$#,##0.0000"
+                        elif col_name == "Arena Score" and isinstance(cell.value, (int, float)) and abs(cell.value - round(cell.value)) < 1e-6:
+                            cell.number_format = "0"
+                        else:
+                            cell.number_format = fmt
                 max_len = max(
                     len(str(col_name)),
                     frame[col_name].astype(str).map(len).max() if len(frame) else 0,
@@ -566,18 +784,49 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
 def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    df = pd.read_excel(DATA_PATH, sheet_name="Sheet1")
-    df = impute_missing_arena_values(df)
-    df["Pareto"] = compute_pareto(df)
-    best_fit, _ = evaluate_models(df)
+    df_raw = pd.read_excel(DATA_PATH, sheet_name="Sheet1")
+    df, imp_model = fit_imputation_model(df_raw, verbose=True)
 
-    df["Expected Score"] = best_fit.predict(df["Arena Cost"].values)
-    df["Score Above Expected"] = df["Arena Score"] - df["Expected Score"]
+    loocv_rmse, loocv_mae, loocv_n = run_imputation_loocv(df_raw)
+    print(f"Imputation LOO-CV (within-model FE on n={loocv_n} multi-anchor obs rows): RMSE = {loocv_rmse:.2f} Elo, MAE = {loocv_mae:.2f} Elo\n")
 
-    obs_sens = observed_sensitivity_check(df, best_fit)
+    df["Pareto"] = compute_pareto_mask(df["Arena Cost"].values, df["Arena Score"].values)
+    evaluate_point_frontier_diagnostics(df)
+
+    # Rubin Multiple Imputation (M = 1,000 draws) with Akaike-weighted monotone-concave frontiers
+    score_draws, cost_draws = generate_mi_draws(imp_model, n_draws=MI_DRAWS, seed=MI_SEED)
+    x_grid = np.geomspace(0.009, 22.0, 200)
+    mi_res = evaluate_mi_frontier(score_draws, cost_draws, x_grid=x_grid)
+
+    w = mi_res.mean_weights
+    print(
+        f"=== Rubin Multiple Imputation API Frontier (M = {mi_res.n_draws} draws) ===\n"
+        f"  Mean Pareto configs per draw: {mi_res.mean_n_pareto:.1f} (Point: {int(df['Pareto'].sum())})\n"
+        f"  Mean Frontier RMSE: {mi_res.mean_frontier_rmse:.2f} Elo\n"
+        f"  Mean Akaike Weights: Semi-Log {w[0]*100:.1f}%, Box-Cox {w[1]*100:.1f}%, Shifted Log {w[2]*100:.1f}%\n"
+    )
+
+    df["Expected Score"] = mi_res.mi_expected
+    df["Score Above Expected"] = mi_res.mi_sae
+    df["SAE_SD"] = mi_res.sae_sd
+    df["SAE_CI_Low"] = mi_res.ci_lo
+    df["SAE_CI_High"] = mi_res.ci_hi
+    df["P_Pareto"] = mi_res.p_pareto
+
+    obs_sens = observed_sensitivity_check(df)
 
     ranked = df.sort_values("Score Above Expected", ascending=False).reset_index(drop=True)
     ranked.insert(0, "Rank", ranked.index + 1)
+
+    print("Top 10 Configurations (Rubin MI Mean Elo vs. Frontier):")
+    print(
+        ranked[
+            ["Rank", "Model", "Effort", "Arena Cost", "Arena Score", "Score Above Expected", "SAE_SD", "SAE_CI_Low", "SAE_CI_High", "P_Pareto", "Source"]
+        ]
+        .head(10)
+        .to_string(index=False, float_format=lambda v: f"{v:.3f}" if abs(v) < 1 else f"{v:.1f}")
+    )
+    print()
 
     out_cols = [
         "Rank",
@@ -590,14 +839,22 @@ def main() -> None:
         "Cached Cost (90% Hit)",
         "Arena Score",
         "Score_SE",
+        "Cost_Log_SE",
         "Expected Score",
         "Score Above Expected",
+        "SAE_SD",
+        "SAE_CI_Low",
+        "SAE_CI_High",
+        "P_Pareto",
         "Source",
         "Pareto",
     ]
+    # Preserve full float precision on Arena Cost & Arena Score so downstream scripts read exact values
     out_df = ranked[out_cols].copy()
-    out_df["Expected Score"] = out_df["Expected Score"].round(1)
-    out_df["Score Above Expected"] = out_df["Score Above Expected"].round(1)
+    for col in ["Score_SE", "Expected Score", "Score Above Expected", "SAE_SD", "SAE_CI_Low", "SAE_CI_High"]:
+        out_df[col] = out_df[col].round(1)
+    out_df["Cost_Log_SE"] = out_df["Cost_Log_SE"].round(4)
+    out_df["P_Pareto"] = out_df["P_Pareto"].round(4)
 
     pareto_out = out_df[out_df["Pareto"]].sort_values("Arena Cost").reset_index(drop=True)
     prov_out = (
@@ -626,7 +883,7 @@ def main() -> None:
     )
 
     chart_path = OUTPUT_DIR / "arena_score_vs_cost_ranking.png"
-    save_chart(df, best_fit, chart_path)
+    save_chart(df, mi_res, chart_path)
 
     print(f"Wrote {xlsx_path.relative_to(ROOT)}")
     print(f"Wrote {chart_path.relative_to(ROOT)}")

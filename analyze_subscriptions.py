@@ -1,16 +1,17 @@
 """
 Tokenomics (Subscription-Adjusted): Individual Model Arena Score vs. Effective Subscription Cost.
 
-Applies empirically measured per-model subscription subsidy multipliers across
-three consumer tier baselines ($20/mo, $100/mo, and $200/mo) to all
-Anthropic, OpenAI, Google, and Muse configurations from outputs/arena_score_vs_cost_ranking.xlsx,
-fitting each tier's Pareto frontier with unified AICc selection across strictly
-monotone concave diminishing-returns families (Semi-Log, Box-Cox Power Law, Shifted Log).
+Applies empirically measured SemiAnalysis per-model subscription subsidy multipliers
+across three consumer tier baselines ($20/mo, $100/mo, and $200/mo) to all 80
+Anthropic, OpenAI, Google, and Muse configurations using full floating-point precision
+and the exact same M = 1,000 correlated Rubin Multiple Imputation draws as analyze.py.
+Each draw fits an Akaike-weighted (AICc) monotone-concave frontier across Semi-Log,
+Box-Cox Power Law, and Shifted Log.
 
 Outputs:
   - outputs/subscription_model_ranking.xlsx (Ranking, Pareto Frontier, Tier Comparison, Provider Summary, Subsidy Multipliers)
-  - outputs/subscription_score_vs_cost_ranking.png ($100/mo baseline two-panel figure)
-  - outputs/subscription_tier_comparison.png ($20 vs $100 vs $200 tier comparison chart)
+  - outputs/subscription_score_vs_cost_ranking.png ($100/mo baseline two-panel figure with MI uncertainty)
+  - outputs/subscription_tier_comparison.png ($20 vs $100 vs $200 tier comparison chart with ±1 MI SD)
 """
 
 from pathlib import Path
@@ -23,7 +24,16 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 import pandas as pd
 
-from frontier import FrontierFit, select_best_frontier
+from analyze import (
+    DATA_PATH,
+    MI_DRAWS,
+    MI_SEED,
+    MIFrontierResult,
+    evaluate_mi_frontier,
+    fit_imputation_model,
+    generate_mi_draws,
+)
+from frontier import AkaikeFrontier, compute_pareto_mask, fit_akaike_frontier
 
 warnings.filterwarnings("ignore")
 
@@ -31,17 +41,6 @@ ROOT = Path(__file__).resolve().parent
 API_RANKING_PATH = ROOT / "outputs" / "arena_score_vs_cost_ranking.xlsx"
 SUBSIDY_PATH = ROOT / "data" / "subscription_subsidies.xlsx"
 OUTPUT_DIR = ROOT / "outputs"
-
-
-def compute_pareto(df: pd.DataFrame, cost_col: str, score_col: str) -> pd.Series:
-    df_sorted = df.sort_values([cost_col, score_col], ascending=[True, False])
-    pareto_idx = []
-    best_score = -np.inf
-    for idx, row in df_sorted.iterrows():
-        if row[score_col] > best_score:
-            pareto_idx.append(idx)
-            best_score = row[score_col]
-    return df.index.isin(pareto_idx)
 
 
 def match_subsidy(model_name: str, sub_rules: pd.DataFrame) -> pd.Series:
@@ -53,52 +52,75 @@ def match_subsidy(model_name: str, sub_rules: pd.DataFrame) -> pd.Series:
     return matches.iloc[matches["Model_Prefix"].str.len().argmax()]
 
 
-def fit_tier(
-    df_base: pd.DataFrame, sub_rules: pd.DataFrame, mult_col: str
-) -> tuple[pd.DataFrame, FrontierFit, list[FrontierFit], int]:
-    df = df_base.copy()
-    df["Subsidy_Multiplier"] = [match_subsidy(m, sub_rules)[mult_col] for m in df["Model"]]
-    df["Sub_Cost"] = df["Arena Cost"] / df["Subsidy_Multiplier"]
-    df["Sub_Pareto"] = compute_pareto(df, "Sub_Cost", "Arena Score")
+def fit_tier_mi(
+    df_sub: pd.DataFrame,
+    sub_indices: np.ndarray,
+    score_draws: np.ndarray,
+    cost_draws: np.ndarray,
+    sub_rules: pd.DataFrame,
+    mult_col: str,
+) -> tuple[pd.DataFrame, MIFrontierResult, AkaikeFrontier, int]:
+    df = df_sub.copy()
+    mults = np.array([float(match_subsidy(m, sub_rules)[mult_col]) for m in df["Model"]], dtype=float)
+    df["Subsidy_Multiplier"] = mults
+    df["Sub_Cost"] = df["Arena Cost"].values / mults
+    df["Sub_Pareto"] = compute_pareto_mask(df["Sub_Cost"].values, df["Arena Score"].values)
 
-    pareto_df = df[df["Sub_Pareto"]].sort_values("Sub_Cost").copy()
-    best_fit, cands = select_best_frontier(
-        pareto_df["Sub_Cost"].values, pareto_df["Arena Score"].values
+    pareto_df = df[df["Sub_Pareto"]].sort_values("Sub_Cost")
+    pt_fit = fit_akaike_frontier(pareto_df["Sub_Cost"].values, pareto_df["Arena Score"].values)
+
+    x_grid = np.geomspace(0.0003, 1.9, 200)
+    mi_res = evaluate_mi_frontier(
+        score_draws=score_draws,
+        cost_draws=cost_draws,
+        x_grid=x_grid,
+        row_indices=sub_indices,
+        cost_divisors=mults,
     )
 
-    df["Sub_Expected_Score"] = best_fit.predict(df["Sub_Cost"].values)
-    df["Sub_SAE"] = df["Arena Score"] - df["Sub_Expected_Score"]
+    df["Sub_Expected_Score"] = mi_res.mi_expected
+    df["Sub_SAE"] = mi_res.mi_sae
+    df["Sub_SAE_SD"] = mi_res.sae_sd
+    df["Sub_CI_Low"] = mi_res.ci_lo
+    df["Sub_CI_High"] = mi_res.ci_hi
+    df["Sub_P_Pareto"] = mi_res.p_pareto
+
     ranked = df.sort_values("Sub_SAE", ascending=False).reset_index(drop=True)
     ranked["Sub_Rank"] = ranked.index + 1
     ranked["Rank_Shift_vs_API"] = ranked["API_Rank_3P"] - ranked["Sub_Rank"]
-    return ranked, best_fit, cands, len(pareto_df)
+    return ranked, mi_res, pt_fit, len(pareto_df)
 
 
-def save_main_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
-    frontier_rmse = fit.rmse
+def save_main_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) -> None:
     pareto_df = df[df["Sub_Pareto"]].sort_values("Sub_Cost")
+    w = mi_res.mean_weights
 
     plt.rcParams["font.sans-serif"] = "DejaVu Sans"
     fig, (ax1, ax2) = plt.subplots(
-        1, 2, figsize=(16.8, 7.8), gridspec_kw={"width_ratios": [1.35, 1.0]}
+        1, 2, figsize=(17.0, 8.0), gridspec_kw={"width_ratios": [1.35, 1.0]}
     )
     fig.patch.set_facecolor("white")
 
     colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77", "Muse": "#7570B3"}
 
-    x_grid = np.geomspace(0.0003, 1.9, 300)
-    y_grid = fit.predict(x_grid)
-    curve_lbl = f"Frontier {fit.name}\n({fit.equation})"
-
     ax1.fill_between(
-        x_grid,
-        y_grid - frontier_rmse,
-        y_grid + frontier_rmse,
+        mi_res.x_grid,
+        mi_res.curve_mean - mi_res.curve_sd,
+        mi_res.curve_mean + mi_res.curve_sd,
         color="#CBD5E1",
-        alpha=0.35,
-        label=f"±1 Frontier RMSE (±{frontier_rmse:.0f} Elo)",
+        alpha=0.45,
+        label=f"MI Frontier ±1 SD Band (M={mi_res.n_draws:,})",
     )
-    ax1.plot(x_grid, y_grid, color="#1E293B", linewidth=2.2, label=curve_lbl)
+    ax1.plot(
+        mi_res.x_grid,
+        mi_res.curve_mean,
+        color="#1E293B",
+        linewidth=2.2,
+        label=(
+            f"MI AICc-Avg Frontier\n"
+            f"(SL {w[0]*100:.0f}% / BC {w[1]*100:.0f}% / ShL {w[2]*100:.0f}%)"
+        ),
+    )
     ax1.plot(
         pareto_df["Sub_Cost"],
         pareto_df["Arena Score"],
@@ -106,7 +128,7 @@ def save_main_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
         linestyle="--",
         linewidth=1.4,
         alpha=0.85,
-        label=f"Sub Pareto Frontier ({len(pareto_df)} configs)",
+        label=f"Point Sub Pareto ({len(pareto_df)} configs)",
     )
 
     for prov, col in colors.items():
@@ -137,16 +159,16 @@ def save_main_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
         )
 
     callouts = [
-        ("Claude Fable 5.2", "max", (8, -24), "center"),
-        ("Claude Fable 5.2", "high", (-10, 8), "right"),
+        ("Claude Fable 5.2", "max", (8, -26), "center"),
+        ("Claude Fable 5.2", "high", (-10, 10), "right"),
         ("Claude Fable 5.2", "medium", (22, 4), "left"),
         ("Claude Opus 5.5", "xhigh", (-12, 10), "right"),
         ("Claude Opus 5.5", "max", (16, -18), "left"),
         ("Gemini 4 Neon", "medium", (-12, 12), "right"),
         ("Gemini 4 Carbon", "high", (12, -2), "left"),
-        ("GPT-6.1 Sol", "medium", (-12, 12), "right"),
+        ("GPT-6.1 Sol", "medium", (-26, 18), "right"),
         ("Muse Ember 1.1", "max", (-10, 18), "right"),
-        ("GPT-6 Astra", "max", (26, -36), "left"),
+        ("GPT-6 Astra", "max", (26, -34), "left"),
         ("Claude Opus 5", "max", (10, -10), "left"),
     ]
     for m_name, eff, offset, ha in callouts:
@@ -154,13 +176,13 @@ def save_main_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
         if sub_r.empty:
             continue
         r = sub_r.iloc[0]
-        short_label = f"{m_name} ({eff})\n{r['Sub_SAE']:+.0f} Elo"
+        short_label = f"{m_name} ({eff})\n{r['Sub_SAE']:+.0f} ± {r['Sub_SAE_SD']:.0f} Elo"
         ax1.annotate(
             short_label,
             xy=(r["Sub_Cost"], r["Arena Score"]),
             xytext=offset,
             textcoords="offset points",
-            fontsize=7.9,
+            fontsize=7.7,
             fontweight="bold" if abs(r["Sub_SAE"]) > 85 else "normal",
             color="#0F172A",
             ha=ha,
@@ -170,7 +192,7 @@ def save_main_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
 
     ax1.set_xscale("log")
     ax1.set_xlim(0.00028, 2.2)
-    ax1.set_ylim(995, 1468)
+    ax1.set_ylim(995, 1480)
     ax1.xaxis.set_major_formatter(
         ticker.FuncFormatter(lambda v, _: f"${v:.3f}" if v < 0.01 else f"${v:g}")
     )
@@ -181,13 +203,13 @@ def save_main_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
     )
     ax1.set_ylabel("Arena Score (Elo)", fontsize=11, fontweight="bold")
     ax1.set_title(
-        f"Subscription-Adjusted Arena Score vs. Cost (n = {len(df)}, {len(pareto_df)} Frontier)",
-        fontsize=12.0,
+        f"Subscription-Adjusted Score vs. Cost: Rubin MI Frontier (n = {len(df)}, M = {mi_res.n_draws:,})",
+        fontsize=11.8,
         fontweight="bold",
         pad=10,
     )
     ax1.grid(True, which="major", linestyle=":", alpha=0.55)
-    ax1.legend(loc="lower right", fontsize=7.8, ncol=2, framealpha=0.95)
+    ax1.legend(loc="lower right", fontsize=7.6, ncol=2, framealpha=0.95)
 
     top15 = df.head(15)
     bot10 = df.tail(10)
@@ -198,30 +220,39 @@ def save_main_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
         for _, r in comb.iterrows()
     ]
     vals = comb["Sub_SAE"].values
+    sds = comb["Sub_SAE_SD"].values
     bar_colors = ["#0D9488" if v >= 0 else "#E11D48" for v in vals]
 
     y_pos = np.arange(len(comb))
-    ax2.barh(y_pos, vals, color=bar_colors, height=0.70, alpha=0.9)
+    ax2.barh(
+        y_pos,
+        vals,
+        xerr=sds,
+        color=bar_colors,
+        height=0.68,
+        alpha=0.88,
+        error_kw=dict(ecolor="#334155", elinewidth=1.0, capsize=2.2, alpha=0.75),
+    )
     ax2.axvline(0, color="#1E293B", linewidth=1.1)
     ax2.axhline(9.5, color="#94A3B8", linestyle="--", linewidth=1.0)
-    x_left = min(-310.0, float(vals.min()) - 60.0)
-    x_right = max(118.0, float(vals.max()) + 65.0)
+    x_left = min(-320.0, float((vals - sds).min()) - 60.0)
+    x_right = max(125.0, float((vals + sds).max()) + 65.0)
     ax2.text(x_left + 10, 9.75, "Top 15 vs. Frontier ↑", fontsize=8.2, color="#0F766E", ha="left", va="bottom", fontweight="bold")
     ax2.text(x_right - 6, 9.25, "Bottom 10 vs. Frontier ↓", fontsize=8.2, color="#BE123C", ha="right", va="top", fontweight="bold")
 
-    for i, v in enumerate(vals):
+    for i, (v, sd) in enumerate(zip(vals, sds)):
         if v >= 0:
-            ax2.text(v + 3, i, f"+{v:.1f}", va="center", ha="left", fontsize=8.0, color="#0F172A", fontweight="bold")
+            ax2.text(v + sd + 3.5, i, f"+{v:.1f}", va="center", ha="left", fontsize=7.9, color="#0F172A", fontweight="bold")
         else:
-            ax2.text(v - 3, i, f"{v:.1f}", va="center", ha="right", fontsize=8.0, color="#0F172A", fontweight="bold")
+            ax2.text(v - sd - 3.5, i, f"{v:.1f}", va="center", ha="right", fontsize=7.9, color="#0F172A", fontweight="bold")
 
     ax2.set_yticks(y_pos)
-    ax2.set_yticklabels(labels, fontsize=8.1)
+    ax2.set_yticklabels(labels, fontsize=8.0)
     ax2.set_xlim(x_left, x_right)
-    ax2.set_xlabel("Elo Above / Below Subscription Frontier", fontsize=10.5, fontweight="bold")
+    ax2.set_xlabel("MI Mean Elo Above / Below Frontier (±1 SD)", fontsize=10.5, fontweight="bold")
     ax2.set_title(
-        "Top 15 & Bottom 10 Relative to Frontier\n([Nx] = Model Subsidy Multiplier)",
-        fontsize=12.0,
+        "Top 15 & Bottom 10 Relative to Frontier\n([Nx] = Subsidy Multiplier; bars ±1 MI SD)",
+        fontsize=11.6,
         fontweight="bold",
         pad=10,
     )
@@ -233,12 +264,12 @@ def save_main_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path) -> None:
 
 
 def save_tier_comparison_chart(
-    tier_dfs: dict[str, pd.DataFrame], tier_fits: dict[str, FrontierFit], out_path: Path
+    tier_dfs: dict[str, pd.DataFrame], tier_mis: dict[str, MIFrontierResult], out_path: Path
 ) -> None:
-    """Three-panel comparison of Top 10 models across $20, $100, and $200 tiers."""
+    """Three-panel comparison of Top 10 models across $20, $100, and $200 tiers with ±1 MI SD."""
     colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77", "Muse": "#7570B3"}
     plt.rcParams["font.sans-serif"] = "DejaVu Sans"
-    fig, axes = plt.subplots(1, 3, figsize=(17.5, 6.2), sharey=False)
+    fig, axes = plt.subplots(1, 3, figsize=(18.0, 6.4), sharey=False)
     fig.patch.set_facecolor("white")
 
     plan_subtitles = {
@@ -248,31 +279,41 @@ def save_tier_comparison_chart(
     }
 
     for ax, (tier_name, df_t) in zip(axes, tier_dfs.items()):
-        fit = tier_fits[tier_name]
+        mi = tier_mis[tier_name]
+        w = mi.mean_weights
         top10 = df_t.head(10).iloc[::-1]
         y_pos = np.arange(len(top10))
         bar_cols = [colors[p] for p in top10["Provider"]]
         vals = top10["Sub_SAE"].values
+        sds = top10["Sub_SAE_SD"].values
         labels = [
             f"{r['Model']} ({r['Effort']}) [{round(r['Subsidy_Multiplier'])}x]"
             for _, r in top10.iterrows()
         ]
-        ax.barh(y_pos, vals, color=bar_cols, height=0.68, alpha=0.9)
+        ax.barh(
+            y_pos,
+            vals,
+            xerr=sds,
+            color=bar_cols,
+            height=0.66,
+            alpha=0.88,
+            error_kw=dict(ecolor="#334155", elinewidth=0.95, capsize=2.0, alpha=0.72),
+        )
         ax.axvline(0, color="#1E293B", linewidth=1.0)
-        for i, v in enumerate(vals):
+        for i, (v, sd) in enumerate(zip(vals, sds)):
             if v >= 0:
-                ax.text(v + 1.2, i, f"+{v:.1f}", va="center", ha="left", fontsize=8.2, fontweight="bold", color="#0F172A")
+                ax.text(v + sd + 1.8, i, f"+{v:.1f}", va="center", ha="left", fontsize=8.0, fontweight="bold", color="#0F172A")
             else:
-                ax.text(v - 1.2, i, f"{v:.1f}", va="center", ha="right", fontsize=8.2, fontweight="bold", color="#0F172A")
+                ax.text(v - sd - 1.8, i, f"{v:.1f}", va="center", ha="right", fontsize=8.0, fontweight="bold", color="#0F172A")
         ax.set_yticks(y_pos)
-        ax.set_yticklabels(labels, fontsize=8.2)
-        x_lo = min(-10.0, float(vals.min()) - 14.0) if vals.min() < 0 else -5.0
-        x_hi = max(float(vals.max()) + 14.0, 48.0)
+        ax.set_yticklabels(labels, fontsize=8.1)
+        x_lo = min(-26.0, float((vals - sds).min()) - 22.0)
+        x_hi = max(float((vals + sds).max()) + 18.0, 56.0)
         ax.set_xlim(x_lo, x_hi)
-        ax.set_xlabel("Elo vs. Tier Frontier", fontsize=9.8, fontweight="bold")
+        ax.set_xlabel("MI Mean Elo vs. Tier Frontier (±1 SD)", fontsize=9.6, fontweight="bold")
         ax.set_title(
-            f"{tier_name} Tier ({fit.name}, R²={fit.r2:.3f})\n({plan_subtitles[tier_name]})",
-            fontsize=10.6,
+            f"{tier_name} Tier (SL {w[0]*100:.0f}% / BC {w[1]*100:.0f}% / ShL {w[2]*100:.0f}%)\n({plan_subtitles[tier_name]})",
+            fontsize=10.0,
             fontweight="bold",
             pad=8,
         )
@@ -284,8 +325,8 @@ def save_tier_comparison_chart(
     ]
     fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=9.5, frameon=True, bbox_to_anchor=(0.5, -0.02))
     fig.suptitle(
-        "Subscription Tier Sensitivity: Top 10 Models by Elo vs. Tier Frontier",
-        fontsize=13.2,
+        "Subscription Tier Sensitivity: Top 10 Models by Rubin MI Elo vs. Akaike Frontier (±1 SD)",
+        fontsize=12.8,
         fontweight="bold",
         y=1.02,
     )
@@ -305,9 +346,13 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
         "Sub_Mult_100": '0.0"x"',
         "Sub_Mult_200": '0.0"x"',
         "Sub_Cost": "$#,##0.0000",
-        "Arena Score": "0",
+        "Arena Score": "0.0",
         "Sub_Expected_Score": "0.0",
         "Sub_SAE": "+0.0;-0.0;0.0",
+        "Sub_SAE_SD": "0.0",
+        "Sub_CI_Low": "+0.0;-0.0;0.0",
+        "Sub_CI_High": "+0.0;-0.0;0.0",
+        "Sub_P_Pareto": "0.0%",
         "SAE_20": "+0.0;-0.0;0.0",
         "SAE_100": "+0.0;-0.0;0.0",
         "SAE_200": "+0.0;-0.0;0.0",
@@ -331,7 +376,13 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
                 fmt = num_formats.get(col_name)
                 if fmt:
                     for r_idx in range(2, len(frame) + 2):
-                        ws[f"{col_letter}{r_idx}"].number_format = fmt
+                        cell = ws[f"{col_letter}{r_idx}"]
+                        if col_name == "Arena Cost" and isinstance(cell.value, (int, float)) and 0 < cell.value < 0.10:
+                            cell.number_format = "$#,##0.0000"
+                        elif col_name == "Arena Score" and isinstance(cell.value, (int, float)) and abs(cell.value - round(cell.value)) < 1e-6:
+                            cell.number_format = "0"
+                        else:
+                            cell.number_format = fmt
                 max_len = max(
                     len(str(col_name)),
                     frame[col_name].astype(str).map(len).max() if len(frame) else 0,
@@ -342,34 +393,50 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
 def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
+    df_raw = pd.read_excel(DATA_PATH, sheet_name="Sheet1")
+    df_all, imp_model = fit_imputation_model(df_raw, verbose=False)
+    score_draws, cost_draws = generate_mi_draws(imp_model, n_draws=MI_DRAWS, seed=MI_SEED)
+
     api_df = pd.read_excel(API_RANKING_PATH, sheet_name="Ranking")
     sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
 
-    df_base = api_df[api_df["Provider"].isin(["Anthropic", "OpenAI", "Google", "Muse"])].copy().reset_index(drop=True)
-    df_base["API_Rank_3P"] = (
-        df_base["Score Above Expected"].rank(ascending=False, method="first").astype(int)
+    # Map API MI SAE from outputs/arena_score_vs_cost_ranking.xlsx to df_all order
+    api_sae_map = {
+        (r["Model"], r["Effort"]): float(r["Score Above Expected"]) for _, r in api_df.iterrows()
+    }
+    df_all["Score Above Expected"] = [
+        api_sae_map[(m, e)] for m, e in zip(df_all["Model"], df_all["Effort"])
+    ]
+
+    sub_mask = df_all["Provider"].isin(["Anthropic", "OpenAI", "Google", "Muse"]).values
+    sub_indices = np.where(sub_mask)[0]
+    df_sub = df_all.iloc[sub_indices].copy().reset_index(drop=True)
+    df_sub["API_Rank_3P"] = (
+        df_sub["Score Above Expected"].rank(ascending=False, method="first").astype(int)
     )
 
-    r20, f20, c20, n20 = fit_tier(df_base, sub_rules, "Sub_Mult_20")
-    r100, f100, c100, n100 = fit_tier(df_base, sub_rules, "Sub_Mult_100")
-    r200, f200, c200, n200 = fit_tier(df_base, sub_rules, "Sub_Mult_200")
+    r20, mi20, pt20, n20 = fit_tier_mi(df_sub, sub_indices, score_draws, cost_draws, sub_rules, "Sub_Mult_20")
+    r100, mi100, pt100, n100 = fit_tier_mi(df_sub, sub_indices, score_draws, cost_draws, sub_rules, "Sub_Mult_100")
+    r200, mi200, pt200, n200 = fit_tier_mi(df_sub, sub_indices, score_draws, cost_draws, sub_rules, "Sub_Mult_200")
 
-    for label, fit, cands, n_par, r_df in [
-        ("$20/mo", f20, c20, n20, r20),
-        ("$100/mo", f100, c100, n100, r100),
-        ("$200/mo", f200, c200, n200, r200),
+    for label, mi, pt, n_par, r_df in [
+        ("$20/mo", mi20, pt20, n20, r20),
+        ("$100/mo", mi100, pt100, n100, r100),
+        ("$200/mo", mi200, pt200, n200, r200),
     ]:
+        w = mi.mean_weights
         print(
-            f"=== {label} Tier ({n_par} frontier configs | selected: {fit.name}: "
-            f"{fit.equation} | R2={fit.r2:.4f}, RMSE={fit.rmse:.1f}, AICc={fit.aicc:.2f}) ==="
+            f"=== {label} Tier (Point frontier n={n_par}, MI mean n={mi.mean_n_pareto:.1f} | "
+            f"MI RMSE={mi.mean_frontier_rmse:.1f} Elo | MI Weights: SL {w[0]*100:.1f}%, BC {w[1]*100:.1f}%, ShL {w[2]*100:.1f}%) ==="
         )
-        for c in cands:
-            mark = " <--" if c.kind == fit.kind and c.equation == fit.equation else ""
-            print(f"    {c.name:16s}: {c.equation:34s} R2={c.r2:.4f} RMSE={c.rmse:5.2f} AICc={c.aicc:6.2f}{mark}")
+        for c, wt in zip(pt.candidates, pt.weights):
+            print(f"    Pt {c.name:16s}: {c.equation:34s} R2={c.r2:.4f} RMSE={c.rmse:5.2f} AICc={c.aicc:6.2f} w={wt*100:5.1f}%")
         print(
-            r_df[["Sub_Rank", "Model", "Effort", "Subsidy_Multiplier", "Sub_Cost", "Arena Score", "Sub_SAE"]]
+            r_df[
+                ["Sub_Rank", "Model", "Effort", "Subsidy_Multiplier", "Sub_Cost", "Arena Score", "Sub_SAE", "Sub_SAE_SD", "Sub_P_Pareto"]
+            ]
             .head(5)
-            .to_string(index=False)
+            .to_string(index=False, float_format=lambda v: f"{v:.4f}" if abs(v) < 1 else f"{v:.1f}")
         )
         print()
 
@@ -417,13 +484,17 @@ def main() -> None:
         "Arena Score",
         "Sub_Expected_Score",
         "Sub_SAE",
+        "Sub_SAE_SD",
+        "Sub_CI_Low",
+        "Sub_CI_High",
+        "Sub_P_Pareto",
         "Source",
         "Sub_Pareto",
     ]
     out_df = r100[out_cols].copy()
-    out_df["Sub_Cost"] = out_df["Sub_Cost"].round(4)
-    out_df["Sub_Expected_Score"] = out_df["Sub_Expected_Score"].round(1)
-    out_df["Sub_SAE"] = out_df["Sub_SAE"].round(1)
+    for col in ["Sub_Expected_Score", "Sub_SAE", "Sub_SAE_SD", "Sub_CI_Low", "Sub_CI_High"]:
+        out_df[col] = out_df[col].round(1)
+    out_df["Sub_P_Pareto"] = out_df["Sub_P_Pareto"].round(4)
     pareto_out = out_df[out_df["Sub_Pareto"]].sort_values("Sub_Cost").reset_index(drop=True)
 
     xlsx_path = OUTPUT_DIR / "subscription_model_ranking.xlsx"
@@ -438,10 +509,10 @@ def main() -> None:
         },
     )
 
-    save_main_chart(r100, f100, OUTPUT_DIR / "subscription_score_vs_cost_ranking.png")
+    save_main_chart(r100, mi100, OUTPUT_DIR / "subscription_score_vs_cost_ranking.png")
     save_tier_comparison_chart(
         {"$20/mo": r20, "$100/mo": r100, "$200/mo": r200},
-        {"$20/mo": f20, "$100/mo": f100, "$200/mo": f200},
+        {"$20/mo": mi20, "$100/mo": mi100, "$200/mo": mi200},
         OUTPUT_DIR / "subscription_tier_comparison.png",
     )
     print(f"Wrote {xlsx_path.relative_to(ROOT)}")
