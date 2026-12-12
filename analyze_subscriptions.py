@@ -2,7 +2,7 @@
 Tokenomics (Subscription-Adjusted): Individual Model Arena Score vs. Effective Subscription Cost.
 
 Applies empirically measured SemiAnalysis per-model subscription subsidy multipliers
-across three consumer tier baselines ($20/mo, $100/mo, and $200/mo) to all 80
+across three consumer tier baselines ($20/mo, $100/mo, and $200/mo) to all 86
 Anthropic, OpenAI, Google, and Muse configurations using full floating-point precision
 and the exact same M = 1,000 correlated Rubin Multiple Imputation draws as analyze.py.
 Each draw fits an Akaike-weighted (AICc) monotone-concave frontier across Semi-Log,
@@ -159,12 +159,14 @@ def save_main_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) 
         )
 
     callouts = [
+        ("GPT-6.3 Astra", "medium", (-12, 14), "right"),
+        ("GPT-6.3 Astra", "low", (-12, 12), "right"),
+        ("GPT-6.3 Astra", "max", (-14, 18), "right"),
         ("Claude Fable 5.2", "max", (8, -26), "center"),
-        ("Claude Fable 5.2", "high", (-10, 10), "right"),
+        ("Claude Fable 5.2", "high", (-10, 14), "right"),
         ("Claude Fable 5.2", "medium", (22, 4), "left"),
-        ("Claude Opus 5.5", "xhigh", (-12, 10), "right"),
-        ("Claude Opus 5.5", "max", (16, -18), "left"),
-        ("Gemini 4 Neon", "medium", (-12, 12), "right"),
+        ("Claude Opus 5.5", "xhigh", (-16, -20), "right"),
+        ("Claude Opus 5.5", "max", (20, -14), "left"),
         ("Gemini 4 Carbon", "high", (12, -2), "left"),
         ("GPT-6.1 Sol", "medium", (-26, 18), "right"),
         ("Muse Ember 1.1", "max", (-10, 18), "right"),

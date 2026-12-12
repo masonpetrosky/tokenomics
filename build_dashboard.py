@@ -44,6 +44,8 @@ def classify_family(model: str, provider: str) -> str:
         return "gemini_carbon"
     if provider == "Google":
         return "gemini_std"
+    if model.startswith("GPT-6.3 Astra"):
+        return "openai_astra63"
     if model.startswith("GPT-6 Astra") or model.startswith("GPT-6.2 Astra"):
         return "openai_astra"
     if provider == "OpenAI":
@@ -461,6 +463,10 @@ def main() -> None:
           <input type="range" id="sl_openai_std" min="1" max="80" step="0.1" value="21.8" />
         </div>
         <div class="slider-item">
+          <label>ChatGPT Astra 6.3 <span id="val_openai_astra63">52.8x</span></label>
+          <input type="range" id="sl_openai_astra63" min="1" max="80" step="0.1" value="52.8" />
+        </div>
+        <div class="slider-item">
           <label>ChatGPT Astra (6 / 6.2) <span id="val_openai_astra">17.6x</span></label>
           <input type="range" id="sl_openai_astra" min="1" max="80" step="0.1" value="17.6" />
         </div>
@@ -534,11 +540,11 @@ def main() -> None:
     const MI_PRESETS = {mi_json};
     const COLORS = {{ Anthropic: "#D95F02", Google: "#1B78D0", OpenAI: "#1B9E77", Muse: "#7570B3", Other: "#64748B" }};
     const TIER_PRESETS = {{
-      sub20:  {{ claude_opus: 58.9, claude_fable: 1.0,  claude_sonnet: 41.9, claude_haiku: 46.7, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 9.3,  openai_astra: 1.0,  muse: 8.1  }},
-      sub100: {{ claude_opus: 57.3, claude_fable: 12.3, claude_sonnet: 42.1, claude_haiku: 38.4, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 21.8, openai_astra: 17.6, muse: 10.1 }},
-      sub200: {{ claude_opus: 58.6, claude_fable: 12.3, claude_sonnet: 42.7, claude_haiku: 38.4, gemini_std: 52.2, gemini_carbon: 17.4, openai_std: 22.4, openai_astra: 17.7, muse: 10.1 }},
+      sub20:  {{ claude_opus: 58.9, claude_fable: 1.0,  claude_sonnet: 41.9, claude_haiku: 46.7, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 9.3,  openai_astra63: 1.0,  openai_astra: 1.0,  muse: 8.1  }},
+      sub100: {{ claude_opus: 57.3, claude_fable: 12.3, claude_sonnet: 42.1, claude_haiku: 38.4, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 21.8, openai_astra63: 52.8, openai_astra: 17.6, muse: 10.1 }},
+      sub200: {{ claude_opus: 58.6, claude_fable: 12.3, claude_sonnet: 42.7, claude_haiku: 38.4, gemini_std: 52.2, gemini_carbon: 17.4, openai_std: 22.4, openai_astra63: 53.1, openai_astra: 17.7, muse: 10.1 }},
     }};
-    const SLIDER_KEYS = ["claude_opus", "claude_fable", "claude_sonnet", "claude_haiku", "gemini_std", "gemini_carbon", "openai_std", "openai_astra", "muse"];
+    const SLIDER_KEYS = ["claude_opus", "claude_fable", "claude_sonnet", "claude_haiku", "gemini_std", "gemini_carbon", "openai_std", "openai_astra63", "openai_astra", "muse"];
     const INPUT_SHARE = 0.85 / (0.85 + 5.0 * 0.15);
     const OUTPUT_SHARE = 1.0 - INPUT_SHARE;
 
@@ -550,6 +556,7 @@ def main() -> None:
       "high": 4,
       "xhigh": 5,
       "max": 6,
+      "persistent": 7,
     }};
     const SOURCE_ORDER = {{
       "Extrapolated": 0,

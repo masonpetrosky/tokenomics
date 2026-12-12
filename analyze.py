@@ -1,7 +1,7 @@
 """
 Tokenomics: Arena Score vs. Arena Cost Value Analysis.
 
-Reproduces the full 94-configuration dataset (37 observed Arena rows + 57 imputed
+Reproduces the full 100-configuration dataset (38 observed Arena rows + 62 imputed
 rows from Artificial Analysis benchmarks) using:
   1. Pure within-model Fixed Effects (FE) for score extrapolation (unconfounded by
      between-model differences; exact Joint REML confirms tau_slope ~ 0) and linear
@@ -632,10 +632,11 @@ def save_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) -> No
         )
 
     callouts = [
+        ("GPT-6.3 Astra", "medium", (-14, 14), "right"),
+        ("GPT-6.3 Astra", "low", (-14, 10), "right"),
         ("Claude Fable 5.2", "max", (-2, -34), "center"),
-        ("Claude Fable 5.2", "high", (-10, 10), "right"),
-        ("Claude Fable 5.2", "low", (-10, 8), "right"),
-        ("Gemini 4 Neon", "medium", (-10, 10), "right"),
+        ("Claude Fable 5.2", "high", (-10, 12), "right"),
+        ("Claude Fable 5.2", "low", (-12, 16), "right"),
         ("Gemini 4 Neon", "xhigh", (10, -2), "left"),
         ("GPT-6.1 Sol", "medium", (-24, 18), "right"),
         ("Muse Ember 1.1", "max", (6, 20), "left"),
