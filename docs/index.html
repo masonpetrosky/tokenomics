@@ -245,6 +245,7 @@
           <label><input type="checkbox" class="prov-chk" value="OpenAI" checked /> OpenAI</label>
           <label><input type="checkbox" class="prov-chk" value="Muse" checked /> Muse</label>
           <label><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
+          <label style="gap:0.4rem;">Min Score: <strong id="valMinScore" style="color:var(--accent);min-width:2.8rem;">All</strong><input type="range" id="minScore" min="1000" max="1350" step="25" value="1000" style="width:92px;accent-color:var(--accent);cursor:pointer;" /></label>
           <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
         </div>
       </div>
@@ -674,22 +675,26 @@
         };
       }
 
-      rows.sort((a, b) => b.sae - a.sae);
-      rows.forEach((r, idx) => r.rank = idx + 1);
-      currentRows = rows;
+      const minScore = parseInt(document.getElementById("minScore").value, 10) || 1000;
+      const displayRows = minScore > 1000 ? rows.filter(r => r.score >= minScore) : rows;
+      displayRows.sort((a, b) => b.sae - a.sae);
+      displayRows.forEach((r, idx) => r.rank = idx + 1);
+      currentRows = displayRows;
 
-      if (rows.length > 0) {
-        const top = rows[0];
+      if (displayRows.length > 0) {
+        const top = displayRows[0];
         document.getElementById("kpiTopModel").textContent = `${top.model} (${top.effort})`;
         const ciStr = useMI ? ` (±${top.sae_sd.toFixed(1)} SD)` : "";
         document.getElementById("kpiTopSub").textContent = `${top.sae >= 0 ? "+" : ""}${top.sae.toFixed(1)}${ciStr} Elo vs. frontier • Score ${fmtScore(top.score, top.source)}`;
         document.getElementById("kpiFit").textContent = curveBundle.kpiTitle;
         document.getElementById("kpiFitSub").textContent = curveBundle.kpiSub;
         document.getElementById("kpiPareto").textContent = curveBundle.paretoVal;
-        document.getElementById("kpiCountSub").textContent = curveBundle.paretoSub;
+        document.getElementById("kpiCountSub").textContent = minScore > 1000
+          ? `${displayRows.length} of ${rows.length} shown (≥${minScore} Elo)`
+          : curveBundle.paretoSub;
 
         const provMap = {};
-        rows.forEach(r => {
+        displayRows.forEach(r => {
           if (!provMap[r.pgrp]) provMap[r.pgrp] = [];
           provMap[r.pgrp].push(r.sae);
         });
@@ -698,9 +703,14 @@
           .sort((a, b) => b[1] - a[1])[0];
         document.getElementById("kpiProv").textContent = provBest[0];
         document.getElementById("kpiProvSub").textContent = `Mean ${provBest[1] >= 0 ? "+" : ""}${provBest[1].toFixed(1)} Elo vs. frontier`;
+      } else {
+        document.getElementById("kpiTopModel").textContent = "—";
+        document.getElementById("kpiTopSub").textContent = "No models match current filters";
+        document.getElementById("kpiCountSub").textContent = `0 of ${rows.length} shown`;
       }
 
-      renderPlot(rows, paretoRows, curveBundle, showSE, isSub);
+      const displayPareto = minScore > 1000 ? paretoRows.filter(r => r.score >= minScore) : paretoRows;
+      renderPlot(displayRows, displayPareto, curveBundle, showSE, isSub, minScore);
       renderTable();
     }
 
@@ -714,7 +724,7 @@
       return src === "Observed" ? String(Math.round(s)) : s.toFixed(1);
     }
 
-    function renderPlot(rows, paretoRows, curveBundle, showSE, isSub) {
+    function renderPlot(rows, paretoRows, curveBundle, showSE, isSub, minScore = 1000) {
       const traces = [
         {
           x: [...curveBundle.gridX, ...[...curveBundle.gridX].reverse()],
@@ -809,7 +819,7 @@
 
       Plotly.newPlot("chart", traces, {
         xaxis: { type: "log", title: xTitle, gridcolor: "#e2e8f0", tickprefix: "$" },
-        yaxis: { title: "Arena Score (Elo)", gridcolor: "#e2e8f0", range: [985, 1480] },
+        yaxis: { title: "Arena Score (Elo)", gridcolor: "#e2e8f0", range: [minScore > 1000 ? minScore - 20 : 985, 1480] },
         margin: { l: 64, r: 24, t: 20, b: 56 },
         legend: { orientation: "h", y: -0.18, x: 0, font: { size: 11 } },
         hovermode: "closest",
@@ -979,6 +989,11 @@
       });
     });
 
+    document.getElementById("minScore").addEventListener("input", e => {
+      const v = parseInt(e.target.value, 10);
+      document.getElementById("valMinScore").textContent = v <= 1000 ? "All" : "≥" + v;
+      recompute();
+    });
     document.getElementById("obsOnly").addEventListener("change", recompute);
     document.getElementById("showSE").addEventListener("change", recompute);
     document.querySelectorAll(".prov-chk").forEach(chk => chk.addEventListener("change", recompute));
@@ -996,6 +1011,8 @@
     document.getElementById("resetBtn").addEventListener("click", () => {
       document.getElementById("obsOnly").checked = false;
       document.getElementById("showSE").checked = false;
+      document.getElementById("minScore").value = 1000;
+      document.getElementById("valMinScore").textContent = "All";
       document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
       document.getElementById("searchBox").value = "";
       document.getElementById("cacheHit").value = 90;
