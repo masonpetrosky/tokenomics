@@ -28,6 +28,7 @@ from analyze import (
     DATA_PATH,
     MI_DRAWS,
     MI_SEED,
+    MIN_ARENA_SCORE,
     MIFrontierResult,
     evaluate_mi_frontier,
     fit_imputation_model,
@@ -69,7 +70,9 @@ def fit_tier_mi(
     pareto_df = df[df["Sub_Pareto"]].sort_values("Sub_Cost")
     pt_fit = fit_akaike_frontier(pareto_df["Sub_Cost"].values, pareto_df["Arena Score"].values)
 
-    x_grid = np.geomspace(0.0003, 1.9, 200)
+    x_lo = max(float(df["Sub_Cost"].min()) * 0.75, 0.003)
+    x_hi = float(df["Sub_Cost"].max()) * 1.35
+    x_grid = np.geomspace(x_lo, x_hi, 200)
     mi_res = evaluate_mi_frontier(
         score_draws=score_draws,
         cost_draws=cost_draws,
@@ -101,7 +104,7 @@ def save_main_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) 
     )
     fig.patch.set_facecolor("white")
 
-    colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77", "Muse": "#7570B3"}
+    colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77"}
 
     ax1.fill_between(
         mi_res.x_grid,
@@ -160,18 +163,17 @@ def save_main_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) 
 
     callouts = [
         ("GPT-6.3 Astra", "medium", (-12, 14), "right"),
-        ("GPT-6.3 Astra", "low", (-12, 12), "right"),
-        ("GPT-6.3 Astra", "max", (-14, 18), "right"),
-        ("Claude Fable 5.2", "max", (8, -26), "center"),
+        ("GPT-6.3 Astra", "low", (12, -14), "left"),
+        ("GPT-6.3 Astra", "high", (-12, 16), "right"),
+        ("GPT-6.3 Astra", "max", (12, -16), "left"),
+        ("Claude Fable 5.2", "max", (4, -24), "center"),
         ("Claude Fable 5.2", "high", (-10, 14), "right"),
-        ("Claude Fable 5.2", "medium", (22, 4), "left"),
-        ("Claude Opus 5.5", "xhigh", (-16, -20), "right"),
-        ("Claude Opus 5.5", "max", (20, -14), "left"),
+        ("Claude Fable 5.2", "medium", (18, 4), "left"),
+        ("Claude Opus 5.5", "xhigh", (-14, -18), "right"),
+        ("Gemini 4 Neon", "xhigh", (-12, -12), "right"),
         ("Gemini 4 Carbon", "high", (12, -2), "left"),
-        ("GPT-6.1 Sol", "medium", (-26, 18), "right"),
-        ("Muse Ember 1.1", "max", (-10, 18), "right"),
-        ("GPT-6 Astra", "max", (26, -34), "left"),
-        ("Claude Opus 5", "max", (10, -10), "left"),
+        ("GPT-6 Astra", "max", (12, -16), "left"),
+        ("Claude Fable 5.1", "max", (10, 14), "left"),
     ]
     for m_name, eff, offset, ha in callouts:
         sub_r = df[(df["Model"] == m_name) & (df["Effort"] == eff)]
@@ -193,8 +195,8 @@ def save_main_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) 
         )
 
     ax1.set_xscale("log")
-    ax1.set_xlim(0.00028, 2.2)
-    ax1.set_ylim(995, 1480)
+    ax1.set_xlim(0.004, 1.5)
+    ax1.set_ylim(1190, 1465)
     ax1.xaxis.set_major_formatter(
         ticker.FuncFormatter(lambda v, _: f"${v:.3f}" if v < 0.01 else f"${v:g}")
     )
@@ -205,8 +207,8 @@ def save_main_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) 
     )
     ax1.set_ylabel("Arena Score (Elo)", fontsize=11, fontweight="bold")
     ax1.set_title(
-        f"Subscription-Adjusted Score vs. Cost: Rubin MI Frontier (n = {len(df)}, M = {mi_res.n_draws:,})",
-        fontsize=11.8,
+        f"Subscription-Adjusted Score vs. Cost (1200+ Elo): Rubin MI Frontier (n = {len(df)}, M = {mi_res.n_draws:,})",
+        fontsize=11.4,
         fontweight="bold",
         pad=10,
     )
@@ -269,7 +271,7 @@ def save_tier_comparison_chart(
     tier_dfs: dict[str, pd.DataFrame], tier_mis: dict[str, MIFrontierResult], out_path: Path
 ) -> None:
     """Three-panel comparison of Top 10 models across $20, $100, and $200 tiers with ±1 MI SD."""
-    colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77", "Muse": "#7570B3"}
+    colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77"}
     plt.rcParams["font.sans-serif"] = "DejaVu Sans"
     fig, axes = plt.subplots(1, 3, figsize=(18.0, 6.4), sharey=False)
     fig.patch.set_facecolor("white")
@@ -325,7 +327,7 @@ def save_tier_comparison_chart(
         plt.Rectangle((0, 0), 1, 1, color=col, alpha=0.9, label=prov)
         for prov, col in colors.items()
     ]
-    fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=9.5, frameon=True, bbox_to_anchor=(0.5, -0.02))
+    fig.legend(handles=handles, loc="lower center", ncol=3, fontsize=9.5, frameon=True, bbox_to_anchor=(0.5, -0.02))
     fig.suptitle(
         "Subscription Tier Sensitivity: Top 10 Models by Rubin MI Elo vs. Akaike Frontier (±1 SD)",
         fontsize=12.8,
@@ -402,15 +404,18 @@ def main() -> None:
     api_df = pd.read_excel(API_RANKING_PATH, sheet_name="Ranking")
     sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
 
-    # Map API MI SAE from outputs/arena_score_vs_cost_ranking.xlsx to df_all order
+    # Map API MI SAE from outputs/arena_score_vs_cost_ranking.xlsx to 1200+ Elo rows
     api_sae_map = {
         (r["Model"], r["Effort"]): float(r["Score Above Expected"]) for _, r in api_df.iterrows()
     }
     df_all["Score Above Expected"] = [
-        api_sae_map[(m, e)] for m, e in zip(df_all["Model"], df_all["Effort"])
+        api_sae_map.get((m, e), np.nan) for m, e in zip(df_all["Model"], df_all["Effort"])
     ]
 
-    sub_mask = df_all["Provider"].isin(["Anthropic", "OpenAI", "Google", "Muse"]).values
+    sub_mask = (
+        df_all["Provider"].isin(["Anthropic", "OpenAI", "Google"]).values
+        & (df_all["Arena Score"].values >= MIN_ARENA_SCORE)
+    )
     sub_indices = np.where(sub_mask)[0]
     df_sub = df_all.iloc[sub_indices].copy().reset_index(drop=True)
     df_sub["API_Rank_3P"] = (

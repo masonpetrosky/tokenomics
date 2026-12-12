@@ -19,6 +19,7 @@ from analyze import (
     INPUT_COST_SHARE,
     MI_DRAWS,
     MI_SEED,
+    MIN_ARENA_SCORE,
     OUTPUT_COST_SHARE,
     PROVIDER_CACHE_DISCOUNT,
     evaluate_mi_frontier,
@@ -96,9 +97,17 @@ def build_mi_preset_payload(
 def main() -> None:
     OUT_HTML.parent.mkdir(parents=True, exist_ok=True)
     df_raw = pd.read_excel(DATA_PATH, sheet_name="Sheet1")
-    df, imp_model = fit_imputation_model(df_raw, verbose=False)
+    df_all, imp_model = fit_imputation_model(df_raw, verbose=False)
     score_draws, cost_draws = generate_mi_draws(imp_model, n_draws=MI_DRAWS, seed=MI_SEED)
     sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
+
+    # Restrict dashboard cohort to 1200+ Elo configurations (imputation uses all anchors)
+    cohort_mask = df_all["Arena Score"].values >= MIN_ARENA_SCORE
+    all_idx = np.where(cohort_mask)[0]
+    sub_idx = np.where(
+        cohort_mask & df_all["Provider"].isin(["Anthropic", "OpenAI", "Google"]).values
+    )[0]
+    df = df_all.iloc[all_idx].copy().reset_index(drop=True)
 
     records = []
     for _, r in df.iterrows():
@@ -108,7 +117,7 @@ def main() -> None:
             {
                 "model": model,
                 "provider": prov,
-                "pgrp": prov if prov in ("Anthropic", "Google", "OpenAI", "Muse") else "Other",
+                "pgrp": prov if prov in ("Anthropic", "Google", "OpenAI") else "Other",
                 "family": classify_family(model, prov),
                 "effort": str(r["Effort"]),
                 "api_cost": round(float(r["Arena Cost"]), 6),
@@ -120,10 +129,7 @@ def main() -> None:
             }
         )
 
-    # Precompute exact M = 1,000 Rubin MI summaries for all 5 default preset modes
-    all_idx = np.arange(len(df))
-    sub_idx = np.where(df["Provider"].isin(["Anthropic", "OpenAI", "Google", "Muse"]).values)[0]
-
+    # Precompute exact M = 1,000 Rubin MI summaries for all 5 default preset modes (1200+ Elo)
     cache_divs = np.array(
         [
             1.0
@@ -135,38 +141,38 @@ def main() -> None:
                     + DEFAULT_CACHE_HIT_RATE * (1.0 - PROVIDER_CACHE_DISCOUNT.get(p, 0.90))
                 )
             )
-            for p in df["Provider"]
+            for p in df_all["Provider"].iloc[all_idx]
         ],
         dtype=float,
     )
     sub20_divs = np.array(
-        [float(match_subsidy(df["Model"].iloc[i], sub_rules)["Sub_Mult_20"]) for i in sub_idx],
+        [float(match_subsidy(df_all["Model"].iloc[i], sub_rules)["Sub_Mult_20"]) for i in sub_idx],
         dtype=float,
     )
     sub100_divs = np.array(
-        [float(match_subsidy(df["Model"].iloc[i], sub_rules)["Sub_Mult_100"]) for i in sub_idx],
+        [float(match_subsidy(df_all["Model"].iloc[i], sub_rules)["Sub_Mult_100"]) for i in sub_idx],
         dtype=float,
     )
     sub200_divs = np.array(
-        [float(match_subsidy(df["Model"].iloc[i], sub_rules)["Sub_Mult_200"]) for i in sub_idx],
+        [float(match_subsidy(df_all["Model"].iloc[i], sub_rules)["Sub_Mult_200"]) for i in sub_idx],
         dtype=float,
     )
 
     mi_presets = {
         "api": build_mi_preset_payload(
-            df, score_draws, cost_draws, all_idx, np.ones(len(all_idx)), np.geomspace(0.008, 22.0, 110)
+            df_all, score_draws, cost_draws, all_idx, np.ones(len(all_idx)), np.geomspace(0.25, 16.0, 110)
         ),
         "cached": build_mi_preset_payload(
-            df, score_draws, cost_draws, all_idx, cache_divs, np.geomspace(0.004, 12.0, 110)
+            df_all, score_draws, cost_draws, all_idx, cache_divs, np.geomspace(0.14, 9.0, 110)
         ),
         "sub20": build_mi_preset_payload(
-            df, score_draws, cost_draws, sub_idx, sub20_divs, np.geomspace(0.0003, 15.0, 110)
+            df_all, score_draws, cost_draws, sub_idx, sub20_divs, np.geomspace(0.012, 13.0, 110)
         ),
         "sub100": build_mi_preset_payload(
-            df, score_draws, cost_draws, sub_idx, sub100_divs, np.geomspace(0.0003, 1.8, 110)
+            df_all, score_draws, cost_draws, sub_idx, sub100_divs, np.geomspace(0.0045, 1.3, 110)
         ),
         "sub200": build_mi_preset_payload(
-            df, score_draws, cost_draws, sub_idx, sub200_divs, np.geomspace(0.0003, 1.8, 110)
+            df_all, score_draws, cost_draws, sub_idx, sub200_divs, np.geomspace(0.0045, 1.3, 110)
         ),
     }
 
@@ -394,8 +400,8 @@ def main() -> None:
   <header>
     <div class="wrap">
       <div>
-        <h1>Tokenomics: Interactive LLM Value Explorer</h1>
-        <p>Arena Score vs. Cost across {n_total} model/effort configurations — Rubin MI (M={MI_DRAWS:,}), Akaike-averaged frontiers, prompt caching, and per-model subscription subsidies</p>
+        <h1>Tokenomics: Interactive LLM Value Explorer (1200+ Elo)</h1>
+        <p>Arena Score vs. Cost across {n_total} frontier-class (1200+ Elo) model/effort configurations — Rubin MI (M={MI_DRAWS:,}), Akaike-averaged frontiers, prompt caching, and per-model subscription subsidies</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -420,9 +426,7 @@ def main() -> None:
           <label><input type="checkbox" class="prov-chk" value="Anthropic" checked /> Anthropic</label>
           <label><input type="checkbox" class="prov-chk" value="Google" checked /> Google</label>
           <label><input type="checkbox" class="prov-chk" value="OpenAI" checked /> OpenAI</label>
-          <label><input type="checkbox" class="prov-chk" value="Muse" checked /> Muse</label>
           <label><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
-          <label style="gap:0.4rem;">Min Score: <strong id="valMinScore" style="color:var(--accent);min-width:2.8rem;">≥1200</strong><input type="range" id="minScore" min="1000" max="1350" step="25" value="1200" style="width:92px;accent-color:var(--accent);cursor:pointer;" /></label>
           <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
         </div>
       </div>
@@ -448,10 +452,6 @@ def main() -> None:
           <input type="range" id="sl_claude_sonnet" min="1" max="80" step="0.1" value="42.1" />
         </div>
         <div class="slider-item">
-          <label>Claude Haiku 5.5 <span id="val_claude_haiku">38.4x</span></label>
-          <input type="range" id="sl_claude_haiku" min="1" max="80" step="0.1" value="38.4" />
-        </div>
-        <div class="slider-item">
           <label>Gemini Neon / Hydrogen <span id="val_gemini_std">26.1x</span></label>
           <input type="range" id="sl_gemini_std" min="1" max="80" step="0.1" value="26.1" />
         </div>
@@ -460,7 +460,7 @@ def main() -> None:
           <input type="range" id="sl_gemini_carbon" min="1" max="80" step="0.1" value="8.7" />
         </div>
         <div class="slider-item">
-          <label>ChatGPT Sol / Terra / Luna <span id="val_openai_std">21.8x</span></label>
+          <label>ChatGPT Sol / Terra <span id="val_openai_std">21.8x</span></label>
           <input type="range" id="sl_openai_std" min="1" max="80" step="0.1" value="21.8" />
         </div>
         <div class="slider-item">
@@ -470,10 +470,6 @@ def main() -> None:
         <div class="slider-item">
           <label>ChatGPT Astra (6 / 6.2) <span id="val_openai_astra">17.6x</span></label>
           <input type="range" id="sl_openai_astra" min="1" max="80" step="0.1" value="17.6" />
-        </div>
-        <div class="slider-item">
-          <label>Muse Code (Meta) <span id="val_muse">10.1x</span></label>
-          <input type="range" id="sl_muse" min="1" max="80" step="0.1" value="10.1" />
         </div>
       </div>
     </section>
@@ -539,13 +535,13 @@ def main() -> None:
   <script>
     const RAW_DATA = {data_json};
     const MI_PRESETS = {mi_json};
-    const COLORS = {{ Anthropic: "#D95F02", Google: "#1B78D0", OpenAI: "#1B9E77", Muse: "#7570B3", Other: "#64748B" }};
+    const COLORS = {{ Anthropic: "#D95F02", Google: "#1B78D0", OpenAI: "#1B9E77", Other: "#7570B3" }};
     const TIER_PRESETS = {{
-      sub20:  {{ claude_opus: 58.9, claude_fable: 1.0,  claude_sonnet: 41.9, claude_haiku: 46.7, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 9.3,  openai_astra63: 1.0,  openai_astra: 1.0,  muse: 8.1  }},
-      sub100: {{ claude_opus: 57.3, claude_fable: 12.3, claude_sonnet: 42.1, claude_haiku: 38.4, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 21.8, openai_astra63: 52.8, openai_astra: 17.6, muse: 10.1 }},
-      sub200: {{ claude_opus: 58.6, claude_fable: 12.3, claude_sonnet: 42.7, claude_haiku: 38.4, gemini_std: 52.2, gemini_carbon: 17.4, openai_std: 22.4, openai_astra63: 53.1, openai_astra: 17.7, muse: 10.1 }},
+      sub20:  {{ claude_opus: 58.9, claude_fable: 1.0,  claude_sonnet: 41.9, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 9.3,  openai_astra63: 1.0,  openai_astra: 1.0  }},
+      sub100: {{ claude_opus: 57.3, claude_fable: 12.3, claude_sonnet: 42.1, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 21.8, openai_astra63: 52.8, openai_astra: 17.6 }},
+      sub200: {{ claude_opus: 58.6, claude_fable: 12.3, claude_sonnet: 42.7, gemini_std: 52.2, gemini_carbon: 17.4, openai_std: 22.4, openai_astra63: 53.1, openai_astra: 17.7 }},
     }};
-    const SLIDER_KEYS = ["claude_opus", "claude_fable", "claude_sonnet", "claude_haiku", "gemini_std", "gemini_carbon", "openai_std", "openai_astra63", "openai_astra", "muse"];
+    const SLIDER_KEYS = ["claude_opus", "claude_fable", "claude_sonnet", "gemini_std", "gemini_carbon", "openai_std", "openai_astra63", "openai_astra"];
     const INPUT_SHARE = 0.85 / (0.85 + 5.0 * 0.15);
     const OUTPUT_SHARE = 1.0 - INPUT_SHARE;
 
@@ -605,8 +601,8 @@ def main() -> None:
     function isDefaultPreset(obsOnly, activeProvs, hitRate, subs) {{
       if (obsOnly) return false;
       const reqProvs = currentMode.startsWith("sub")
-        ? ["Anthropic", "Google", "OpenAI", "Muse"]
-        : ["Anthropic", "Google", "OpenAI", "Muse", "Other"];
+        ? ["Anthropic", "Google", "OpenAI"]
+        : ["Anthropic", "Google", "OpenAI", "Other"];
       for (const p of reqProvs) {{
         if (!activeProvs.has(p)) return false;
       }}
@@ -852,26 +848,22 @@ def main() -> None:
         }};
       }}
 
-      const minScore = parseInt(document.getElementById("minScore").value, 10) || 1000;
-      const displayRows = minScore > 1000 ? rows.filter(r => r.score >= minScore) : rows;
-      displayRows.sort((a, b) => b.sae - a.sae);
-      displayRows.forEach((r, idx) => r.rank = idx + 1);
-      currentRows = displayRows;
+      rows.sort((a, b) => b.sae - a.sae);
+      rows.forEach((r, idx) => r.rank = idx + 1);
+      currentRows = rows;
 
-      if (displayRows.length > 0) {{
-        const top = displayRows[0];
+      if (rows.length > 0) {{
+        const top = rows[0];
         document.getElementById("kpiTopModel").textContent = `${{top.model}} (${{top.effort}})`;
         const ciStr = useMI ? ` (±${{top.sae_sd.toFixed(1)}} SD)` : "";
         document.getElementById("kpiTopSub").textContent = `${{top.sae >= 0 ? "+" : ""}}${{top.sae.toFixed(1)}}${{ciStr}} Elo vs. frontier • Score ${{fmtScore(top.score, top.source)}}`;
         document.getElementById("kpiFit").textContent = curveBundle.kpiTitle;
         document.getElementById("kpiFitSub").textContent = curveBundle.kpiSub;
         document.getElementById("kpiPareto").textContent = curveBundle.paretoVal;
-        document.getElementById("kpiCountSub").textContent = minScore > 1000
-          ? `${{displayRows.length}} of ${{rows.length}} shown (≥${{minScore}} Elo)`
-          : curveBundle.paretoSub;
+        document.getElementById("kpiCountSub").textContent = curveBundle.paretoSub;
 
         const provMap = {{}};
-        displayRows.forEach(r => {{
+        rows.forEach(r => {{
           if (!provMap[r.pgrp]) provMap[r.pgrp] = [];
           provMap[r.pgrp].push(r.sae);
         }});
@@ -880,14 +872,9 @@ def main() -> None:
           .sort((a, b) => b[1] - a[1])[0];
         document.getElementById("kpiProv").textContent = provBest[0];
         document.getElementById("kpiProvSub").textContent = `Mean ${{provBest[1] >= 0 ? "+" : ""}}${{provBest[1].toFixed(1)}} Elo vs. frontier`;
-      }} else {{
-        document.getElementById("kpiTopModel").textContent = "—";
-        document.getElementById("kpiTopSub").textContent = "No models match current filters";
-        document.getElementById("kpiCountSub").textContent = `0 of ${{rows.length}} shown`;
       }}
 
-      const displayPareto = minScore > 1000 ? paretoRows.filter(r => r.score >= minScore) : paretoRows;
-      renderPlot(displayRows, displayPareto, curveBundle, showSE, isSub, minScore);
+      renderPlot(rows, paretoRows, curveBundle, showSE, isSub);
       renderTable();
     }}
 
@@ -901,7 +888,7 @@ def main() -> None:
       return src === "Observed" ? String(Math.round(s)) : s.toFixed(1);
     }}
 
-    function renderPlot(rows, paretoRows, curveBundle, showSE, isSub, minScore = 1000) {{
+    function renderPlot(rows, paretoRows, curveBundle, showSE, isSub) {{
       const traces = [
         {{
           x: [...curveBundle.gridX, ...[...curveBundle.gridX].reverse()],
@@ -931,7 +918,7 @@ def main() -> None:
         }},
       ];
 
-      for (const pgrp of ["Anthropic", "Google", "OpenAI", "Muse", "Other"]) {{
+      for (const pgrp of ["Anthropic", "Google", "OpenAI", "Other"]) {{
         for (const isObs of [true, false]) {{
           const sub = rows.filter(r => r.pgrp === pgrp && (r.source === "Observed") === isObs);
           if (!sub.length) continue;
@@ -996,7 +983,7 @@ def main() -> None:
 
       Plotly.newPlot("chart", traces, {{
         xaxis: {{ type: "log", title: xTitle, gridcolor: "#e2e8f0", tickprefix: "$" }},
-        yaxis: {{ title: "Arena Score (Elo)", gridcolor: "#e2e8f0", range: [minScore > 1000 ? minScore - 20 : 985, 1480] }},
+        yaxis: {{ title: "Arena Score (Elo)", gridcolor: "#e2e8f0", range: [1190, 1465] }},
         margin: {{ l: 64, r: 24, t: 20, b: 56 }},
         legend: {{ orientation: "h", y: -0.18, x: 0, font: {{ size: 11 }} }},
         hovermode: "closest",
@@ -1166,11 +1153,6 @@ def main() -> None:
       }});
     }});
 
-    document.getElementById("minScore").addEventListener("input", e => {{
-      const v = parseInt(e.target.value, 10);
-      document.getElementById("valMinScore").textContent = v <= 1000 ? "All" : "≥" + v;
-      recompute();
-    }});
     document.getElementById("obsOnly").addEventListener("change", recompute);
     document.getElementById("showSE").addEventListener("change", recompute);
     document.querySelectorAll(".prov-chk").forEach(chk => chk.addEventListener("change", recompute));
@@ -1188,8 +1170,6 @@ def main() -> None:
     document.getElementById("resetBtn").addEventListener("click", () => {{
       document.getElementById("obsOnly").checked = false;
       document.getElementById("showSE").checked = false;
-      document.getElementById("minScore").value = 1200;
-      document.getElementById("valMinScore").textContent = "≥1200";
       document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
       document.getElementById("searchBox").value = "";
       document.getElementById("cacheHit").value = 90;

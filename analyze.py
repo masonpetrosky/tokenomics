@@ -71,6 +71,7 @@ ROUNDING_SD_USD = 0.005 / np.sqrt(3.0)
 # Rubin Multiple Imputation settings (shared across API and Subscription pipelines)
 MI_DRAWS = 1000
 MI_SEED = 42
+MIN_ARENA_SCORE = 1200.0
 
 
 @dataclass
@@ -633,18 +634,20 @@ def save_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) -> No
 
     callouts = [
         ("GPT-6.3 Astra", "medium", (-14, 14), "right"),
-        ("GPT-6.3 Astra", "low", (-14, 10), "right"),
-        ("Claude Fable 5.2", "max", (-2, -34), "center"),
+        ("GPT-6.3 Astra", "low", (12, -16), "left"),
+        ("GPT-6.3 Astra", "max", (12, -16), "left"),
+        ("Claude Fable 5.2", "max", (-2, -26), "center"),
         ("Claude Fable 5.2", "high", (-10, 12), "right"),
-        ("Claude Fable 5.2", "low", (-12, 16), "right"),
+        ("Claude Fable 5.2", "medium", (-14, 18), "right"),
         ("Gemini 4 Neon", "xhigh", (10, -2), "left"),
-        ("GPT-6.1 Sol", "medium", (-24, 18), "right"),
-        ("Muse Ember 1.1", "max", (6, 20), "left"),
-        ("Claude Opus 5", "max", (-10, -14), "right"),
-        ("Grok 4.7", "xhigh", (10, -2), "left"),
+        ("MiniMax-M4", "none given", (12, -10), "left"),
+        ("Claude Fable 5.1", "max", (-10, -14), "right"),
     ]
     for m_name, eff, offset, ha in callouts:
-        r = df[(df["Model"] == m_name) & (df["Effort"] == eff)].iloc[0]
+        sub_r = df[(df["Model"] == m_name) & (df["Effort"] == eff)]
+        if sub_r.empty:
+            continue
+        r = sub_r.iloc[0]
         short_label = f"{m_name} ({eff})\n{r['Score Above Expected']:+.0f} ± {r['SAE_SD']:.0f} Elo"
         ax1.annotate(
             short_label,
@@ -660,14 +663,14 @@ def save_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) -> No
         )
 
     ax1.set_xscale("log")
-    ax1.set_xlim(0.008, 25)
-    ax1.set_ylim(985, 1480)
+    ax1.set_xlim(0.22, 18)
+    ax1.set_ylim(1190, 1465)
     ax1.xaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: f"${v:g}"))
     ax1.set_xlabel("Arena Cost (USD, log scale)", fontsize=11, fontweight="bold")
     ax1.set_ylabel("Arena Score (Elo)", fontsize=11, fontweight="bold")
     ax1.set_title(
-        f"Arena Score vs. Cost: Rubin MI Akaike Frontier (n = {len(df)}, M = {mi_res.n_draws})",
-        fontsize=12.0,
+        f"Arena Score vs. Cost (1200+ Elo): Rubin MI Akaike Frontier (n = {len(df)}, M = {mi_res.n_draws})",
+        fontsize=11.8,
         fontweight="bold",
         pad=10,
     )
@@ -786,18 +789,24 @@ def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     df_raw = pd.read_excel(DATA_PATH, sheet_name="Sheet1")
-    df, imp_model = fit_imputation_model(df_raw, verbose=True)
+    df_all, imp_model = fit_imputation_model(df_raw, verbose=True)
 
     loocv_rmse, loocv_mae, loocv_n = run_imputation_loocv(df_raw)
     print(f"Imputation LOO-CV (within-model FE on n={loocv_n} multi-anchor obs rows): RMSE = {loocv_rmse:.2f} Elo, MAE = {loocv_mae:.2f} Elo\n")
+
+    # Restrict frontier & ranking analysis to 1200+ Elo configurations (imputation uses all anchors)
+    cohort_mask = df_all["Arena Score"].values >= MIN_ARENA_SCORE
+    cohort_indices = np.where(cohort_mask)[0]
+    df = df_all.iloc[cohort_indices].copy().reset_index(drop=True)
+    print(f"1200+ Elo Cohort: {len(df)} configs ({df['Model'].nunique()} models, {(df['Source'] == 'Observed').sum()} observed)\n")
 
     df["Pareto"] = compute_pareto_mask(df["Arena Cost"].values, df["Arena Score"].values)
     evaluate_point_frontier_diagnostics(df)
 
     # Rubin Multiple Imputation (M = 1,000 draws) with Akaike-weighted monotone-concave frontiers
     score_draws, cost_draws = generate_mi_draws(imp_model, n_draws=MI_DRAWS, seed=MI_SEED)
-    x_grid = np.geomspace(0.009, 22.0, 200)
-    mi_res = evaluate_mi_frontier(score_draws, cost_draws, x_grid=x_grid)
+    x_grid = np.geomspace(0.25, 16.0, 200)
+    mi_res = evaluate_mi_frontier(score_draws, cost_draws, x_grid=x_grid, row_indices=cohort_indices)
 
     w = mi_res.mean_weights
     print(
