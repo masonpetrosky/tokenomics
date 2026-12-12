@@ -680,7 +680,7 @@ def main() -> None:
     function fitAkaikeFrontier(paretoRows) {{
       // Exact Akaike-weighted (AICc) convex combination of strictly increasing,
       // strictly concave families (matching frontier.py):
-      // Semi-Log (k=2), Box-Cox Power Law (k=3, p in [-0.5, 0.25]), Shifted Log (k=3)
+      // Semi-Log (k=2), Box-Cox Power Law (k=3, p in [0.0, 0.25]), Shifted Log (k=3)
       const xs = paretoRows.map(r => r.eff_cost);
       const lxs = xs.map(x => Math.log(x));
       const ys = paretoRows.map(r => r.score);
@@ -706,7 +706,7 @@ def main() -> None:
       }}
 
       const bcFeat = (c, p) => Math.abs(p) < 1e-5 ? Math.log(c) : (Math.pow(c, p) - 1) / p;
-      const pOpt = minimize1D(p => olsFromFeature(xs.map(x => bcFeat(x, p)), ys).rss, -0.5, 0.25, 150);
+      const pOpt = minimize1D(p => olsFromFeature(xs.map(x => bcFeat(x, p)), ys).rss, 0.0, 0.25, 150);
       const bcOls = olsFromFeature(xs.map(x => bcFeat(x, pOpt)), ys);
       const bcCand = {{
         name: pOpt < -0.005 ? "Sat. Power" : "Power Law",

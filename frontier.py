@@ -6,9 +6,9 @@ families via exact 1D-profiled global OLS and combines them using small-sample
 corrected Akaike weights (AICc, counting sigma^2 per Burnham & Anderson 2002):
 
   1. Semi-Log (k_reg = 2):       a + b * ln(C),                 b > 0
-  2. Box-Cox Power (k_reg = 3):  a + b * (C^p - 1) / p,         b > 0, p in [-0.5, 0.25]
+  2. Box-Cox Power (k_reg = 3):  a + b * (C^p - 1) / p,         b > 0, p in [0.0, 0.25]
      - p > 0: Power Law          a0 + b0 * C^p
-     - p < 0: Saturating Power   S_max - b0 * C^(-|p|)
+     - p -> 0: Semi-Log limit    a + b * ln(C) (p >= 0 avoids left-tail plunge as C -> 0)
   3. Shifted Log (k_reg = 3):    a + b * ln(C + s),             b > 0, 0 < s <= s_hi
 
 Because each component is strictly increasing and strictly concave in C and Akaike
@@ -23,7 +23,7 @@ from typing import Callable
 import numpy as np
 from scipy.optimize import minimize_scalar
 
-BOXCOX_P_BOUNDS: tuple[float, float] = (-0.5, 0.25)
+BOXCOX_P_BOUNDS: tuple[float, float] = (0.0, 0.25)
 SHIFTED_LOG_S_MEDIAN_CAP: float = 0.5
 
 
@@ -236,7 +236,10 @@ def fit_boxcox(
     else:
         kind = "power"
         name = "Box-Cox Power"
-        eq = f"{a:.1f} + {b:.1f}·(C^{p_opt:.3f}-1)/{p_opt:.3f}"
+        if abs(p_opt) < 1e-4:
+            eq = f"{a:.1f} + {b:.1f}·ln(C)"
+        else:
+            eq = f"{a:.1f} + {b:.1f}·(C^{p_opt:.3f}-1)/{p_opt:.3f}"
         params = (a, b, p_opt)
 
     return _make_fit(
