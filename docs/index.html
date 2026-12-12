@@ -245,7 +245,7 @@
           <label><input type="checkbox" class="prov-chk" value="OpenAI" checked /> OpenAI</label>
           <label><input type="checkbox" class="prov-chk" value="Muse" checked /> Muse</label>
           <label><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
-          <label style="gap:0.4rem;">Min Score: <strong id="valMinScore" style="color:var(--accent);min-width:2.8rem;">All</strong><input type="range" id="minScore" min="1000" max="1350" step="25" value="1000" style="width:92px;accent-color:var(--accent);cursor:pointer;" /></label>
+          <label style="gap:0.4rem;">Min Score: <strong id="valMinScore" style="color:var(--accent);min-width:2.8rem;">≥1200</strong><input type="range" id="minScore" min="1000" max="1350" step="25" value="1200" style="width:92px;accent-color:var(--accent);cursor:pointer;" /></label>
           <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
         </div>
       </div>
@@ -1011,8 +1011,8 @@
     document.getElementById("resetBtn").addEventListener("click", () => {
       document.getElementById("obsOnly").checked = false;
       document.getElementById("showSE").checked = false;
-      document.getElementById("minScore").value = 1000;
-      document.getElementById("valMinScore").textContent = "All";
+      document.getElementById("minScore").value = 1200;
+      document.getElementById("valMinScore").textContent = "≥1200";
       document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
       document.getElementById("searchBox").value = "";
       document.getElementById("cacheHit").value = 90;
