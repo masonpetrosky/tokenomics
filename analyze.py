@@ -71,7 +71,15 @@ ROUNDING_SD_USD = 0.005 / np.sqrt(3.0)
 # Rubin Multiple Imputation settings (shared across API and Subscription pipelines)
 MI_DRAWS = 1000
 MI_SEED = 42
-MIN_ARENA_SCORE = 1200.0
+# Dynamic cohort floor: >= 20% implied Elo win rate vs. current #1 model (S_max - 400*log10(4) ~= S_max - 240.8)
+MIN_WIN_RATE = 0.20
+
+
+def compute_elo_cutoff(scores: np.ndarray, min_win_rate: float = MIN_WIN_RATE) -> float:
+    """Return dynamic Elo threshold for min_win_rate against the top-scoring model."""
+    s_max = float(np.max(scores))
+    delta = 400.0 * np.log10((1.0 - min_win_rate) / min_win_rate)
+    return s_max - delta
 
 
 @dataclass
@@ -560,7 +568,9 @@ def observed_sensitivity_check(df: pd.DataFrame) -> pd.DataFrame:
     return sens
 
 
-def save_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) -> None:
+def save_chart(
+    df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path, elo_cutoff: float
+) -> None:
     pareto_df = df[df["Pareto"]].sort_values("Arena Cost")
     w = mi_res.mean_weights
 
@@ -664,13 +674,13 @@ def save_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) -> No
 
     ax1.set_xscale("log")
     ax1.set_xlim(0.22, 18)
-    ax1.set_ylim(1190, 1465)
+    ax1.set_ylim(int(np.floor(elo_cutoff)) - 12, int(np.ceil(df["Arena Score"].max())) + 34)
     ax1.xaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: f"${v:g}"))
     ax1.set_xlabel("Arena Cost (USD, log scale)", fontsize=11, fontweight="bold")
     ax1.set_ylabel("Arena Score (Elo)", fontsize=11, fontweight="bold")
     ax1.set_title(
-        f"Arena Score vs. Cost (1200+ Elo): Rubin MI Akaike Frontier (n = {len(df)}, M = {mi_res.n_draws})",
-        fontsize=11.8,
+        f"Arena Score vs. Cost (≥{elo_cutoff:.0f} Elo / ≥20% Win Rate): Rubin MI Frontier (n = {len(df)}, M = {mi_res.n_draws})",
+        fontsize=11.0,
         fontweight="bold",
         pad=10,
     )
@@ -794,11 +804,15 @@ def main() -> None:
     loocv_rmse, loocv_mae, loocv_n = run_imputation_loocv(df_raw)
     print(f"Imputation LOO-CV (within-model FE on n={loocv_n} multi-anchor obs rows): RMSE = {loocv_rmse:.2f} Elo, MAE = {loocv_mae:.2f} Elo\n")
 
-    # Restrict frontier & ranking analysis to 1200+ Elo configurations (imputation uses all anchors)
-    cohort_mask = df_all["Arena Score"].values >= MIN_ARENA_SCORE
+    # Restrict frontier & ranking analysis to >= 20% implied win rate vs. current #1 model
+    elo_cutoff = compute_elo_cutoff(df_all["Arena Score"].values)
+    cohort_mask = df_all["Arena Score"].values >= elo_cutoff
     cohort_indices = np.where(cohort_mask)[0]
     df = df_all.iloc[cohort_indices].copy().reset_index(drop=True)
-    print(f"1200+ Elo Cohort: {len(df)} configs ({df['Model'].nunique()} models, {(df['Source'] == 'Observed').sum()} observed)\n")
+    print(
+        f"Dynamic ≥{MIN_WIN_RATE*100:.0f}% Win-Rate Cohort (≥{elo_cutoff:.1f} Elo vs. top {df_all['Arena Score'].max():.0f}): "
+        f"{len(df)} configs ({df['Model'].nunique()} models, {(df['Source'] == 'Observed').sum()} observed)\n"
+    )
 
     df["Pareto"] = compute_pareto_mask(df["Arena Cost"].values, df["Arena Score"].values)
     evaluate_point_frontier_diagnostics(df)
@@ -893,7 +907,7 @@ def main() -> None:
     )
 
     chart_path = OUTPUT_DIR / "arena_score_vs_cost_ranking.png"
-    save_chart(df, mi_res, chart_path)
+    save_chart(df, mi_res, chart_path, elo_cutoff=elo_cutoff)
 
     print(f"Wrote {xlsx_path.relative_to(ROOT)}")
     print(f"Wrote {chart_path.relative_to(ROOT)}")

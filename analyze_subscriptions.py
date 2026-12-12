@@ -28,8 +28,8 @@ from analyze import (
     DATA_PATH,
     MI_DRAWS,
     MI_SEED,
-    MIN_ARENA_SCORE,
     MIFrontierResult,
+    compute_elo_cutoff,
     evaluate_mi_frontier,
     fit_imputation_model,
     generate_mi_draws,
@@ -94,7 +94,9 @@ def fit_tier_mi(
     return ranked, mi_res, pt_fit, len(pareto_df)
 
 
-def save_main_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) -> None:
+def save_main_chart(
+    df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path, elo_cutoff: float
+) -> None:
     pareto_df = df[df["Sub_Pareto"]].sort_values("Sub_Cost")
     w = mi_res.mean_weights
 
@@ -196,7 +198,7 @@ def save_main_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) 
 
     ax1.set_xscale("log")
     ax1.set_xlim(0.004, 1.5)
-    ax1.set_ylim(1190, 1465)
+    ax1.set_ylim(int(np.floor(elo_cutoff)) - 12, int(np.ceil(df["Arena Score"].max())) + 34)
     ax1.xaxis.set_major_formatter(
         ticker.FuncFormatter(lambda v, _: f"${v:.3f}" if v < 0.01 else f"${v:g}")
     )
@@ -207,8 +209,8 @@ def save_main_chart(df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path) 
     )
     ax1.set_ylabel("Arena Score (Elo)", fontsize=11, fontweight="bold")
     ax1.set_title(
-        f"Subscription-Adjusted Score vs. Cost (1200+ Elo): Rubin MI Frontier (n = {len(df)}, M = {mi_res.n_draws:,})",
-        fontsize=11.4,
+        f"Subscription Score vs. Cost (≥{elo_cutoff:.0f} Elo / ≥20% Win Rate): Rubin MI (n = {len(df)}, M = {mi_res.n_draws:,})",
+        fontsize=10.8,
         fontweight="bold",
         pad=10,
     )
@@ -412,9 +414,10 @@ def main() -> None:
         api_sae_map.get((m, e), np.nan) for m, e in zip(df_all["Model"], df_all["Effort"])
     ]
 
+    elo_cutoff = compute_elo_cutoff(df_all["Arena Score"].values)
     sub_mask = (
         df_all["Provider"].isin(["Anthropic", "OpenAI", "Google"]).values
-        & (df_all["Arena Score"].values >= MIN_ARENA_SCORE)
+        & (df_all["Arena Score"].values >= elo_cutoff)
     )
     sub_indices = np.where(sub_mask)[0]
     df_sub = df_all.iloc[sub_indices].copy().reset_index(drop=True)
@@ -516,7 +519,7 @@ def main() -> None:
         },
     )
 
-    save_main_chart(r100, mi100, OUTPUT_DIR / "subscription_score_vs_cost_ranking.png")
+    save_main_chart(r100, mi100, OUTPUT_DIR / "subscription_score_vs_cost_ranking.png", elo_cutoff=elo_cutoff)
     save_tier_comparison_chart(
         {"$20/mo": r20, "$100/mo": r100, "$200/mo": r200},
         {"$20/mo": mi20, "$100/mo": mi100, "$200/mo": mi200},

@@ -19,9 +19,10 @@ from analyze import (
     INPUT_COST_SHARE,
     MI_DRAWS,
     MI_SEED,
-    MIN_ARENA_SCORE,
+    MIN_WIN_RATE,
     OUTPUT_COST_SHARE,
     PROVIDER_CACHE_DISCOUNT,
+    compute_elo_cutoff,
     evaluate_mi_frontier,
     fit_imputation_model,
     generate_mi_draws,
@@ -101,8 +102,12 @@ def main() -> None:
     score_draws, cost_draws = generate_mi_draws(imp_model, n_draws=MI_DRAWS, seed=MI_SEED)
     sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
 
-    # Restrict dashboard cohort to 1200+ Elo configurations (imputation uses all anchors)
-    cohort_mask = df_all["Arena Score"].values >= MIN_ARENA_SCORE
+    # Restrict dashboard cohort dynamically to >= 20% implied Elo win rate vs. current #1 model
+    top_score = float(df_all["Arena Score"].max())
+    elo_cutoff = compute_elo_cutoff(df_all["Arena Score"].values)
+    y_min = int(np.floor(elo_cutoff)) - 12
+    y_max = int(np.ceil(top_score)) + 34
+    cohort_mask = df_all["Arena Score"].values >= elo_cutoff
     all_idx = np.where(cohort_mask)[0]
     sub_idx = np.where(
         cohort_mask & df_all["Provider"].isin(["Anthropic", "OpenAI", "Google"]).values
@@ -400,8 +405,8 @@ def main() -> None:
   <header>
     <div class="wrap">
       <div>
-        <h1>Tokenomics: Interactive LLM Value Explorer (1200+ Elo)</h1>
-        <p>Arena Score vs. Cost across {n_total} frontier-class (1200+ Elo) model/effort configurations — Rubin MI (M={MI_DRAWS:,}), Akaike-averaged frontiers, prompt caching, and per-model subscription subsidies</p>
+        <h1>Tokenomics: Interactive LLM Value Explorer</h1>
+        <p>Arena Score vs. Cost across {n_total} frontier-class configs (≥{elo_cutoff:.0f} Elo / ≥{MIN_WIN_RATE*100:.0f}% win rate vs. #1 at {top_score:.0f}) — Rubin MI (M={MI_DRAWS:,}), Akaike-averaged frontiers, prompt caching, and subscription subsidies</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -983,7 +988,7 @@ def main() -> None:
 
       Plotly.newPlot("chart", traces, {{
         xaxis: {{ type: "log", title: xTitle, gridcolor: "#e2e8f0", tickprefix: "$" }},
-        yaxis: {{ title: "Arena Score (Elo)", gridcolor: "#e2e8f0", range: [1190, 1465] }},
+        yaxis: {{ title: "Arena Score (Elo)", gridcolor: "#e2e8f0", range: [{y_min}, {y_max}] }},
         margin: {{ l: 64, r: 24, t: 20, b: 56 }},
         legend: {{ orientation: "h", y: -0.18, x: 0, font: {{ size: 11 }} }},
         hovermode: "closest",
