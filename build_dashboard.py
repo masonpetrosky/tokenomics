@@ -18,6 +18,8 @@ from analyze import (
     MI_DRAWS,
     MI_SEED,
     MIN_WIN_RATE,
+    SUPERSEDED_MODELS,
+    compute_cohort_mask,
     compute_elo_cutoff,
     evaluate_mi_frontier,
     fit_imputation_model,
@@ -44,8 +46,6 @@ def classify_family(model: str, provider: str) -> str:
         return "gemini_std"
     if model.startswith("GPT-6.3 Astra"):
         return "openai_astra63"
-    if model.startswith("GPT-6 Astra") or model.startswith("GPT-6.2 Astra"):
-        return "openai_astra"
     if provider == "OpenAI":
         return "openai_std"
     if provider == "Muse":
@@ -98,12 +98,13 @@ def main() -> None:
     score_draws, cost_draws = generate_mi_draws(imp_model, n_draws=MI_DRAWS, seed=MI_SEED)
     sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
 
-    # Restrict dashboard cohort dynamically to >= 20% implied Elo win rate vs. current #1 model
-    top_score = float(df_all["Arena Score"].max())
-    elo_cutoff = compute_elo_cutoff(df_all["Arena Score"].values)
+    # Restrict dashboard cohort to active (non-superseded) models with >= 20% win rate vs. #1
+    active_scores = df_all.loc[~df_all["Model"].isin(SUPERSEDED_MODELS), "Arena Score"].values
+    top_score = float(active_scores.max())
+    elo_cutoff = compute_elo_cutoff(active_scores)
     y_min = int(np.floor(elo_cutoff)) - 12
     y_max = int(np.ceil(top_score)) + 34
-    cohort_mask = df_all["Arena Score"].values >= elo_cutoff
+    cohort_mask = compute_cohort_mask(df_all, elo_cutoff)
     all_idx = np.where(cohort_mask)[0]
     sub_idx = np.where(
         cohort_mask & df_all["Provider"].isin(["Anthropic", "OpenAI", "Google"]).values
@@ -384,7 +385,7 @@ def main() -> None:
     <div class="wrap">
       <div>
         <h1>Tokenomics: Interactive LLM Value Explorer</h1>
-        <p>Arena Score vs. Cost across {n_total} frontier-class configs (≥{elo_cutoff:.0f} Elo / ≥{MIN_WIN_RATE*100:.0f}% win rate vs. #1 at {top_score:.0f}) — Rubin MI (M={MI_DRAWS:,}), Akaike-averaged frontiers, and subscription subsidies</p>
+        <p>Arena Score vs. Cost across {n_total} active frontier-class configs (≥{elo_cutoff:.0f} Elo / ≥{MIN_WIN_RATE*100:.0f}% win rate vs. #1 at {top_score:.0f}, superseded generations excluded) — Rubin MI (M={MI_DRAWS:,}), Akaike-averaged frontiers, and subscription subsidies</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -415,11 +416,11 @@ def main() -> None:
 
       <div id="subControls" class="sliders-grid hidden">
         <div class="slider-item">
-          <label>Claude Opus (5.5 / 5) <span id="val_claude_opus">57.3x</span></label>
+          <label>Claude Opus 5.5 <span id="val_claude_opus">57.3x</span></label>
           <input type="range" id="sl_claude_opus" min="1" max="80" step="0.1" value="57.3" />
         </div>
         <div class="slider-item">
-          <label>Claude Fable (5.2 / 5.1) <span id="val_claude_fable">12.3x</span></label>
+          <label>Claude Fable 5.2 <span id="val_claude_fable">12.3x</span></label>
           <input type="range" id="sl_claude_fable" min="1" max="80" step="0.1" value="12.3" />
         </div>
         <div class="slider-item">
@@ -427,7 +428,7 @@ def main() -> None:
           <input type="range" id="sl_claude_sonnet" min="1" max="80" step="0.1" value="42.1" />
         </div>
         <div class="slider-item">
-          <label>Gemini Neon / Hydrogen / Argon <span id="val_gemini_std">26.1x</span></label>
+          <label>Gemini 4 Neon / Hydrogen <span id="val_gemini_std">26.1x</span></label>
           <input type="range" id="sl_gemini_std" min="1" max="80" step="0.1" value="26.1" />
         </div>
         <div class="slider-item">
@@ -441,10 +442,6 @@ def main() -> None:
         <div class="slider-item">
           <label>ChatGPT Astra 6.3 <span id="val_openai_astra63">52.8x</span></label>
           <input type="range" id="sl_openai_astra63" min="1" max="80" step="0.1" value="52.8" />
-        </div>
-        <div class="slider-item">
-          <label>ChatGPT Astra (6 / 6.2) <span id="val_openai_astra">17.6x</span></label>
-          <input type="range" id="sl_openai_astra" min="1" max="80" step="0.1" value="17.6" />
         </div>
       </div>
     </section>
@@ -512,11 +509,11 @@ def main() -> None:
     const MI_PRESETS = {mi_json};
     const COLORS = {{ Anthropic: "#D95F02", Google: "#1B78D0", OpenAI: "#1B9E77", Other: "#7570B3" }};
     const TIER_PRESETS = {{
-      sub20:  {{ claude_opus: 58.9, claude_fable: 1.0,  claude_sonnet: 41.9, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 9.3,  openai_astra63: 22.5, openai_astra: 7.5  }},
-      sub100: {{ claude_opus: 57.3, claude_fable: 12.3, claude_sonnet: 42.1, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 21.8, openai_astra63: 52.8, openai_astra: 17.6 }},
-      sub200: {{ claude_opus: 58.6, claude_fable: 12.3, claude_sonnet: 42.7, gemini_std: 52.2, gemini_carbon: 17.4, openai_std: 22.4, openai_astra63: 53.1, openai_astra: 17.7 }},
+      sub20:  {{ claude_opus: 58.9, claude_fable: 1.0,  claude_sonnet: 41.9, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 9.3,  openai_astra63: 22.5 }},
+      sub100: {{ claude_opus: 57.3, claude_fable: 12.3, claude_sonnet: 42.1, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 21.8, openai_astra63: 52.8 }},
+      sub200: {{ claude_opus: 58.6, claude_fable: 12.3, claude_sonnet: 42.7, gemini_std: 52.2, gemini_carbon: 17.4, openai_std: 22.4, openai_astra63: 53.1 }},
     }};
-    const SLIDER_KEYS = ["claude_opus", "claude_fable", "claude_sonnet", "gemini_std", "gemini_carbon", "openai_std", "openai_astra63", "openai_astra"];
+    const SLIDER_KEYS = ["claude_opus", "claude_fable", "claude_sonnet", "gemini_std", "gemini_carbon", "openai_std", "openai_astra63"];
     const N_OBS_API = {n_obs};
     const N_OBS_SUB = {n_obs_sub};
 

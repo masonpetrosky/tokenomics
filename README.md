@@ -1,6 +1,6 @@
 # Tokenomics: Arena Score vs. Cost Value Analysis (≥20% Win Rate Cohort)
 
-A reproducible statistical analysis of frontier-class LLM intelligence-per-dollar across **53 model/effort configurations** meeting the dynamic **≥20% implied Elo win-rate threshold against the current #1 model** ($S \ge S_{\max} - 400\log_{10}(4) \approx S_{\max} - 240.8$, currently **≥1190.2 Elo** vs. `Claude Fable 5.2 (max)` at `1431`; 15 unique models: 18 observed on Arena + 35 imputed using all 100 rows / 38 observed anchors for calibration), using **Rubin Multiple Imputation ($M = 1{,}000$)** and **Akaike-weighted ($\text{AIC}_c$) monotone-concave frontier averaging**.
+A reproducible statistical analysis of active frontier-class LLM intelligence-per-dollar across **36 model/effort configurations** meeting the dynamic **≥20% implied Elo win-rate threshold against the current #1 model** ($S \ge S_{\max} - 400\log_{10}(4) \approx S_{\max} - 240.8$, currently **≥1190.2 Elo** vs. `Claude Fable 5.2 (max)` at `1431`) after excluding superseded older generations (`Claude Fable 5.1`, `Claude Opus 5`, `Gemini 4 Argon`, `GPT-6 Astra`, `GPT-6.2 Astra`; `GPT-6.1 Sol` is retained because it outscores `GPT-6.2 Sol`). The active cohort spans **10 unique models** (13 observed on Arena + 23 imputed using all 100 raw rows / 38 observed anchors for calibration), using **Rubin Multiple Imputation ($M = 1{,}000$)** and **Akaike-weighted ($\text{AIC}_c$) monotone-concave frontier averaging**.
 
 > **Interactive Explorer:** [**masonpetrosky.github.io/tokenomics**](https://masonpetrosky.github.io/tokenomics/) — inspect Rubin MI 95% CIs and `P(Pareto)`, toggle Observed-only / ±1 SE (score + cost) error bars, and drag per-model subscription subsidy sliders live.
 >
@@ -17,16 +17,16 @@ Each model's **MI Elo vs. Frontier** ($\overline{\text{Arena Score} - \widehat{\
 ### Key Patterns & Takeaways
 
 - **Two Families Define the Frontier:** `GPT-6.3 Astra` and `Claude Fable 5.2` hold all **8** point-estimate Pareto spots and the top **10** overall ranks. Four configurations sit above the Rubin MI frontier curve: `GPT-6.3 Astra (medium)` (`+18.3 ± 20.3`, `99.1%` Pareto at `$0.78`), `GPT-6.3 Astra (high)` (`+8.0 ± 22.7` at `$1.41`), `Claude Fable 5.2 (medium)` (`+7.6 ± 21.7` at `$1.88`), and `Claude Fable 5.2 (low)` (`+7.1 ± 23.2` at `$1.56`).
-- **Mid-Effort Sweet Spots Beat `max` and `persistent`:** `GPT-6.3 Astra (medium)` (`+18.3`) and `high` (`+8.0`) clearly outpace `xhigh` (`-2.8`), `low` (`-8.6`), `max` (`-32.0` at `$4.00`), and `persistent` (`-79.8` at `$10.94`). Likewise, `Claude Fable 5.2 (medium/low/high)` (`+7.6` / `+7.1` / `-3.6`) beat `xhigh` (`-26.3`) and `max` (`-41.2` at `$10.99`).
+- **Mid-Effort Sweet Spots Beat `max` and `persistent`:** `GPT-6.3 Astra (medium)` (`+18.3`) and `high` (`+8.0`) clearly outpace `xhigh` (`-2.8`), `low` (`-8.6`), `max` (`-32.0` at `$4.00`), and `persistent` (`-91.7` at `$10.94`). Likewise, `Claude Fable 5.2 (medium/low/high)` (`+7.6` / `+7.1` / `-3.6`) beat `xhigh` (`-26.3`) and `max` (`-41.2` at `$10.99`).
 - **Observed-Only Leaders (≥1190 Elo):** Filtering strictly to observed rows, the top configs on the full MI frontier are `GPT-6.3 Astra (max)` (`-32.0` at `$4.00`, score `1385`), `Claude Fable 5.2 (max)` (`-41.2` at `$10.99`, score `1431`), `Gemini 4 Neon (xhigh)` (`-74.6`), `Gemini 4 Carbon (high)` (`-76.0`), and `Claude Opus 5.5 (max)` (`-93.3`).
-- **Provider Distance to Frontier (Mean MI Elo vs. Frontier):** **Google** (`-89.7`, median `-83.3`), **OpenAI** (`-105.5`, median `-104.7`), **Other** (`-107.5`, median `-107.5`), **Anthropic** (`-111.2`, median `-129.8`).
+- **Provider Distance to Frontier (Mean MI Elo vs. Frontier):** **OpenAI** (`-60.6`, median `-92.8`), **Anthropic** (`-75.7`, median `-93.3`), **Google** (`-79.9`, median `-77.5`), **Other** (`-107.5`, median `-107.5`).
 
 ---
 
 ## Methodology
 
-### 1. Imputing Missing Arena Scores & Costs (Full Dataset Calibration → ≥20% Win-Rate Cohort)
-The source workbook ([`data/Artificial Analysis vs. Arena Score and Cost.xlsx`](data/Artificial%20Analysis%20vs.%20Arena%20Score%20and%20Cost.xlsx)) contains 100 model/effort configurations (38 observed on Arena, 62 with Artificial Analysis `AA Score` and `AA Cost` only). Imputation slopes are fitted across **all 38 observed anchors** for maximum statistical precision before filtering the frontier & ranking cohort dynamically to **53 configurations with ≥20% implied win rate vs. #1** ($S \ge 1431 - 400\log_{10}(4) = 1190.2$ Elo; 18 observed, 35 imputed).
+### 1. Imputing Missing Arena Scores & Costs (Full Dataset Calibration → Active ≥20% Win-Rate Cohort)
+The source workbook ([`data/Artificial Analysis vs. Arena Score and Cost.xlsx`](data/Artificial%20Analysis%20vs.%20Arena%20Score%20and%20Cost.xlsx)) contains 100 model/effort configurations (38 observed on Arena, 62 with Artificial Analysis `AA Score` and `AA Cost` only). Imputation slopes are fitted across **all 38 observed anchors** for maximum statistical precision before filtering the frontier & ranking cohort dynamically to **36 active configurations with ≥20% implied win rate vs. #1** ($S \ge 1431 - 400\log_{10}(4) = 1190.2$ Elo; 13 observed, 23 imputed), excluding 17 configurations from superseded older generations (`Claude Fable 5.1`, `Claude Opus 5`, `Gemini 4 Argon`, `GPT-6 Astra`, and `GPT-6.2 Astra`; `GPT-6.1 Sol` is retained because it outperforms its successor `GPT-6.2 Sol`).
 
 - **Arena Score Imputation (Pure Within-Model Fixed Effects):** Linearly interpolated by `AA Score` when flanked by two observed tiers of the same model; otherwise extrapolated from the nearest same-model anchor using the **pure within-model Fixed Effects slope** ($\hat{\beta}_W = 5.3584 \pm 0.7391$ Elo/AA, $\text{df} = 5$, residual SD $\hat{\sigma}_y = 14.97$ Elo; LOO-CV `RMSE = 22.00` Elo, `MAE = 18.38` Elo).
 - **Arena Cost Imputation (Uncensored Quantization-Weighted WLS):** Log-linearly interpolated between flanking uncensored same-model anchors (`> $0.01`), and extrapolated otherwise via within-model log-log cost elasticity ($\hat{\beta}_{\text{cost}} = 0.9095 \pm 0.0526$, $\text{df} = 4$, $\hat{\sigma}_{\text{cost}} = 0.1368$, $n = 37$ uncensored rows).
@@ -44,7 +44,7 @@ In every correlated MI draw, [`frontier.py`](frontier.py) fits three strictly in
 | Linear ($a + b \cdot C$) | 2 | Yes | 0.5299 | 0.4515 | 30.78 | 22.91 | 66.8 | — | — |
 
 ### 3. Observed-Only Sensitivity
-- **Observed-Only Validation:** Fitting the identical Akaike-averaged frontier exclusively to the **18 observed cohort rows** (8 observed-frontier configs) yields `Semi-Log 97.8%` ($R^2 = 0.9737$, $\text{RMSE} = 12.6$ Elo) and a **Spearman rank correlation of $\rho = 0.8328$** with the full 53-row Rubin MI residuals (`Observed Sensitivity` sheet in [`outputs/arena_score_vs_cost_ranking.xlsx`](outputs/arena_score_vs_cost_ranking.xlsx)).
+- **Observed-Only Validation:** Fitting the identical Akaike-averaged frontier exclusively to the **13 observed active-cohort rows** (8 observed-frontier configs) yields `Semi-Log 97.8%` ($R^2 = 0.9737$, $\text{RMSE} = 12.6$ Elo) and a **Spearman rank correlation of $\rho = 0.6099$** with the full 36-row Rubin MI residuals (`Observed Sensitivity` sheet in [`outputs/arena_score_vs_cost_ranking.xlsx`](outputs/arena_score_vs_cost_ranking.xlsx)).
 
 ---
 
@@ -63,12 +63,12 @@ In every correlated MI draw, [`frontier.py`](frontier.py) fits three strictly in
 
 ---
 
-## Full Ranking Relative to Rubin MI Frontier (All 53 Configurations ≥1190.2 Elo)
+## Full Ranking Relative to Rubin MI Frontier (All 36 Active Configurations ≥1190.2 Elo)
 
 The complete formatted workbook is available at [`outputs/arena_score_vs_cost_ranking.xlsx`](outputs/arena_score_vs_cost_ranking.xlsx) (sheets: `Ranking`, `Pareto Frontier`, `Provider Summary`, `Observed Sensitivity`).
 
 <details open>
-<summary>All 53 frontier-class (≥20% win rate / ≥1190.2 Elo) configurations</summary>
+<summary>All 36 active frontier-class (≥20% win rate / ≥1190.2 Elo) configurations</summary>
 
 | Rank | Model | Effort | Arena Cost | Arena Score | MI Expected | MI Elo vs. Frontier | 95% MI CI | P(Pareto) | Source |
 | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -104,27 +104,10 @@ The complete formatted workbook is available at [`outputs/arena_score_vs_cost_ra
 | 30 | **MiniMax-M4** | none given | $0.66 | 1211 | 1318.5 | **-107.5** | [-152.2, -57.5] | 0.1% | Obs |
 | 31 | **Claude Opus 5.5** | medium | $1.74 | 1261.6 | 1371.6 | **-109.6** | [-170.2, -52.5] | 0.1% | Extrap |
 | 32 | **GPT-6.1 Sol** | max | $1.16 | 1236 | 1349.3 | **-113.3** | [-149.4, -75.5] | 0.0% | Obs |
-| 33 | **Gemini 4 Argon** | high | $1.23 | 1227 | 1352.5 | **-125.5** | [-162.2, -88.5] | 0.0% | Obs |
-| 34 | **Claude Sonnet 5.5** | high | $1.01 | 1212 | 1341.8 | **-129.8** | [-167.4, -89.3] | 0.0% | Obs |
-| 35 | **Claude Sonnet 5.5** | xhigh | $2.24 | 1253.1 | 1385.3 | **-131.5** | [-193.7, -78.4] | 0.0% | Interp |
-| 36 | **Claude Opus 5.5** | low | $0.76 | 1191.9 | 1326.8 | **-133.5** | [-192.9, -64.4] | 0.1% | Extrap |
-| 37 | **Gemini 4 Argon** | medium | $1.48 | 1210.9 | 1362.1 | **-151.7** | [-213.5, -85.5] | 0.0% | Extrap |
-| 38 | **Claude Sonnet 5.5** | max | $4.91 | 1276 | 1428.2 | **-152.2** | [-216.7, -122.3] | 0.0% | Obs |
-| 39 | **GPT-6 Astra** | high | $3.77 | 1259.3 | 1413.8 | **-154.8** | [-227.1, -94.1] | 0.0% | Extrap |
-| 40 | **GPT-6.2 Astra** | xhigh | $2.36 | 1231.0 | 1388.3 | **-157.5** | [-219.6, -98.4] | 0.0% | Extrap |
-| 41 | **GPT-6.2 Astra** | high | $1.98 | 1220.3 | 1379.4 | **-159.3** | [-221.4, -101.3] | 0.0% | Extrap |
-| 42 | **GPT-6 Astra** | xhigh | $4.21 | 1259.3 | 1420.1 | **-160.0** | [-236.1, -101.9] | 0.0% | Extrap |
-| 43 | **GPT-6 Astra** | medium | $3.22 | 1243.2 | 1405.2 | **-161.5** | [-226.4, -104.4] | 0.0% | Extrap |
-| 44 | **GPT-6.2 Astra** | medium | $1.58 | 1204.2 | 1366.7 | **-162.0** | [-219.2, -103.3] | 0.0% | Extrap |
-| 45 | **Claude Fable 5.1** | high | $5.57 | 1267.3 | 1435.9 | **-168.7** | [-250.3, -111.6] | 0.0% | Extrap |
-| 46 | **Claude Fable 5.1** | xhigh | $7.75 | 1283.4 | 1453.6 | **-169.7** | [-260.7, -108.4] | 0.0% | Extrap |
-| 47 | **Claude Fable 5.1** | medium | $4.22 | 1245.8 | 1420.5 | **-174.1** | [-251.2, -119.3] | 0.0% | Extrap |
-| 48 | **GPT-6 Astra** | max | $6.84 | 1270 | 1446.3 | **-176.3** | [-251.2, -142.2] | 0.0% | Obs |
-| 49 | **GPT-6 Astra** | low | $1.78 | 1195.0 | 1372.9 | **-177.0** | [-237.3, -122.6] | 0.0% | Extrap |
-| 50 | **GPT-6.2 Astra** | max | $3.60 | 1231 | 1411.2 | **-180.2** | [-232.9, -151.1] | 0.0% | Obs |
-| 51 | **Claude Fable 5.1** | low | $3.46 | 1224.4 | 1409.7 | **-183.9** | [-258.5, -127.8] | 0.0% | Extrap |
-| 52 | **Claude Fable 5.1** | max | $9.13 | 1278 | 1462.0 | **-184.0** | [-269.7, -145.0] | 0.0% | Obs |
-| 53 | **Claude Opus 5** | max | $6.68 | 1197 | 1445.0 | **-248.0** | [-322.2, -214.3] | 0.0% | Obs |
+| 33 | **Claude Sonnet 5.5** | high | $1.01 | 1212 | 1341.8 | **-129.8** | [-167.4, -89.3] | 0.0% | Obs |
+| 34 | **Claude Sonnet 5.5** | xhigh | $2.24 | 1253.1 | 1385.3 | **-131.5** | [-193.7, -78.4] | 0.0% | Interp |
+| 35 | **Claude Opus 5.5** | low | $0.76 | 1191.9 | 1326.8 | **-133.5** | [-192.9, -64.4] | 0.1% | Extrap |
+| 36 | **Claude Sonnet 5.5** | max | $4.91 | 1276 | 1428.2 | **-152.2** | [-216.7, -122.3] | 0.0% | Obs |
 
 </details>
 

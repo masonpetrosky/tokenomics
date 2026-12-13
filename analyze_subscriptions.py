@@ -30,6 +30,8 @@ from analyze import (
     MI_DRAWS,
     MI_SEED,
     MIFrontierResult,
+    SUPERSEDED_MODELS,
+    compute_cohort_mask,
     compute_elo_cutoff,
     evaluate_mi_frontier,
     fit_imputation_model,
@@ -173,10 +175,10 @@ def save_main_chart(
         ("Claude Fable 5.2", "high", (-10, 14), "right"),
         ("Claude Fable 5.2", "medium", (18, 4), "left"),
         ("Claude Opus 5.5", "xhigh", (-14, -18), "right"),
-        ("Gemini 4 Neon", "xhigh", (-12, -12), "right"),
+        ("Gemini 4 Neon", "xhigh", (-12, 8), "right"),
         ("Gemini 4 Carbon", "high", (12, -2), "left"),
-        ("GPT-6 Astra", "max", (12, -16), "left"),
-        ("Claude Fable 5.1", "max", (10, 14), "left"),
+        ("Claude Sonnet 5.5", "max", (12, -14), "left"),
+        ("GPT-6.1 Sol", "medium", (10, -14), "left"),
     ]
     for m_name, eff, offset, ha in callouts:
         sub_r = df[(df["Model"] == m_name) & (df["Effort"] == eff)]
@@ -242,7 +244,7 @@ def save_main_chart(
     )
     ax2.axvline(0, color="#1E293B", linewidth=1.1)
     ax2.axhline(9.5, color="#94A3B8", linestyle="--", linewidth=1.0)
-    x_left = min(-320.0, float((vals - sds).min()) - 60.0)
+    x_left = min(-200.0, float((vals - sds).min()) - 52.0)
     x_right = max(125.0, float((vals + sds).max()) + 65.0)
     ax2.text(x_left + 10, 9.75, "Top 15 vs. Frontier ↑", fontsize=8.2, color="#0F766E", ha="left", va="bottom", fontweight="bold")
     ax2.text(x_right - 6, 9.25, "Bottom 10 vs. Frontier ↓", fontsize=8.2, color="#BE123C", ha="right", va="top", fontweight="bold")
@@ -415,10 +417,11 @@ def main() -> None:
         api_sae_map.get((m, e), np.nan) for m, e in zip(df_all["Model"], df_all["Effort"])
     ]
 
-    elo_cutoff = compute_elo_cutoff(df_all["Arena Score"].values)
+    active_scores = df_all.loc[~df_all["Model"].isin(SUPERSEDED_MODELS), "Arena Score"].values
+    elo_cutoff = compute_elo_cutoff(active_scores)
     sub_mask = (
         df_all["Provider"].isin(["Anthropic", "OpenAI", "Google"]).values
-        & (df_all["Arena Score"].values >= elo_cutoff)
+        & compute_cohort_mask(df_all, elo_cutoff)
     )
     sub_indices = np.where(sub_mask)[0]
     df_sub = df_all.iloc[sub_indices].copy().reset_index(drop=True)
@@ -508,6 +511,9 @@ def main() -> None:
     out_df["Sub_P_Pareto"] = out_df["Sub_P_Pareto"].round(4)
     pareto_out = out_df[out_df["Sub_Pareto"]].sort_values("Sub_Cost").reset_index(drop=True)
 
+    active_prefixes = {match_subsidy(m, sub_rules)["Model_Prefix"] for m in df_sub["Model"].unique()}
+    active_sub_rules = sub_rules[sub_rules["Model_Prefix"].isin(active_prefixes)].reset_index(drop=True)
+
     xlsx_path = OUTPUT_DIR / "subscription_model_ranking.xlsx"
     write_formatted_workbook(
         xlsx_path,
@@ -516,7 +522,7 @@ def main() -> None:
             "Pareto Frontier": pareto_out,
             "Tier Comparison": tier_comp,
             "Provider Summary": prov_sum,
-            "Subsidy Multipliers": sub_rules,
+            "Subsidy Multipliers": active_sub_rules,
         },
     )
 

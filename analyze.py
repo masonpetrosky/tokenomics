@@ -59,12 +59,37 @@ MI_SEED = 42
 # Dynamic cohort floor: >= 20% implied Elo win rate vs. current #1 model (S_max - 400*log10(4) ~= S_max - 240.8)
 MIN_WIN_RATE = 0.20
 
+# Outdated models superseded by a stronger direct successor (kept in raw Excel for
+# historical completeness; excluded from active frontier & ranking cohorts).
+# Note: GPT-6.1 Sol is intentionally retained because it outscores its successor GPT-6.2 Sol.
+SUPERSEDED_MODELS: frozenset[str] = frozenset(
+    {
+        "Claude Fable 5.1",   # superseded by Claude Fable 5.2
+        "Claude Opus 5",      # superseded by Claude Opus 5.5
+        "Gemini 4 Argon",     # superseded by Gemini 4 Neon / Hydrogen
+        "GPT-6 Astra",        # superseded by GPT-6.3 Astra
+        "GPT-6.2 Astra",      # superseded by GPT-6.3 Astra
+        "GPT-6 Sol",          # superseded by GPT-6.1 Sol
+        "Gemini 3.8 Flash",   # superseded by Gemini 4 Hydrogen
+        "Grok 4.6",           # superseded by Grok 4.7
+        "GLM-5.3",            # superseded by GLM-5.4
+        "Muse Ember",         # superseded by Muse Ember 1.1
+    }
+)
+
 
 def compute_elo_cutoff(scores: np.ndarray, min_win_rate: float = MIN_WIN_RATE) -> float:
     """Return dynamic Elo threshold for min_win_rate against the top-scoring model."""
     s_max = float(np.max(scores))
     delta = 400.0 * np.log10((1.0 - min_win_rate) / min_win_rate)
     return s_max - delta
+
+
+def compute_cohort_mask(df: pd.DataFrame, elo_cutoff: float) -> np.ndarray:
+    """Return boolean mask for active (non-superseded) configs meeting the Elo cutoff."""
+    return (df["Arena Score"].values >= elo_cutoff) & (
+        ~df["Model"].isin(SUPERSEDED_MODELS).values
+    )
 
 
 @dataclass
@@ -627,7 +652,7 @@ def save_chart(
         ("Claude Fable 5.2", "medium", (-14, 18), "right"),
         ("Gemini 4 Neon", "xhigh", (10, -2), "left"),
         ("MiniMax-M4", "none given", (12, -10), "left"),
-        ("Claude Fable 5.1", "max", (-10, -14), "right"),
+        ("Claude Sonnet 5.5", "max", (10, -14), "left"),
     ]
     for m_name, eff, offset, ha in callouts:
         sub_r = df[(df["Model"] == m_name) & (df["Effort"] == eff)]
@@ -686,8 +711,8 @@ def save_chart(
     )
     ax2.axvline(0, color="#1E293B", linewidth=1.1)
     ax2.axhline(9.5, color="#94A3B8", linestyle="--", linewidth=1.0)
-    x_left = min(-315.0, float((vals - sds).min()) - 62.0)
-    x_right = max(135.0, float((vals + sds).max()) + 65.0)
+    x_left = min(-210.0, float((vals - sds).min()) - 52.0)
+    x_right = max(125.0, float((vals + sds).max()) + 60.0)
     ax2.text(
         x_left + 10, 9.75, "Top 15 vs. Frontier ↑", fontsize=8.2, color="#0F766E", ha="left", va="bottom", fontweight="bold"
     )
@@ -779,13 +804,18 @@ def main() -> None:
     loocv_rmse, loocv_mae, loocv_n = run_imputation_loocv(df_raw)
     print(f"Imputation LOO-CV (within-model FE on n={loocv_n} multi-anchor obs rows): RMSE = {loocv_rmse:.2f} Elo, MAE = {loocv_mae:.2f} Elo\n")
 
-    # Restrict frontier & ranking analysis to >= 20% implied win rate vs. current #1 model
-    elo_cutoff = compute_elo_cutoff(df_all["Arena Score"].values)
-    cohort_mask = df_all["Arena Score"].values >= elo_cutoff
+    # Restrict frontier & ranking analysis to active (non-superseded) models with >= 20% win rate vs. #1
+    active_scores = df_all.loc[~df_all["Model"].isin(SUPERSEDED_MODELS), "Arena Score"].values
+    elo_cutoff = compute_elo_cutoff(active_scores)
+    cohort_mask = compute_cohort_mask(df_all, elo_cutoff)
     cohort_indices = np.where(cohort_mask)[0]
     df = df_all.iloc[cohort_indices].copy().reset_index(drop=True)
+    n_excluded_superseded = int(
+        ((df_all["Arena Score"].values >= elo_cutoff) & df_all["Model"].isin(SUPERSEDED_MODELS).values).sum()
+    )
     print(
-        f"Dynamic ≥{MIN_WIN_RATE*100:.0f}% Win-Rate Cohort (≥{elo_cutoff:.1f} Elo vs. top {df_all['Arena Score'].max():.0f}): "
+        f"Active ≥{MIN_WIN_RATE*100:.0f}% Win-Rate Cohort (≥{elo_cutoff:.1f} Elo vs. top {active_scores.max():.0f}, "
+        f"excluding {n_excluded_superseded} superseded configs): "
         f"{len(df)} configs ({df['Model'].nunique()} models, {(df['Source'] == 'Observed').sum()} observed)\n"
     )
 
