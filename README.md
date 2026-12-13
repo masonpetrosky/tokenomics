@@ -2,7 +2,7 @@
 
 A reproducible statistical analysis of frontier-class LLM intelligence-per-dollar across **53 model/effort configurations** meeting the dynamic **≥20% implied Elo win-rate threshold against the current #1 model** ($S \ge S_{\max} - 400\log_{10}(4) \approx S_{\max} - 240.8$, currently **≥1190.2 Elo** vs. `Claude Fable 5.2 (max)` at `1431`; 15 unique models: 18 observed on Arena + 35 imputed using all 100 rows / 38 observed anchors for calibration), using **Rubin Multiple Imputation ($M = 1{,}000$)** and **Akaike-weighted ($\text{AIC}_c$) monotone-concave frontier averaging**.
 
-> **Interactive Explorer:** [**masonpetrosky.github.io/tokenomics**](https://masonpetrosky.github.io/tokenomics/) — inspect Rubin MI 95% CIs and `P(Pareto)`, toggle Observed-only / ±1 SE (score + cost) error bars, test prompt-caching hit rates, and drag per-model subscription subsidy sliders live.
+> **Interactive Explorer:** [**masonpetrosky.github.io/tokenomics**](https://masonpetrosky.github.io/tokenomics/) — inspect Rubin MI 95% CIs and `P(Pareto)`, toggle Observed-only / ±1 SE (score + cost) error bars, and drag per-model subscription subsidy sliders live.
 >
 > **Consumer Subscription Analysis:** See the companion per-model subscription report for ChatGPT, Claude, and Gemini in [**`SUBSCRIPTIONS.md`**](SUBSCRIPTIONS.md).
 
@@ -18,7 +18,7 @@ Each model's **MI Elo vs. Frontier** ($\overline{\text{Arena Score} - \widehat{\
 
 - **Two Families Define the Frontier:** `GPT-6.3 Astra` and `Claude Fable 5.2` hold all **8** point-estimate Pareto spots and the top **10** overall ranks. Four configurations sit above the Rubin MI frontier curve: `GPT-6.3 Astra (medium)` (`+18.3 ± 20.3`, `99.1%` Pareto at `$0.78`), `GPT-6.3 Astra (high)` (`+8.0 ± 22.7` at `$1.41`), `Claude Fable 5.2 (medium)` (`+7.6 ± 21.7` at `$1.88`), and `Claude Fable 5.2 (low)` (`+7.1 ± 23.2` at `$1.56`).
 - **Mid-Effort Sweet Spots Beat `max` and `persistent`:** `GPT-6.3 Astra (medium)` (`+18.3`) and `high` (`+8.0`) clearly outpace `xhigh` (`-2.8`), `low` (`-8.6`), `max` (`-32.0` at `$4.00`), and `persistent` (`-79.8` at `$10.94`). Likewise, `Claude Fable 5.2 (medium/low/high)` (`+7.6` / `+7.1` / `-3.6`) beat `xhigh` (`-26.3`) and `max` (`-41.2` at `$10.99`).
-- **Observed-Only Leaders (≥1190 Elo):** Filtering strictly to observed rows, the top configs on the full MI frontier are `GPT-6.3 Astra (max)` (`-32.0` at `$4.00`, score `1385`), `Claude Fable 5.2 (max)` (`-41.2` at `$10.99`, score `1431`), `Gemini 4 Neon (xhigh)` (`-74.9`), `Gemini 4 Carbon (high)` (`-76.1`), and `Claude Opus 5.5 (max)` (`-93.1`).
+- **Observed-Only Leaders (≥1190 Elo):** Filtering strictly to observed rows, the top configs on the full MI frontier are `GPT-6.3 Astra (max)` (`-32.0` at `$4.00`, score `1385`), `Claude Fable 5.2 (max)` (`-41.2` at `$10.99`, score `1431`), `Gemini 4 Neon (xhigh)` (`-74.6`), `Gemini 4 Carbon (high)` (`-76.0`), and `Claude Opus 5.5 (max)` (`-93.3`).
 - **Provider Distance to Frontier (Mean MI Elo vs. Frontier):** **Google** (`-89.7`, median `-83.3`), **OpenAI** (`-105.5`, median `-104.7`), **Other** (`-107.5`, median `-107.5`), **Anthropic** (`-111.2`, median `-129.8`).
 
 ---
@@ -43,9 +43,8 @@ In every correlated MI draw, [`frontier.py`](frontier.py) fits three strictly in
 | **Shifted Log ($1344.5 + 41.7\ln(C + 0.000)$)** | **3** | **Yes** | **0.8909** | **0.8472** | **14.83** | **14.00** | **64.5** | **0.9%** | **24.29** |
 | Linear ($a + b \cdot C$) | 2 | Yes | 0.5299 | 0.4515 | 30.78 | 22.91 | 66.8 | — | — |
 
-### 3. Observed-Only Sensitivity & Prompt-Caching Lens
+### 3. Observed-Only Sensitivity
 - **Observed-Only Validation:** Fitting the identical Akaike-averaged frontier exclusively to the **18 observed cohort rows** (8 observed-frontier configs) yields `Semi-Log 97.8%` ($R^2 = 0.9737$, $\text{RMSE} = 12.6$ Elo) and a **Spearman rank correlation of $\rho = 0.8328$** with the full 53-row Rubin MI residuals (`Observed Sensitivity` sheet in [`outputs/arena_score_vs_cost_ranking.xlsx`](outputs/arena_score_vs_cost_ranking.xlsx)).
-- **Prompt-Caching Cost Lens (`Cached Cost (90% Hit)`):** Coding agents (`Claude Code`, `Codex`, `Antigravity`) typically run ~85% input / 15% output tokens with ~90% input cache hits, cutting effective API spend by ~45% (`Cached Cost (90% Hit)` in the workbook, and adjustable 0–95% hit-rate slider in the dashboard).
 
 ---
 

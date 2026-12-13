@@ -2,9 +2,10 @@
 Tokenomics (Subscription-Adjusted): Individual Model Arena Score vs. Effective Subscription Cost.
 
 Applies empirically measured SemiAnalysis per-model subscription subsidy multipliers
-across three consumer tier baselines ($20/mo, $100/mo, and $200/mo) to all 86
-Anthropic, OpenAI, Google, and Muse configurations using full floating-point precision
-and the exact same M = 1,000 correlated Rubin Multiple Imputation draws as analyze.py.
+across three consumer tier baselines ($20/mo, $100/mo, and $200/mo) to all frontier-class
+Anthropic, OpenAI, and Google configurations meeting the dynamic >=20% win-rate cutoff
+using full floating-point precision and the exact same M = 1,000 correlated Rubin
+Multiple Imputation draws as analyze.py.
 Each draw fits an Akaike-weighted (AICc) monotone-concave frontier across Semi-Log,
 Box-Cox Power Law, and Shifted Log.
 
@@ -222,7 +223,7 @@ def save_main_chart(
     comb = pd.concat([top15, bot10]).iloc[::-1]
 
     labels = [
-        f"{r['Model']} ({r['Effort']}) [{round(r['Subsidy_Multiplier'])}x]"
+        f"{r['Model']} ({r['Effort']}) [{r['Subsidy_Multiplier']:g}x]"
         for _, r in comb.iterrows()
     ]
     vals = comb["Sub_SAE"].values
@@ -293,7 +294,7 @@ def save_tier_comparison_chart(
         vals = top10["Sub_SAE"].values
         sds = top10["Sub_SAE_SD"].values
         labels = [
-            f"{r['Model']} ({r['Effort']}) [{round(r['Subsidy_Multiplier'])}x]"
+            f"{r['Model']} ({r['Effort']}) [{r['Subsidy_Multiplier']:g}x]"
             for _, r in top10.iterrows()
         ]
         ax.barh(
@@ -406,7 +407,7 @@ def main() -> None:
     api_df = pd.read_excel(API_RANKING_PATH, sheet_name="Ranking")
     sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
 
-    # Map API MI SAE from outputs/arena_score_vs_cost_ranking.xlsx to 1200+ Elo rows
+    # Map API MI SAE from outputs/arena_score_vs_cost_ranking.xlsx to cohort rows
     api_sae_map = {
         (r["Model"], r["Effort"]): float(r["Score Above Expected"]) for _, r in api_df.iterrows()
     }

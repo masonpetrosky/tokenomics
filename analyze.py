@@ -49,21 +49,6 @@ ROOT = Path(__file__).resolve().parent
 DATA_PATH = ROOT / "data" / "Artificial Analysis vs. Arena Score and Cost.xlsx"
 OUTPUT_DIR = ROOT / "outputs"
 
-# Coding-agent prompt-caching assumptions (85% input / 15% output tokens, 5:1 out/in price ratio)
-INPUT_COST_SHARE = 0.85 / (0.85 + 5.0 * 0.15)  # 0.53125
-OUTPUT_COST_SHARE = 1.0 - INPUT_COST_SHARE     # 0.46875
-DEFAULT_CACHE_HIT_RATE = 0.90
-PROVIDER_CACHE_DISCOUNT = {
-    "Anthropic": 0.95,
-    "Google": 0.95,
-    "OpenAI": 0.95,
-    "DeepSeek": 0.90,
-    "xAI": 0.90,
-    "Muse": 0.90,
-    "GLM": 0.90,
-    "Other": 0.90,
-}
-
 # Arena reports costs to $0.01; uniform rounding half-width is $0.005 (SD = 0.005 / sqrt(3))
 ARENA_COST_FLOOR = 0.01
 ROUNDING_SD_USD = 0.005 / np.sqrt(3.0)
@@ -140,12 +125,6 @@ def get_provider(model_name: str) -> str:
     if model_name.startswith("DeepSeek"):
         return "DeepSeek"
     return "Other"
-
-
-def compute_cached_cost(api_cost: float, provider: str, hit_rate: float = DEFAULT_CACHE_HIT_RATE) -> float:
-    disc = PROVIDER_CACHE_DISCOUNT.get(provider, 0.90)
-    mult = OUTPUT_COST_SHARE + INPUT_COST_SHARE * ((1.0 - hit_rate) + hit_rate * (1.0 - disc))
-    return api_cost * mult
 
 
 def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd.DataFrame, ImputationModel]:
@@ -291,9 +270,6 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
     df["Source"] = sources
     df["Score_SE"] = score_ses
     df["Cost_Log_SE"] = cost_log_ses
-    df["Cached Cost (90% Hit)"] = [
-        compute_cached_cost(c, p) for c, p in zip(point_costs, df["Provider"])
-    ]
 
     model = ImputationModel(
         beta_score=beta_score,
@@ -748,7 +724,6 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
     num_formats = {
         "AA Cost": "$#,##0.00",
         "Arena Cost": "$#,##0.00",
-        "Cached Cost (90% Hit)": "$#,##0.00",
         "Arena Score": "0.0",
         "Score_SE": "0.0",
         "Cost_Log_SE": "0.000",
@@ -765,7 +740,7 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
         "Max_SAE": "+0.0;-0.0;0.0",
         "Min_SAE": "+0.0;-0.0;0.0",
     }
-    cost_cols = {"Arena Cost", "Cached Cost (90% Hit)"}
+    cost_cols = {"Arena Cost"}
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
         for sheet_name, frame in sheets.items():
             frame.to_excel(writer, sheet_name=sheet_name, index=False)
@@ -860,7 +835,6 @@ def main() -> None:
         "AA Score",
         "AA Cost",
         "Arena Cost",
-        "Cached Cost (90% Hit)",
         "Arena Score",
         "Score_SE",
         "Cost_Log_SE",

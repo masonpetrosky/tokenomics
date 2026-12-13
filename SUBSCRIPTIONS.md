@@ -22,17 +22,17 @@ Monthly API value of each plan's usage limit as a multiple of its price ([`data/
 
 | Provider | Model Family | `$20/mo` Tier | `$100/mo` Tier | `$200/mo` Tier | Reference |
 | --- | --- | ---: | ---: | ---: | --- |
-| **Anthropic** | `Claude Opus 5.5` | **58.9×** (`$1.2K`) | **57.3×** (`$5.7K`) | **58.6×** (`$11.7K`) | Pro / Max / Ultra |
-| **Anthropic** | `Claude Fable 5.2` | 1.0× *(not included)* | **12.3×** (`$1.2K`) | **12.3×** (`$2.5K`) | Max / Ultra |
+| **Anthropic** | `Claude Opus 5.5` *(+ Opus 5)* | **58.9×** (`$1.2K`) | **57.3×** (`$5.7K`) | **58.6×** (`$11.7K`) | Pro / Max / Ultra |
+| **Anthropic** | `Claude Fable 5.2` *(+ Fable 5.1)* | 1.0× *(not included)* | **12.3×** (`$1.2K`) | **12.3×** (`$2.5K`) | Max / Ultra |
 | **Anthropic** | `Claude Sonnet 5.5` | **41.9×** (`$837`) | **42.1×** (`$4.2K`) | **42.7×** (`$8.5K`) | Pro / Max / Ultra |
 | **Google AI** | `Gemini 4 Neon` | **26.1×** (`$521`) | **26.1×** (`$2.6K`) | **52.2×** (`$10.4K`) | Pro / Ultra 5x / Ultra 20x |
-| **Google AI** | `Gemini 4 Hydrogen` | **26.1×** (`$521`) | **26.1×** (`$2.6K`) | **52.2×** (`$10.4K`) | Pro / Ultra 5x / Ultra 20x |
+| **Google AI** | `Gemini 4 Hydrogen` *(+ Argon)* | **26.1×** (`$521`) | **26.1×** (`$2.6K`) | **52.2×** (`$10.4K`) | Pro / Ultra 5x / Ultra 20x |
 | **Google AI** | `Gemini 4 Carbon` | **8.7×** (`$174`) | **8.7×** (`$869`) | **17.4×** (`$3.5K`) | Pro / Ultra 5x / Ultra 20x |
-| **OpenAI** | `GPT-6.3 Astra` | 1.0× *(not included)* | **52.8×** (`$5.3K`) | **53.1×** (`$10.6K`) | `3× GPT-6.2 Astra` (Pro 100 / Pro 200) |
+| **OpenAI** | `GPT-6.3 Astra` | **22.5×** (`$450`)* | **52.8×** (`$5.3K`) | **53.1×** (`$10.6K`) | `3× GPT-6.2 Astra` (Plus Work/Codex / Pro 100 / Pro 200) |
 | **OpenAI** | `GPT-6.2 Sol` *(+ Sol/Terra)* | **9.3×** (`$186`) | **21.8×** (`$2.2K`) | **22.4×** (`$4.5K`) | Plus / Pro 100 / Pro 200 |
-| **OpenAI** | `GPT-6.2 Astra` *(+ GPT-6 Astra)* | 1.0× *(not included)* | **17.6×** (`$1.8K`) | **17.7×** (`$3.5K`) | Pro 100 / Pro 200 |
+| **OpenAI** | `GPT-6.2 Astra` *(+ GPT-6 Astra)* | **7.5×** (`$150`)* | **17.6×** (`$1.8K`) | **17.7×** (`$3.5K`) | Plus Work/Codex* / Pro 100 / Pro 200 |
 
-> **Scope note:** Effective subscription cost reflects full monthly cap utilization under SemiAnalysis's workload mix; lighter usage scales effective cost proportionally. Plans not including `Fable 5.2` or `Astra` at `$20/mo` fall back to `1.0×` pay-as-you-go API pricing.
+> **Scope note:** Effective subscription cost reflects full monthly cap utilization under SemiAnalysis's workload mix; lighter usage scales effective cost proportionally. `Claude Fable 5.2` is excluded from `$20/mo` Claude Pro and falls back to `1.0×` pay-as-you-go API pricing. \*Because SemiAnalysis did not publish a `$20/mo` ChatGPT Plus figure for Astra (which is available on Plus in Work/Codex rather than standard chat), `$20/mo` Astra is scaled from Pro 100 using SemiAnalysis's measured `GPT-6.2 Sol` Plus-to-Pro-100 ratio (`9.3 / 21.8 = 42.7%` → `7.5×` for `GPT-6.2 Astra`, and `3×` = `22.5×` for `GPT-6.3 Astra`).
 
 ---
 
@@ -42,9 +42,9 @@ Monthly API value of each plan's usage limit as a multiple of its price ([`data/
 
 | Tier | Mean MI $\text{AIC}_c$ Weights (RMSE) | Key Takeaway | #1 Model vs. Tier Frontier | Frontier Runners-Up |
 | --- | --- | --- | --- | --- |
-| **`$20/mo`** | **Semi-Log `88.7%`** / Box-Cox `5.6%` / Shifted Log `5.6%` (`29.4` Elo) | `Claude Opus 5.5` (`58.9×`) and `Gemini 4 Neon` (`26.1×`) dominate while `Astra` and `Fable 5.2` are excluded from `$20` plans | **`Claude Opus 5.5 (xhigh)`** (`+49.5 ± 22.7`) | `Opus 5.5 (max)` (`+42.2 ± 11.1`), `Gemini 4 Neon (high)` (`+14.5 ± 20.5`) |
-| **`$100/mo`** | **Semi-Log `99.0%`** / Shifted Log `0.5%` / Box-Cox `0.4%` (`21.2` Elo) | `GPT-6.3 Astra` (`52.8×`) sweeps `#1–#4` (`high` `+18.6` through `max` `+3.5`), followed closely by `Claude Fable 5.2` (`high` `-10.7`, `medium` `-18.8`) | **`GPT-6.3 Astra (high)`** (`+18.6 ± 15.7`) | `GPT-6.3 Astra (xhigh)` (`+15.3 ± 16.0`), `GPT-6.3 Astra (medium)` (`+14.4 ± 14.3`) |
-| **`$200/mo`** | **Semi-Log `97.8%`** / Shifted Log `1.1%` / Box-Cox `1.0%` (`24.6` Elo) | `GPT-6.3 Astra` (`53.1×`) sweeps `#1–#4` (`+6.3` to `+23.9`), followed by `Claude Fable 5.2` (`high` `-12.2`, `medium` `-18.1`) | **`GPT-6.3 Astra (high)`** (`+23.9 ± 18.6`) | `GPT-6.3 Astra (medium)` (`+21.2 ± 18.4`), `GPT-6.3 Astra (xhigh)` (`+19.8 ± 18.1`) |
+| **`$20/mo`** | **Semi-Log `94.5%`** / Box-Cox `2.7%` / Shifted Log `2.7%` (`37.7` Elo) | `GPT-6.3 Astra` (`22.5×` via Plus Work/Codex) sweeps `#1–#4` (`+29.5` to `+40.4`), ahead of `Claude Opus 5.5` (`58.9×`), while `Claude Fable 5.2` remains excluded (`1.0×`) | **`GPT-6.3 Astra (high)`** (`+40.4 ± 22.3`) | `GPT-6.3 Astra (xhigh)` (`+38.2 ± 21.2`), `GPT-6.3 Astra (medium)` (`+33.8 ± 22.8`) |
+| **`$100/mo`** | **Semi-Log `99.0%`** / Shifted Log `0.5%` / Box-Cox `0.4%` (`21.2` Elo) | `GPT-6.3 Astra` (`52.8×`) sweeps `#1–#4` (`high` `+18.6` through `max` `+3.5`), followed closely by `Claude Fable 5.2` (`high` `-10.7`, `medium` `-18.9`) | **`GPT-6.3 Astra (high)`** (`+18.6 ± 15.7`) | `GPT-6.3 Astra (xhigh)` (`+15.3 ± 16.0`), `GPT-6.3 Astra (medium)` (`+14.4 ± 14.3`) |
+| **`$200/mo`** | **Semi-Log `97.8%`** / Shifted Log `1.1%` / Box-Cox `1.0%` (`24.6` Elo) | `GPT-6.3 Astra` (`53.1×`) sweeps `#1–#4` (`+6.3` to `+23.9`), followed by `Claude Fable 5.2` (`high` `-12.2`, `medium` `-18.2`) | **`GPT-6.3 Astra (high)`** (`+23.9 ± 18.6`) | `GPT-6.3 Astra (medium)` (`+21.2 ± 18.4`), `GPT-6.3 Astra (xhigh)` (`+19.8 ± 18.1`) |
 
 ---
 

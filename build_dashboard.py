@@ -2,8 +2,8 @@
 Build self-contained interactive Plotly dashboard at docs/index.html for GitHub Pages.
 
 Embeds the full-precision dataset (no premature rounding) alongside exact M = 1,000
-Rubin Multiple Imputation summaries for all 5 preset modes (API, 90% Prompt Cached,
-Sub $20/mo, Sub $100/mo, Sub $200/mo), plus a live client-side Akaike-weighted (AICc)
+Rubin Multiple Imputation summaries for all 4 preset modes (API, Sub $20/mo,
+Sub $100/mo, Sub $200/mo), plus a live client-side Akaike-weighted (AICc)
 monotone-concave frontier engine with exact parity to frontier.py for custom filters
 and slider exploration.
 """
@@ -15,13 +15,9 @@ import pandas as pd
 
 from analyze import (
     DATA_PATH,
-    DEFAULT_CACHE_HIT_RATE,
-    INPUT_COST_SHARE,
     MI_DRAWS,
     MI_SEED,
     MIN_WIN_RATE,
-    OUTPUT_COST_SHARE,
-    PROVIDER_CACHE_DISCOUNT,
     compute_elo_cutoff,
     evaluate_mi_frontier,
     fit_imputation_model,
@@ -130,26 +126,10 @@ def main() -> None:
                 "se": round(float(r["Score_SE"]), 1),
                 "cost_lse": round(float(r["Cost_Log_SE"]), 4),
                 "source": str(r["Source"]),
-                "cache_disc": 0.95 if prov in ("Anthropic", "Google", "OpenAI") else 0.90,
             }
         )
 
-    # Precompute exact M = 1,000 Rubin MI summaries for all 5 default preset modes (1200+ Elo)
-    cache_divs = np.array(
-        [
-            1.0
-            / (
-                OUTPUT_COST_SHARE
-                + INPUT_COST_SHARE
-                * (
-                    (1.0 - DEFAULT_CACHE_HIT_RATE)
-                    + DEFAULT_CACHE_HIT_RATE * (1.0 - PROVIDER_CACHE_DISCOUNT.get(p, 0.90))
-                )
-            )
-            for p in df_all["Provider"].iloc[all_idx]
-        ],
-        dtype=float,
-    )
+    # Precompute exact M = 1,000 Rubin MI summaries for all 4 default preset modes
     sub20_divs = np.array(
         [float(match_subsidy(df_all["Model"].iloc[i], sub_rules)["Sub_Mult_20"]) for i in sub_idx],
         dtype=float,
@@ -167,9 +147,6 @@ def main() -> None:
         "api": build_mi_preset_payload(
             df_all, score_draws, cost_draws, all_idx, np.ones(len(all_idx)), np.geomspace(0.25, 16.0, 110)
         ),
-        "cached": build_mi_preset_payload(
-            df_all, score_draws, cost_draws, all_idx, cache_divs, np.geomspace(0.14, 9.0, 110)
-        ),
         "sub20": build_mi_preset_payload(
             df_all, score_draws, cost_draws, sub_idx, sub20_divs, np.geomspace(0.012, 13.0, 110)
         ),
@@ -185,6 +162,7 @@ def main() -> None:
     mi_json = json.dumps(mi_presets)
     n_total = len(records)
     n_obs = sum(1 for r in records if r["source"] == "Observed")
+    n_obs_sub = sum(1 for r in records if r["source"] == "Observed" and r["pgrp"] != "Other")
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -406,7 +384,7 @@ def main() -> None:
     <div class="wrap">
       <div>
         <h1>Tokenomics: Interactive LLM Value Explorer</h1>
-        <p>Arena Score vs. Cost across {n_total} frontier-class configs (≥{elo_cutoff:.0f} Elo / ≥{MIN_WIN_RATE*100:.0f}% win rate vs. #1 at {top_score:.0f}) — Rubin MI (M={MI_DRAWS:,}), Akaike-averaged frontiers, prompt caching, and subscription subsidies</p>
+        <p>Arena Score vs. Cost across {n_total} frontier-class configs (≥{elo_cutoff:.0f} Elo / ≥{MIN_WIN_RATE*100:.0f}% win rate vs. #1 at {top_score:.0f}) — Rubin MI (M={MI_DRAWS:,}), Akaike-averaged frontiers, and subscription subsidies</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -420,36 +398,28 @@ def main() -> None:
       <div class="mode-bar">
         <div class="btn-group" id="modeButtons">
           <button class="mode-btn active" data-mode="api">API Pricing (All {n_total})</button>
-          <button class="mode-btn" data-mode="cached">API + Prompt Caching</button>
           <button class="mode-btn" data-mode="sub20">Sub: $20/mo</button>
           <button class="mode-btn" data-mode="sub100">Sub: $100/mo</button>
           <button class="mode-btn" data-mode="sub200">Sub: $200/mo</button>
         </div>
         <div class="toggles">
-          <label><input type="checkbox" id="obsOnly" /> Observed Only (n={n_obs})</label>
+          <label><input type="checkbox" id="obsOnly" /> <span id="obsOnlyLabel">Observed Only (n={n_obs})</span></label>
           <label><input type="checkbox" id="showSE" /> Show ±1 SE Error Bars</label>
           <label><input type="checkbox" class="prov-chk" value="Anthropic" checked /> Anthropic</label>
           <label><input type="checkbox" class="prov-chk" value="Google" checked /> Google</label>
           <label><input type="checkbox" class="prov-chk" value="OpenAI" checked /> OpenAI</label>
-          <label><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
+          <label id="otherProvWrap"><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
           <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
-        </div>
-      </div>
-
-      <div id="cacheControl" class="sliders-grid hidden">
-        <div class="slider-item">
-          <label>Prompt Cache Hit Rate <span id="valCacheHit">90%</span></label>
-          <input type="range" id="cacheHit" min="0" max="95" step="5" value="90" />
         </div>
       </div>
 
       <div id="subControls" class="sliders-grid hidden">
         <div class="slider-item">
-          <label>Claude Opus 5.5 <span id="val_claude_opus">57.3x</span></label>
+          <label>Claude Opus (5.5 / 5) <span id="val_claude_opus">57.3x</span></label>
           <input type="range" id="sl_claude_opus" min="1" max="80" step="0.1" value="57.3" />
         </div>
         <div class="slider-item">
-          <label>Claude Fable 5.2 <span id="val_claude_fable">12.3x</span></label>
+          <label>Claude Fable (5.2 / 5.1) <span id="val_claude_fable">12.3x</span></label>
           <input type="range" id="sl_claude_fable" min="1" max="80" step="0.1" value="12.3" />
         </div>
         <div class="slider-item">
@@ -457,7 +427,7 @@ def main() -> None:
           <input type="range" id="sl_claude_sonnet" min="1" max="80" step="0.1" value="42.1" />
         </div>
         <div class="slider-item">
-          <label>Gemini Neon / Hydrogen <span id="val_gemini_std">26.1x</span></label>
+          <label>Gemini Neon / Hydrogen / Argon <span id="val_gemini_std">26.1x</span></label>
           <input type="range" id="sl_gemini_std" min="1" max="80" step="0.1" value="26.1" />
         </div>
         <div class="slider-item">
@@ -542,13 +512,13 @@ def main() -> None:
     const MI_PRESETS = {mi_json};
     const COLORS = {{ Anthropic: "#D95F02", Google: "#1B78D0", OpenAI: "#1B9E77", Other: "#7570B3" }};
     const TIER_PRESETS = {{
-      sub20:  {{ claude_opus: 58.9, claude_fable: 1.0,  claude_sonnet: 41.9, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 9.3,  openai_astra63: 1.0,  openai_astra: 1.0  }},
+      sub20:  {{ claude_opus: 58.9, claude_fable: 1.0,  claude_sonnet: 41.9, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 9.3,  openai_astra63: 22.5, openai_astra: 7.5  }},
       sub100: {{ claude_opus: 57.3, claude_fable: 12.3, claude_sonnet: 42.1, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 21.8, openai_astra63: 52.8, openai_astra: 17.6 }},
       sub200: {{ claude_opus: 58.6, claude_fable: 12.3, claude_sonnet: 42.7, gemini_std: 52.2, gemini_carbon: 17.4, openai_std: 22.4, openai_astra63: 53.1, openai_astra: 17.7 }},
     }};
     const SLIDER_KEYS = ["claude_opus", "claude_fable", "claude_sonnet", "gemini_std", "gemini_carbon", "openai_std", "openai_astra63", "openai_astra"];
-    const INPUT_SHARE = 0.85 / (0.85 + 5.0 * 0.15);
-    const OUTPUT_SHARE = 1.0 - INPUT_SHARE;
+    const N_OBS_API = {n_obs};
+    const N_OBS_SUB = {n_obs_sub};
 
     const EFFORT_ORDER = {{
       "none given": 0,
@@ -603,7 +573,7 @@ def main() -> None:
       }});
     }}
 
-    function isDefaultPreset(obsOnly, activeProvs, hitRate, subs) {{
+    function isDefaultPreset(obsOnly, activeProvs, subs) {{
       if (obsOnly) return false;
       const reqProvs = currentMode.startsWith("sub")
         ? ["Anthropic", "Google", "OpenAI"]
@@ -611,7 +581,6 @@ def main() -> None:
       for (const p of reqProvs) {{
         if (!activeProvs.has(p)) return false;
       }}
-      if (currentMode === "cached" && Math.abs(hitRate - 0.90) > 1e-6) return false;
       if (TIER_PRESETS[currentMode]) {{
         const preset = TIER_PRESETS[currentMode];
         for (const k of SLIDER_KEYS) {{
@@ -756,9 +725,10 @@ def main() -> None:
         Array.from(document.querySelectorAll(".prov-chk:checked")).map(c => c.value)
       );
       const isSub = currentMode.startsWith("sub");
-      const hitRate = parseFloat(document.getElementById("cacheHit").value) / 100.0;
+      document.getElementById("obsOnlyLabel").textContent = `Observed Only (n=${{isSub ? N_OBS_SUB : N_OBS_API}})`;
+      document.getElementById("otherProvWrap").classList.toggle("hidden", isSub);
       const subs = getSliderSubs();
-      const useMI = isDefaultPreset(obsOnly, activeProvs, hitRate, subs);
+      const useMI = isDefaultPreset(obsOnly, activeProvs, subs);
       currentIsMI = useMI;
 
       let rows = RAW_DATA.filter(r => {{
@@ -769,14 +739,33 @@ def main() -> None:
       }}).map(r => {{
         let eff_cost = r.api_cost;
         let mult = 1.0;
-        if (currentMode === "cached") {{
-          eff_cost = r.api_cost * (OUTPUT_SHARE + INPUT_SHARE * ((1 - hitRate) + hitRate * (1 - r.cache_disc)));
-        }} else if (isSub) {{
+        if (isSub) {{
           mult = subs[r.family] || 1.0;
           eff_cost = r.api_cost / mult;
         }}
         return {{ ...r, eff_cost, mult }};
       }});
+
+      if (rows.length === 0) {{
+        currentRows = [];
+        document.getElementById("kpiTopModel").textContent = "—";
+        document.getElementById("kpiTopSub").textContent = "Select at least one provider";
+        document.getElementById("kpiFit").textContent = "—";
+        document.getElementById("kpiFitSub").textContent = "No configurations displayed";
+        document.getElementById("kpiPareto").textContent = "0 configs";
+        document.getElementById("kpiCountSub").textContent = "out of 0 displayed";
+        document.getElementById("kpiProv").textContent = "—";
+        document.getElementById("kpiProvSub").textContent = "—";
+        Plotly.newPlot("chart", [], {{
+          xaxis: {{ type: "log", title: isSub ? "Effective Subscription Cost per Arena Benchmark (USD, log scale)" : "API Arena Cost (USD, log scale)", gridcolor: "#e2e8f0", tickprefix: "$" }},
+          yaxis: {{ title: "Arena Score (Elo)", gridcolor: "#e2e8f0", range: [{y_min}, {y_max}] }},
+          margin: {{ l: 64, r: 24, t: 20, b: 56 }},
+          paper_bgcolor: "#ffffff",
+          plot_bgcolor: "#ffffff",
+        }}, {{ responsive: true, displaylogo: false }});
+        renderTable();
+        return;
+      }}
 
       // Point-estimate Pareto frontier (for dashed reference line and custom views)
       const sortedCost = [...rows].sort((a, b) => a.eff_cost - b.eff_cost || b.score - a.score);
@@ -982,9 +971,7 @@ def main() -> None:
 
       const xTitle = isSub
         ? "Effective Subscription Cost per Arena Benchmark (USD, log scale)"
-        : (currentMode === "cached"
-            ? "Prompt-Cached Coding-Agent Cost per Arena Benchmark (USD, log scale)"
-            : "API Arena Cost (USD, log scale)");
+        : "API Arena Cost (USD, log scale)";
 
       Plotly.newPlot("chart", traces, {{
         xaxis: {{ type: "log", title: xTitle, gridcolor: "#e2e8f0", tickprefix: "$" }},
@@ -1139,16 +1126,10 @@ def main() -> None:
         document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
         currentMode = btn.dataset.mode;
-        document.getElementById("cacheControl").classList.toggle("hidden", currentMode !== "cached");
         document.getElementById("subControls").classList.toggle("hidden", !currentMode.startsWith("sub"));
         if (TIER_PRESETS[currentMode]) setSliders(TIER_PRESETS[currentMode]);
         recompute();
       }});
-    }});
-
-    document.getElementById("cacheHit").addEventListener("input", e => {{
-      document.getElementById("valCacheHit").textContent = e.target.value + "%";
-      recompute();
     }});
 
     SLIDER_KEYS.forEach(k => {{
@@ -1177,8 +1158,6 @@ def main() -> None:
       document.getElementById("showSE").checked = false;
       document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
       document.getElementById("searchBox").value = "";
-      document.getElementById("cacheHit").value = 90;
-      document.getElementById("valCacheHit").textContent = "90%";
       sortKey = "rank";
       sortDir = "asc";
       if (TIER_PRESETS[currentMode]) {{
@@ -1195,7 +1174,7 @@ def main() -> None:
 </html>
 """
     OUT_HTML.write_text(html, encoding="utf-8")
-    print(f"Wrote {OUT_HTML.relative_to(ROOT)} ({len(records)} configs + 5 MI presets embedded)")
+    print(f"Wrote {OUT_HTML.relative_to(ROOT)} ({len(records)} configs + {len(mi_presets)} MI presets embedded)")
 
 
 if __name__ == "__main__":
