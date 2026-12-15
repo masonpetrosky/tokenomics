@@ -124,7 +124,8 @@ def main() -> None:
                 "effort": str(r["Effort"]),
                 "api_cost": round(float(r["Arena Cost"]), 6),
                 "score": round(float(r["Arena Score"]), 2),
-                "score_blend": round(float(r["Arena Score (50/50 Blend)"]), 2),
+                "score_aq": round(float(r["Arena Score (AQ Only)"]), 2),
+                "score_pres": round(float(r["Arena Score (Pres Only)"]), 2),
                 "score_aa": round(float(r["Arena Score (AA Only)"]), 2),
                 "anchor_score": round(float(r["Anchor_Score"]), 2),
                 "se": round(float(r["Score_SE"]), 1),
@@ -415,7 +416,7 @@ def main() -> None:
     <div class="wrap">
       <div>
         <h1>Tokenomics: Interactive LLM Value Explorer</h1>
-        <p>Arena Score vs. Cost across {n_total} active frontier-class configs (≥{elo_cutoff:.0f} Elo / ≥{MIN_WIN_RATE*100:.0f}% win rate vs. #1 at {top_score:.0f}, superseded generations excluded) — AA-Briefcase Analytical Quality Elo FE, Student-t Rubin MI (M={MI_DRAWS:,}), and Akaike-averaged frontiers</p>
+        <p>Arena Score vs. Cost across {n_total} active frontier-class configs (≥{elo_cutoff:.0f} Elo / ≥{MIN_WIN_RATE*100:.0f}% win rate vs. #1 at {top_score:.0f}, superseded generations excluded) — 50/50 AA-Briefcase Analytical Quality + Presentation Elo FE, Student-t Rubin MI (M={MI_DRAWS:,}), and Akaike-averaged frontiers</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -448,8 +449,9 @@ def main() -> None:
         <label style="display:inline-flex;align-items:center;gap:0.45rem;font-weight:600;color:#334155;">
           Score Imputer:
           <select id="imputerMode">
-            <option value="aq" selected>AA-Briefcase Analytical Quality Elo (Default MI)</option>
-            <option value="blend">50/50 Blend: AA Index + Analytical Quality Elo</option>
+            <option value="pw" selected>50/50 Briefcase Pairwise Elo: Analytical Quality + Presentation (Default MI)</option>
+            <option value="aq">Analytical Quality Elo Only</option>
+            <option value="pres">Presentation Elo Only</option>
             <option value="aa">Full AA Intelligence Index Only</option>
           </select>
         </label>
@@ -618,7 +620,7 @@ def main() -> None:
 
     function isDefaultPreset(obsOnly, activeProvs, subs, impMode, slopeMult) {{
       if (obsOnly) return false;
-      if (impMode !== "aq" || Math.abs(slopeMult - 1.0) > 0.005) return false;
+      if (impMode !== "pw" || Math.abs(slopeMult - 1.0) > 0.005) return false;
       const reqProvs = currentMode.startsWith("sub")
         ? ["Anthropic", "Google", "OpenAI"]
         : ["Anthropic", "Google", "OpenAI", "Other"];
@@ -790,7 +792,8 @@ def main() -> None:
           eff_cost = r.api_cost / mult;
         }}
         let baseScore = r.score;
-        if (impMode === "blend") baseScore = r.score_blend;
+        if (impMode === "aq") baseScore = r.score_aq;
+        else if (impMode === "pres") baseScore = r.score_pres;
         else if (impMode === "aa") baseScore = r.score_aa;
         let adjScore = baseScore;
         if (r.source === "Extrapolated") {{
@@ -1214,7 +1217,7 @@ def main() -> None:
     document.getElementById("resetBtn").addEventListener("click", () => {{
       document.getElementById("obsOnly").checked = false;
       document.getElementById("showSE").checked = false;
-      document.getElementById("imputerMode").value = "aq";
+      document.getElementById("imputerMode").value = "pw";
       document.getElementById("slopeMult").value = 1.0;
       document.getElementById("val_slopeMult").textContent = "1.00x";
       document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);

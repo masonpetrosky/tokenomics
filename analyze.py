@@ -3,10 +3,10 @@ Tokenomics: Arena Score vs. Arena Cost Value Analysis.
 
 Reproduces the full 100-configuration dataset (38 observed Arena rows + 62 imputed
 rows from Artificial Analysis benchmarks) using:
-  1. Pure Within-Model Fixed Effects (FE) on AA-Briefcase `Analytical_Quality_Elo`
-     (Elo-to-Elo non-verifiable analytical quality scaling), calibrated on
-     non-micro-model observed anchors (Arena >= 1100 Elo) to eliminate micro-model
-     cliff distortions while preserving full float precision.
+  1. Pure Elo-to-Elo Within-Model Fixed Effects (FE) on the 50/50 average of
+     AA-Briefcase `Analytical_Quality_Elo` and `Presentation_Elo` (the two pairwise
+     Briefcase Elos, excluding noisy rubric pass rate), calibrated on non-micro-model
+     observed anchors (Arena >= 1100 Elo) while preserving full float precision.
   2. Iterated inverse-variance Weighted Least Squares (WLS) log-log cost elasticity
      on uncensored rows (> $0.01) accounting for 2-decimal dollar rounding variance.
   3. Exact predictive SE formulas for both Score and log-Cost (including anchor noise
@@ -108,14 +108,15 @@ class ImputationModel:
     se_score: float
     sigma_score: float
     df_score: int
-    sd_aa_within: float
-    sd_aq_within: float
+    beta_aq_only: float
+    se_aq_only: float
+    sigma_aq_only: float
+    beta_pres_only: float
+    se_pres_only: float
+    sigma_pres_only: float
     beta_aa_only: float
     se_aa_only: float
     sigma_aa_only: float
-    beta_comp: float
-    se_comp: float
-    sigma_comp: float
     beta_cost: float
     se_cost: float
     sigma_cost: float
@@ -123,7 +124,8 @@ class ImputationModel:
     n_uncensored_cost: int
     row_meta: list[dict]
     point_scores: np.ndarray
-    point_scores_comp: np.ndarray
+    point_scores_aq: np.ndarray
+    point_scores_pres: np.ndarray
     point_scores_aa: np.ndarray
     point_costs: np.ndarray
     sources: list[str]
@@ -290,15 +292,18 @@ def _impute_1d_series(
 
 def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd.DataFrame, ImputationModel]:
     """
-    Fit pure within-model FE score slope on AA-Briefcase Analytical Quality Elo
-    (on non-micro anchors >= 1100 Elo) and uncensored WLS log-log cost elasticity,
-    producing full-precision point estimates, alternative imputer estimates
-    (50/50 Composite AA+AQ and AA Score Only), and calibrated predictive SEs.
+    Fit pure Elo-to-Elo within-model FE score slope on the 50/50 average of
+    AA-Briefcase Analytical Quality Elo and Presentation Elo (on non-micro
+    anchors >= 1100 Elo) and uncensored WLS log-log cost elasticity, producing
+    full-precision point estimates, alternative imputer estimates, and SEs.
     """
     df = df_raw.copy()
     df["Provider"] = df["Model"].apply(get_provider)
     df["PGrp"] = df["Provider"].where(
         df["Provider"].isin(["Anthropic", "OpenAI", "Google"]), "Other"
+    )
+    df["Pairwise_Elo_Avg"] = 0.5 * (
+        df["Analytical_Quality_Elo"].astype(float) + df["Presentation_Elo"].astype(float)
     )
 
     obs = df[df["Arena Score"].notna()].copy()
@@ -306,42 +311,28 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
     obs["log_Arena_Cost"] = np.log(obs["Arena Cost"])
 
     # 1. Score imputation calibration on non-micro-model anchors (Arena >= 1100 Elo)
-    #    Primary: pure Elo-to-Elo FE on AA-Briefcase Analytical_Quality_Elo.
+    #    Primary: pure Elo-to-Elo FE on 50/50 (Analytical_Quality_Elo + Presentation_Elo).
     obs_cal = obs[
         (obs["Arena Score"] >= CALIBRATION_MIN_ELO)
-        & obs["Analytical_Quality_Elo"].notna()
+        & obs["Pairwise_Elo_Avg"].notna()
     ].copy()
-    cal_counts = obs_cal["Model"].value_counts()
-    multi_cal = obs_cal[obs_cal["Model"].isin(cal_counts[cal_counts >= 2].index)].copy()
 
-    aa_dm = multi_cal["AA Score"] - multi_cal.groupby("Model")["AA Score"].transform("mean")
-    aq_dm = multi_cal["Analytical_Quality_Elo"] - multi_cal.groupby("Model")[
-        "Analytical_Quality_Elo"
-    ].transform("mean")
-    sd_aa_within = float(np.sqrt(np.mean(aa_dm ** 2)))
-    sd_aq_within = float(np.sqrt(np.mean(aq_dm ** 2)))
-
-    df["Z_Composite"] = (
-        W_AA_BLEND * (df["AA Score"] / sd_aa_within)
-        + W_AQ_BLEND * (df["Analytical_Quality_Elo"] / sd_aq_within)
-    )
-    obs_cal["Z_Composite"] = (
-        W_AA_BLEND * (obs_cal["AA Score"] / sd_aa_within)
-        + W_AQ_BLEND * (obs_cal["Analytical_Quality_Elo"] / sd_aq_within)
-    )
-
-    # Primary imputer: Analytical Quality Elo FE
-    fe_aq = smf.ols('Q("Arena Score") ~ Analytical_Quality_Elo + C(Model)', data=obs_cal).fit()
-    beta_score = float(fe_aq.params["Analytical_Quality_Elo"])
-    se_score = float(fe_aq.bse["Analytical_Quality_Elo"])
-    sigma_score = float(np.sqrt(fe_aq.mse_resid))
-    df_score = int(fe_aq.df_resid)
+    fe_pw = smf.ols('Q("Arena Score") ~ Pairwise_Elo_Avg + C(Model)', data=obs_cal).fit()
+    beta_score = float(fe_pw.params["Pairwise_Elo_Avg"])
+    se_score = float(fe_pw.bse["Pairwise_Elo_Avg"])
+    sigma_score = float(np.sqrt(fe_pw.mse_resid))
+    df_score = int(fe_pw.df_resid)
 
     # Comparison imputers on the same calibration cohort (for sensitivity sheet & dashboard toggle)
-    fe_comp = smf.ols('Q("Arena Score") ~ Z_Composite + C(Model)', data=obs_cal).fit()
-    beta_comp = float(fe_comp.params["Z_Composite"])
-    se_comp = float(fe_comp.bse["Z_Composite"])
-    sigma_comp = float(np.sqrt(fe_comp.mse_resid))
+    fe_aq = smf.ols('Q("Arena Score") ~ Analytical_Quality_Elo + C(Model)', data=obs_cal).fit()
+    beta_aq_only = float(fe_aq.params["Analytical_Quality_Elo"])
+    se_aq_only = float(fe_aq.bse["Analytical_Quality_Elo"])
+    sigma_aq_only = float(np.sqrt(fe_aq.mse_resid))
+
+    fe_pres = smf.ols('Q("Arena Score") ~ Presentation_Elo + C(Model)', data=obs_cal).fit()
+    beta_pres_only = float(fe_pres.params["Presentation_Elo"])
+    se_pres_only = float(fe_pres.bse["Presentation_Elo"])
+    sigma_pres_only = float(np.sqrt(fe_pres.mse_resid))
 
     fe_aa = smf.ols('Q("Arena Score") ~ Q("AA Score") + C(Model)', data=obs_cal).fit()
     beta_aa_only = float(fe_aa.params['Q("AA Score")'])
@@ -368,9 +359,11 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
 
     if verbose:
         print(
-            f"Within-model Analytical Quality Elo FE (Arena >= {CALIBRATION_MIN_ELO:.0f}, df={df_score}):\n"
-            f"  beta_AQ = {beta_score:.4f} +/- {se_score:.4f} Arena Elo / AQ Elo, resid SD = {sigma_score:.2f} Elo\n"
-            f"  (Comparisons: 50/50 Composite Z = {beta_comp:.2f} [SD {sigma_comp:.2f}], AA Score Only = {beta_aa_only:.2f} [SD {sigma_aa_only:.2f}])"
+            f"Within-model Pairwise Elo Avg FE (50/50 Analytical Quality + Presentation, Arena >= {CALIBRATION_MIN_ELO:.0f}, df={df_score}):\n"
+            f"  beta_PW = {beta_score:.4f} +/- {se_score:.4f} Arena Elo / Briefcase Pairwise Elo, resid SD = {sigma_score:.2f} Elo\n"
+            f"  (Comparisons: AQ Only = {beta_aq_only:.4f} [SD {sigma_aq_only:.2f}], "
+            f"Pres Only = {beta_pres_only:.4f} [SD {sigma_pres_only:.2f}], "
+            f"AA Score Only = {beta_aa_only:.2f} [SD {sigma_aa_only:.2f}])"
         )
         print(
             f"Uncensored WLS cost elasticity (> ${ARENA_COST_FLOOR:.2f}, n={len(obs_uncens)}, df={df_cost}): "
@@ -380,19 +373,23 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
     n_rows = len(df)
     is_obs = df["Arena Score"].notna().values
     models = df["Model"].values
-    aa_scores = df["AA Score"].values.astype(float)
+    pw_scores = df["Pairwise_Elo_Avg"].values.astype(float)
     aq_scores = df["Analytical_Quality_Elo"].values.astype(float)
-    z_scores = df["Z_Composite"].values.astype(float)
+    pres_scores = df["Presentation_Elo"].values.astype(float)
+    aa_scores = df["AA Score"].values.astype(float)
     aa_costs = df["AA Cost"].values.astype(float)
     raw_scores = df["Arena Score"].values.astype(float)
     raw_costs = df["Arena Cost"].values.astype(float)
 
-    # Primary Analytical Quality Elo imputation + comparison imputers for sensitivity / dashboard
+    # Primary Pairwise Elo Avg imputation + comparison imputers for sensitivity / dashboard
     point_scores, score_ses, sources, s_infos = _impute_1d_series(
-        models, is_obs, raw_scores, aq_scores, beta_score, se_score, sigma_score
+        models, is_obs, raw_scores, pw_scores, beta_score, se_score, sigma_score
     )
-    point_scores_comp, _, _, _ = _impute_1d_series(
-        models, is_obs, raw_scores, z_scores, beta_comp, se_comp, sigma_comp
+    point_scores_aq, _, _, _ = _impute_1d_series(
+        models, is_obs, raw_scores, aq_scores, beta_aq_only, se_aq_only, sigma_aq_only
+    )
+    point_scores_pres, _, _, _ = _impute_1d_series(
+        models, is_obs, raw_scores, pres_scores, beta_pres_only, se_pres_only, sigma_pres_only
     )
     point_scores_aa, _, _, _ = _impute_1d_series(
         models, is_obs, raw_scores, aa_scores, beta_aa_only, se_aa_only, sigma_aa_only
@@ -450,7 +447,8 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
 
     # Keep full float precision throughout modeling (no premature rounding!)
     df["Arena Score"] = point_scores
-    df["Arena Score (50/50 Blend)"] = point_scores_comp
+    df["Arena Score (AQ Only)"] = point_scores_aq
+    df["Arena Score (Pres Only)"] = point_scores_pres
     df["Arena Score (AA Only)"] = point_scores_aa
     df["Anchor_Score"] = anchor_scores
     df["Arena Cost"] = point_costs
@@ -463,14 +461,15 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
         se_score=se_score,
         sigma_score=sigma_score,
         df_score=df_score,
-        sd_aa_within=sd_aa_within,
-        sd_aq_within=sd_aq_within,
+        beta_aq_only=beta_aq_only,
+        se_aq_only=se_aq_only,
+        sigma_aq_only=sigma_aq_only,
+        beta_pres_only=beta_pres_only,
+        se_pres_only=se_pres_only,
+        sigma_pres_only=sigma_pres_only,
         beta_aa_only=beta_aa_only,
         se_aa_only=se_aa_only,
         sigma_aa_only=sigma_aa_only,
-        beta_comp=beta_comp,
-        se_comp=se_comp,
-        sigma_comp=sigma_comp,
         beta_cost=beta_cost,
         se_cost=se_cost,
         sigma_cost=sigma_cost,
@@ -478,7 +477,8 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
         n_uncensored_cost=len(obs_uncens),
         row_meta=row_meta,
         point_scores=point_scores,
-        point_scores_comp=point_scores_comp,
+        point_scores_aq=point_scores_aq,
+        point_scores_pres=point_scores_pres,
         point_scores_aa=point_scores_aa,
         point_costs=point_costs,
         sources=sources,
@@ -491,55 +491,36 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
 def run_imputation_loocv(df_raw: pd.DataFrame) -> dict[str, tuple[float, float, int]]:
     """
     Zero-leakage leave-one-out CV on all non-micro multi-anchor observed rows
-    (Arena >= 1100 Elo), comparing Composite (50/50 AA+AQ), AA Score only,
-    Analytical Quality Elo only, and AA-Briefcase Elo.
+    (Arena >= 1100 Elo), comparing 50/50 (AQ + Presentation), AQ Only,
+    Presentation Only, AA Score Only, and AA-Briefcase Elo (w/ Rubric).
     """
     obs = df_raw[
         df_raw["Arena Score"].notna()
         & (df_raw["Arena Score"] >= CALIBRATION_MIN_ELO)
         & df_raw["Analytical_Quality_Elo"].notna()
+        & df_raw["Presentation_Elo"].notna()
     ].copy().reset_index(drop=True)
+    obs["Pairwise_Elo_Avg"] = 0.5 * (obs["Analytical_Quality_Elo"] + obs["Presentation_Elo"])
     counts = obs["Model"].value_counts()
     multi_models = counts[counts >= 2].index
     multi_idx = obs[obs["Model"].isin(multi_models)].index.tolist()
 
     errs: dict[str, list[float]] = {
-        "Composite (50/50 AA+AQ)": [],
-        "AA Score Only": [],
+        "50/50 (AQ + Presentation)": [],
         "Analytical Quality Only": [],
-        "AA-Briefcase Elo": [],
+        "Presentation Only": [],
+        "AA Score Only": [],
+        "AA-Briefcase Elo (w/ Rubric)": [],
     }
     for idx in multi_idx:
         tr = obs.drop(index=idx).copy()
         te = obs.loc[idx]
-
-        # Recompute within-model SDs strictly inside training fold (zero leakage)
-        tr_counts = tr["Model"].value_counts()
-        tr_multi = tr[tr["Model"].isin(tr_counts[tr_counts >= 2].index)]
-        s_aa = float(np.sqrt(np.mean((tr_multi["AA Score"] - tr_multi.groupby("Model")["AA Score"].transform("mean")) ** 2)))
-        s_aq = float(
-            np.sqrt(
-                np.mean(
-                    (
-                        tr_multi["Analytical_Quality_Elo"]
-                        - tr_multi.groupby("Model")["Analytical_Quality_Elo"].transform("mean")
-                    )
-                    ** 2
-                )
-            )
-        )
-        tr["Z_Composite"] = W_AA_BLEND * (tr["AA Score"] / s_aa) + W_AQ_BLEND * (
-            tr["Analytical_Quality_Elo"] / s_aq
-        )
-        te_z = W_AA_BLEND * (float(te["AA Score"]) / s_aa) + W_AQ_BLEND * (
-            float(te["Analytical_Quality_Elo"]) / s_aq
-        )
-
         specs = [
-            ("Composite (50/50 AA+AQ)", "Z_Composite", te_z),
-            ("AA Score Only", "AA Score", float(te["AA Score"])),
+            ("50/50 (AQ + Presentation)", "Pairwise_Elo_Avg", float(te["Pairwise_Elo_Avg"])),
             ("Analytical Quality Only", "Analytical_Quality_Elo", float(te["Analytical_Quality_Elo"])),
-            ("AA-Briefcase Elo", "AA_Briefcase_Elo", float(te["AA_Briefcase_Elo"])),
+            ("Presentation Only", "Presentation_Elo", float(te["Presentation_Elo"])),
+            ("AA Score Only", "AA Score", float(te["AA Score"])),
+            ("AA-Briefcase Elo (w/ Rubric)", "AA_Briefcase_Elo", float(te["AA_Briefcase_Elo"])),
         ]
         for label, col, te_val in specs:
             fe_t = smf.ols(f'Q("Arena Score") ~ Q("{col}") + C(Model)', data=tr).fit()
@@ -970,8 +951,11 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
         "AA Cost": "$#,##0.00",
         "Arena Cost": "$#,##0.00",
         "Analytical_Quality_Elo": "0",
+        "Presentation_Elo": "0",
+        "Pairwise_Elo_Avg": "0.0",
         "Arena Score": "0.0",
-        "Arena Score (50/50 Blend)": "0.0",
+        "Arena Score (AQ Only)": "0.0",
+        "Arena Score (Pres Only)": "0.0",
         "Arena Score (AA Only)": "0.0",
         "Score_SE": "0.0",
         "Cost_Log_SE": "0.000",
@@ -983,8 +967,9 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
         "P_Pareto": "0.0%",
         "Full_MI_SAE": "+0.0;-0.0;0.0",
         "Obs_Frontier_SAE": "+0.0;-0.0;0.0",
+        "SAE_Pairwise_Avg": "+0.0;-0.0;0.0",
         "SAE_AQ_Only": "+0.0;-0.0;0.0",
-        "SAE_Blend": "+0.0;-0.0;0.0",
+        "SAE_Pres_Only": "+0.0;-0.0;0.0",
         "SAE_AA_Only": "+0.0;-0.0;0.0",
         "Mean_SAE": "+0.0;-0.0;0.0",
         "Median_SAE": "+0.0;-0.0;0.0",
@@ -1022,7 +1007,7 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
 
 
 def imputer_sensitivity_check(df: pd.DataFrame) -> pd.DataFrame:
-    """Compare point-estimate frontiers across Analytical Quality Only (Primary), 50/50 Blend, and AA Only."""
+    """Compare point-estimate frontiers across Pairwise Elo Avg (Primary), AQ Only, Presentation Only, and AA Only."""
     costs = df["Arena Cost"].values
     out = df[
         [
@@ -1032,14 +1017,16 @@ def imputer_sensitivity_check(df: pd.DataFrame) -> pd.DataFrame:
             "Source",
             "Arena Cost",
             "Arena Score",
-            "Arena Score (50/50 Blend)",
+            "Arena Score (AQ Only)",
+            "Arena Score (Pres Only)",
             "Arena Score (AA Only)",
         ]
     ].copy()
 
     for col_s, col_sae in [
-        ("Arena Score", "SAE_AQ_Only"),
-        ("Arena Score (50/50 Blend)", "SAE_Blend"),
+        ("Arena Score", "SAE_Pairwise_Avg"),
+        ("Arena Score (AQ Only)", "SAE_AQ_Only"),
+        ("Arena Score (Pres Only)", "SAE_Pres_Only"),
         ("Arena Score (AA Only)", "SAE_AA_Only"),
     ]:
         sc = df[col_s].values
@@ -1049,9 +1036,9 @@ def imputer_sensitivity_check(df: pd.DataFrame) -> pd.DataFrame:
         fit = fit_akaike_frontier(costs[po], sc[po])
         out[col_sae] = (sc - fit.predict(costs)).round(1)
 
-    for col_s in ["Arena Score", "Arena Score (50/50 Blend)", "Arena Score (AA Only)"]:
+    for col_s in ["Arena Score", "Arena Score (AQ Only)", "Arena Score (Pres Only)", "Arena Score (AA Only)"]:
         out[col_s] = out[col_s].round(1)
-    return out.sort_values("SAE_AQ_Only", ascending=False).reset_index(drop=True)
+    return out.sort_values("SAE_Pairwise_Avg", ascending=False).reset_index(drop=True)
 
 
 def main() -> None:
@@ -1127,6 +1114,8 @@ def main() -> None:
         "Effort",
         "AA Score",
         "Analytical_Quality_Elo",
+        "Presentation_Elo",
+        "Pairwise_Elo_Avg",
         "AA Cost",
         "Arena Cost",
         "Arena Score",
