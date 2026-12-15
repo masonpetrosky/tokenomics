@@ -26,7 +26,6 @@ from openpyxl.utils import get_column_letter
 import pandas as pd
 
 from analyze import (
-    DATA_PATH,
     MI_DRAWS,
     MI_SEED,
     MIFrontierResult,
@@ -36,6 +35,7 @@ from analyze import (
     evaluate_mi_frontier,
     fit_imputation_model,
     generate_mi_draws,
+    load_merged_dataset,
 )
 from frontier import AkaikeFrontier, compute_pareto_mask, fit_akaike_frontier
 
@@ -170,12 +170,13 @@ def save_main_chart(
         ("GPT-6.3 Astra", "medium", (-12, 14), "right"),
         ("GPT-6.3 Astra", "low", (12, -14), "left"),
         ("GPT-6.3 Astra", "high", (-12, 16), "right"),
-        ("GPT-6.3 Astra", "max", (12, -16), "left"),
+        ("GPT-6.3 Astra", "xhigh", (-10, 20), "right"),
+        ("GPT-6.3 Astra", "max", (-6, 18), "center"),
         ("Claude Fable 5.2", "max", (4, -24), "center"),
         ("Claude Fable 5.2", "high", (-10, 14), "right"),
-        ("Claude Fable 5.2", "medium", (18, 4), "left"),
-        ("Claude Opus 5.5", "xhigh", (-14, -18), "right"),
-        ("Gemini 4 Neon", "xhigh", (-12, 8), "right"),
+        ("Claude Fable 5.2", "medium", (14, -14), "left"),
+        ("Claude Opus 5.5", "xhigh", (-14, -14), "right"),
+        ("Gemini 4 Neon", "xhigh", (-12, 4), "right"),
         ("Gemini 4 Carbon", "high", (12, -2), "left"),
         ("Claude Sonnet 5.5", "max", (12, -14), "left"),
         ("GPT-6.1 Sol", "medium", (10, -14), "left"),
@@ -394,7 +395,7 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
                             cell.number_format = fmt
                 max_len = max(
                     len(str(col_name)),
-                    frame[col_name].astype(str).map(len).max() if len(frame) else 0,
+                    frame[col_name].fillna("").astype(str).map(len).max() if len(frame) else 0,
                 )
                 ws.column_dimensions[col_letter].width = min(max_len + 4, 56)
 
@@ -402,7 +403,7 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
 def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    df_raw = pd.read_excel(DATA_PATH, sheet_name="Sheet1")
+    df_raw = load_merged_dataset()
     df_all, imp_model = fit_imputation_model(df_raw, verbose=False)
     score_draws, cost_draws = generate_mi_draws(imp_model, n_draws=MI_DRAWS, seed=MI_SEED)
 

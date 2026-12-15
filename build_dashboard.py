@@ -14,7 +14,6 @@ import numpy as np
 import pandas as pd
 
 from analyze import (
-    DATA_PATH,
     MI_DRAWS,
     MI_SEED,
     MIN_WIN_RATE,
@@ -24,6 +23,7 @@ from analyze import (
     evaluate_mi_frontier,
     fit_imputation_model,
     generate_mi_draws,
+    load_merged_dataset,
 )
 from analyze_subscriptions import SUBSIDY_PATH, match_subsidy
 
@@ -93,7 +93,7 @@ def build_mi_preset_payload(
 
 def main() -> None:
     OUT_HTML.parent.mkdir(parents=True, exist_ok=True)
-    df_raw = pd.read_excel(DATA_PATH, sheet_name="Sheet1")
+    df_raw = load_merged_dataset()
     df_all, imp_model = fit_imputation_model(df_raw, verbose=False)
     score_draws, cost_draws = generate_mi_draws(imp_model, n_draws=MI_DRAWS, seed=MI_SEED)
     sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
@@ -124,6 +124,9 @@ def main() -> None:
                 "effort": str(r["Effort"]),
                 "api_cost": round(float(r["Arena Cost"]), 6),
                 "score": round(float(r["Arena Score"]), 2),
+                "score_aa": round(float(r["Arena Score (AA Only)"]), 2),
+                "score_aq": round(float(r["Arena Score (AQ Only)"]), 2),
+                "anchor_score": round(float(r["Anchor_Score"]), 2),
                 "se": round(float(r["Score_SE"]), 1),
                 "cost_lse": round(float(r["Cost_Log_SE"]), 4),
                 "source": str(r["Source"]),
@@ -266,6 +269,33 @@ def main() -> None:
     .reset-btn:hover {{ background: #f1f5f9; border-color: #94a3b8; color: #0f172a; }}
     .toggles {{ display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; font-size: 0.86rem; }}
     .toggles label {{ display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }}
+    .imp-bar {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.85rem 1.4rem;
+      align-items: center;
+      margin-top: 0.8rem;
+      padding-top: 0.8rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.84rem;
+    }}
+    .imp-bar select {{
+      padding: 0.35rem 0.6rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      background: #ffffff;
+      color: var(--text);
+      font-size: 0.83rem;
+      font-weight: 600;
+    }}
+    .imp-slider {{
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      font-weight: 600;
+      color: #334155;
+    }}
+    .imp-slider input[type="range"] {{ width: 150px; accent-color: var(--accent); }}
     .sliders-grid {{
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -385,7 +415,7 @@ def main() -> None:
     <div class="wrap">
       <div>
         <h1>Tokenomics: Interactive LLM Value Explorer</h1>
-        <p>Arena Score vs. Cost across {n_total} active frontier-class configs (≥{elo_cutoff:.0f} Elo / ≥{MIN_WIN_RATE*100:.0f}% win rate vs. #1 at {top_score:.0f}, superseded generations excluded) — Rubin MI (M={MI_DRAWS:,}), Akaike-averaged frontiers, and subscription subsidies</p>
+        <p>Arena Score vs. Cost across {n_total} active frontier-class configs (≥{elo_cutoff:.0f} Elo / ≥{MIN_WIN_RATE*100:.0f}% win rate vs. #1 at {top_score:.0f}, superseded generations excluded) — 50/50 AA Index + AA-Briefcase Analytical Quality FE, Student-t Rubin MI (M={MI_DRAWS:,}), and Akaike-averaged frontiers</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -411,6 +441,22 @@ def main() -> None:
           <label><input type="checkbox" class="prov-chk" value="OpenAI" checked /> OpenAI</label>
           <label id="otherProvWrap"><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
           <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
+        </div>
+      </div>
+
+      <div class="imp-bar">
+        <label style="display:inline-flex;align-items:center;gap:0.45rem;font-weight:600;color:#334155;">
+          Score Imputer:
+          <select id="imputerMode">
+            <option value="composite" selected>50/50 Blend: AA Index + Analytical Quality Elo (Default MI)</option>
+            <option value="aa">Full AA Intelligence Index Only</option>
+            <option value="aq">AA-Briefcase Analytical Quality Elo Only</option>
+          </select>
+        </label>
+        <div class="imp-slider" title="Scales the extrapolated within-model effort slope relative to the fitted FE estimate (1.00x = empirical FE)">
+          <span>Effort-Scaling Slope (β):</span>
+          <input type="range" id="slopeMult" min="0.60" max="1.50" step="0.05" value="1.00" />
+          <span id="val_slopeMult">1.00x</span>
         </div>
       </div>
 
@@ -570,8 +616,9 @@ def main() -> None:
       }});
     }}
 
-    function isDefaultPreset(obsOnly, activeProvs, subs) {{
+    function isDefaultPreset(obsOnly, activeProvs, subs, impMode, slopeMult) {{
       if (obsOnly) return false;
+      if (impMode !== "composite" || Math.abs(slopeMult - 1.0) > 0.005) return false;
       const reqProvs = currentMode.startsWith("sub")
         ? ["Anthropic", "Google", "OpenAI"]
         : ["Anthropic", "Google", "OpenAI", "Other"];
@@ -718,6 +765,8 @@ def main() -> None:
     function recompute() {{
       const obsOnly = document.getElementById("obsOnly").checked;
       const showSE = document.getElementById("showSE").checked;
+      const impMode = document.getElementById("imputerMode").value;
+      const slopeMult = parseFloat(document.getElementById("slopeMult").value);
       const activeProvs = new Set(
         Array.from(document.querySelectorAll(".prov-chk:checked")).map(c => c.value)
       );
@@ -725,7 +774,7 @@ def main() -> None:
       document.getElementById("obsOnlyLabel").textContent = `Observed Only (n=${{isSub ? N_OBS_SUB : N_OBS_API}})`;
       document.getElementById("otherProvWrap").classList.toggle("hidden", isSub);
       const subs = getSliderSubs();
-      const useMI = isDefaultPreset(obsOnly, activeProvs, subs);
+      const useMI = isDefaultPreset(obsOnly, activeProvs, subs, impMode, slopeMult);
       currentIsMI = useMI;
 
       let rows = RAW_DATA.filter(r => {{
@@ -740,7 +789,14 @@ def main() -> None:
           mult = subs[r.family] || 1.0;
           eff_cost = r.api_cost / mult;
         }}
-        return {{ ...r, eff_cost, mult }};
+        let baseScore = r.score;
+        if (impMode === "aa") baseScore = r.score_aa;
+        else if (impMode === "aq") baseScore = r.score_aq;
+        let adjScore = baseScore;
+        if (r.source === "Extrapolated") {{
+          adjScore = r.anchor_score + slopeMult * (baseScore - r.anchor_score);
+        }}
+        return {{ ...r, score: adjScore, eff_cost, mult }};
       }});
 
       if (rows.length === 0) {{
@@ -1138,6 +1194,11 @@ def main() -> None:
 
     document.getElementById("obsOnly").addEventListener("change", recompute);
     document.getElementById("showSE").addEventListener("change", recompute);
+    document.getElementById("imputerMode").addEventListener("change", recompute);
+    document.getElementById("slopeMult").addEventListener("input", e => {{
+      document.getElementById("val_slopeMult").textContent = parseFloat(e.target.value).toFixed(2) + "x";
+      recompute();
+    }});
     document.querySelectorAll(".prov-chk").forEach(chk => chk.addEventListener("change", recompute));
     document.getElementById("searchBox").addEventListener("input", renderTable);
     document.querySelectorAll("th.sortable").forEach(th => {{
@@ -1153,6 +1214,9 @@ def main() -> None:
     document.getElementById("resetBtn").addEventListener("click", () => {{
       document.getElementById("obsOnly").checked = false;
       document.getElementById("showSE").checked = false;
+      document.getElementById("imputerMode").value = "composite";
+      document.getElementById("slopeMult").value = 1.0;
+      document.getElementById("val_slopeMult").textContent = "1.00x";
       document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
       document.getElementById("searchBox").value = "";
       sortKey = "rank";

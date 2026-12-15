@@ -1,0 +1,101 @@
+Model,Effort,AA_Display_Name,AA_Briefcase_Elo,AA_Briefcase_Cost,Rubric_Pass_Rate,Analytical_Quality_Elo,Presentation_Elo
+Claude Fable 5.2,max,"Claude Fable 5.2 (Max, Default Fallback)",1776,,66.1%,1985,1708
+Claude Fable 5.2,xhigh,"Claude Fable 5.2 (Xhigh, Default Fallback)",1731,,65.2%,1899,1663
+Claude Fable 5.2,high,"Claude Fable 5.2 (High, Default Fallback)",1673,,62.9%,1822,1618
+Claude Fable 5.2,medium,"Claude Fable 5.2 (Medium, Default Fallback)",1618,,61.0%,1770,1535
+Claude Fable 5.2,low,"Claude Fable 5.2 (Low, Default Fallback)",1559,,56.9%,1714,1494
+GPT-6.3 Astra,persistent,GPT-6.3 Astra (Persistent),1734,,62.6%,1840,1795
+GPT-6.3 Astra,max,GPT-6.3 Astra (Max),1753,,65.1%,1835,1804
+GPT-6.3 Astra,xhigh,GPT-6.3 Astra (Xhigh),1690,,59.9%,1785,1748
+GPT-6.3 Astra,high,GPT-6.3 Astra (High),1643,,60.6%,1724,1674
+GPT-6.3 Astra,medium,GPT-6.3 Astra (Medium),1486,,51.4%,1561,1505
+GPT-6.3 Astra,low,GPT-6.3 Astra (Low),1168,,36.2%,1177,1165
+Claude Opus 5.5,max,"Claude Opus 5.5 (Max, Default Fallback)",1790,,61.2%,2099,1721
+Claude Opus 5.5,xhigh,"Claude Opus 5.5 (Xhigh, Default Fallback)",1753,,60.6%,2055,1648
+Claude Opus 5.5,high,"Claude Opus 5.5 (High, Default Fallback)",1675,,58.9%,1940,1561
+Claude Opus 5.5,medium,"Claude Opus 5.5 (Medium, Default Fallback)",1612,,57.0%,1836,1506
+Claude Opus 5.5,low,"Claude Opus 5.5 (Low, Default Fallback)",1276,,42.5%,1421,1152
+Claude Sonnet 5.5,max,"Claude Sonnet 5.5 (Max, Default Fallback)",1805,,65.2%,2067,1722
+Claude Sonnet 5.5,xhigh,"Claude Sonnet 5.5 (Xhigh, Default Fallback)",1730,,62.2%,1979,1642
+Claude Sonnet 5.5,high,"Claude Sonnet 5.5 (High, Default Fallback)",1628,,60.2%,1851,1492
+Claude Sonnet 5.5,medium,"Claude Sonnet 5.5 (Medium, Default Fallback)",1433,,50.9%,1622,1297
+Claude Sonnet 5.5,low,"Claude Sonnet 5.5 (Low, Default Fallback)",1268,,41.7%,1427,1128
+Gemini 4 Neon,xhigh,Gemini 4 Neon (Xhigh),1692,,62.0%,1733,1765
+Gemini 4 Neon,high,Gemini 4 Neon (High),1628,,58.2%,1627,1754
+Gemini 4 Neon,medium,Gemini 4 Neon (Medium),1517,,53.2%,1454,1679
+Gemini 4 Neon,low,Gemini 4 Neon (Low),1291,,39.0%,1154,1500
+Gemini 4 Carbon,high,Gemini 4 Carbon (High),1611,,61.8%,1672,1601
+Gemini 4 Carbon,medium,Gemini 4 Carbon (Medium),1602,,62.3%,1635,1588
+Gemini 4 Carbon,low,Gemini 4 Carbon (Low),1567,,60.1%,1579,1586
+Gemini 4 Hydrogen,xhigh,Gemini 4 Hydrogen (Xhigh),1562,,56.0%,1594,1620
+Gemini 4 Hydrogen,high,Gemini 4 Hydrogen (High),1496,,52.4%,1466,1592
+Gemini 4 Hydrogen,medium,Gemini 4 Hydrogen (Medium),1295,,42.6%,1175,1450
+Gemini 4 Hydrogen,low,Gemini 4 Hydrogen (Low),947,,22.2%,745,1157
+GPT-6.1 Sol,max,GPT-6.1 Sol (Max),1555,,55.7%,1750,1471
+GPT-6.1 Sol,xhigh,GPT-6.1 Sol (Xhigh),1504,,51.6%,1682,1446
+GPT-6.1 Sol,high,GPT-6.1 Sol (High),1469,,49.1%,1641,1399
+GPT-6.1 Sol,medium,GPT-6.1 Sol (Medium),1360,,44.0%,1529,1272
+GPT-6.1 Sol,low,GPT-6.1 Sol (Low),1115,,33.3%,1242,983
+GPT-6.1 Terra,max,GPT-6.1 Terra (Max),1396,,42.4%,1477,1464
+GPT-6.1 Terra,xhigh,GPT-6.1 Terra (Xhigh),1332,,40.8%,1378,1372
+GPT-6.1 Terra,high,GPT-6.1 Terra (High),1264,,37.7%,1296,1309
+GPT-6.1 Terra,medium,GPT-6.1 Terra (Medium),1193,,33.6%,1221,1258
+GPT-6.1 Terra,non-reasoning,GPT-6.1 Terra (Non-reasoning),1223,,36.5%,1265,1243
+GPT-6.1 Terra,low,GPT-6.1 Terra (Low),1031,,28.1%,1009,1068
+GPT-6 Luna,max,GPT-6 Luna (Max),1335,,41.2%,1369,1396
+GPT-6 Luna,xhigh,GPT-6 Luna (Xhigh),1233,,33.6%,1247,1332
+GPT-6 Luna,high,GPT-6 Luna (High),1183,,31.8%,1166,1296
+GPT-6 Luna,medium,GPT-6 Luna (Medium),1096,,28.1%,1061,1191
+GPT-6 Luna,low,GPT-6 Luna (Low),744,,14.4%,659,779
+GPT-6 Luna,non-reasoning,GPT-6 Luna (Non-reasoning),906,,21.3%,889,919
+GPT-6 Astra,max,GPT-6 Astra (Max),1567,,52.0%,1733,1568
+GPT-6 Astra,xhigh,GPT-6 Astra (Xhigh),1542,,52.3%,1688,1531
+GPT-6 Astra,high,GPT-6 Astra (High),1503,,50.8%,1657,1477
+GPT-6 Astra,medium,GPT-6 Astra (Medium),1460,,47.5%,1629,1420
+GPT-6 Astra,low,GPT-6 Astra (Low),1255,,40.2%,1391,1160
+Claude Fable 5.1,max,"Claude Fable 5.1 (Max, Default Fallback)",1664,,61.5%,1936,1497
+Claude Fable 5.1,xhigh,"Claude Fable 5.1 (Xhigh, Default Fallback)",1645,,60.6%,1890,1486
+Claude Fable 5.1,high,"Claude Fable 5.1 (High, Default Fallback)",1574,,57.2%,1807,1421
+Claude Fable 5.1,medium,"Claude Fable 5.1 (Medium, Default Fallback)",1520,,56.1%,1744,1346
+Claude Fable 5.1,low,"Claude Fable 5.1 (Low, Default Fallback)",1475,,55.4%,1689,1288
+GPT-6.2 Astra,max,GPT-6.2 Astra (Max),1637,,59.2%,1727,1657
+GPT-6.2 Astra,xhigh,GPT-6.2 Astra (Xhigh),1589,,56.4%,1666,1615
+GPT-6.2 Astra,high,GPT-6.2 Astra (High),1562,,55.5%,1654,1576
+GPT-6.2 Astra,medium,GPT-6.2 Astra (Medium),1406,,47.7%,1474,1405
+GPT-6.2 Astra,low,GPT-6.2 Astra (Low),1039,,31.3%,1031,1007
+Gemini 4 Argon,high,Gemini 4 Argon (High),1481,,64.6%,1538,1306
+Gemini 4 Argon,medium,Gemini 4 Argon (Medium),1464,,62.6%,1513,1286
+GPT-6.2 Sol,max,GPT-6.2 Sol (Max),1607,,52.7%,1699,1698
+GPT-6.2 Sol,xhigh,GPT-6.2 Sol (Xhigh),1570,,51.8%,1669,1651
+GPT-6.2 Sol,high,GPT-6.2 Sol (High),1536,,49.9%,1639,1594
+GPT-6.2 Sol,medium,GPT-6.2 Sol (Medium),1492,,48.2%,1612,1533
+GPT-6.2 Sol,low,GPT-6.2 Sol (Low),1230,,36.9%,1313,1208
+MiniMax-M4,none given,,,,,,
+Claude Opus 5,max,Claude Opus 5 (Max),1649,,57.2%,1878,1575
+GPT-6 Sol,max,GPT-6 Sol (Max),1468,,46.3%,1590,1510
+GLM-5.4,max,GLM-5.4 (Max),1653,,53.1%,1961,1566
+Gemini 3.8 Flash,high,Gemini 3.8 Flash (High),1205,,42.1%,1133,1236
+Gemini 3.8 Flash,medium,Gemini 3.8 Flash (Medium),1183,,41.1%,1102,1201
+Grok 4.7,xhigh,Grok 4.7 (Xhigh),1630,,55.4%,1906,1507
+Grok 4.7,high,Grok 4.7 (High),1624,,55.0%,1893,1518
+Grok 4.7,low,Grok 4.7 (Low),1489,,49.3%,1710,1403
+Muse Spark 1.3,max,Muse Spark 1.3 (Max),1581,,58.7%,1699,1525
+Muse Wonder,max,Muse Wonder (Max),1659,,61.2%,1962,1476
+Muse Wonder,high,Muse Wonder (High),1606,,57.5%,1865,1452
+Inkling 2 Small,none given,Inkling 2 Small,1527,,50.2%,1634,1564
+Claude Haiku 5.5,max,Claude Haiku 5.5 (Max),1568,,52.3%,1872,1434
+Claude Haiku 5.5,xhigh,Claude Haiku 5.5 (Xhigh),1516,,51.4%,1776,1389
+Claude Haiku 5.5,high,Claude Haiku 5.5 (High),1434,,47.0%,1672,1304
+Claude Haiku 5.5,medium,Claude Haiku 5.5 (Medium),1361,,44.9%,1569,1222
+Claude Haiku 5.5,low,Claude Haiku 5.5 (Low),1109,,33.8%,1215,995
+DeepSeek V4.1 Flash 1017,max,DeepSeek V4.1 Flash 1017 (Max),1570,,47.5%,1766,1602
+DeepSeek V4.1 Flash 1017,high,DeepSeek V4.1 Flash 1017 (High),1410,,41.9%,1400,1588
+DeepSeek V4.1 Flash 1017,non-reasoning,DeepSeek V4.1 Flash 1017 (Non-reasoning),1428,,44.8%,1506,1466
+MiMo-V2.6-Pro,none given,MiMo-V2.6-Pro,1509,,54.7%,1766,1310
+Grok 4.6,xhigh,Grok 4.6 (Xhigh),1535,,53.8%,1632,1535
+Amazon Ergo,none given,Amazon Ergo,1629,,50.4%,1892,1616
+Muse Ember,max,Muse Ember (Max),1515,,53.6%,1692,1426
+Muse Ember,xhigh,Muse Ember (Xhigh),1520,,56.9%,1656,1416
+GLM-5.3,max,GLM-5.3 (Max),1494,,51.3%,1731,1350
+GLM-5.3,low,GLM-5.3 (Low),1188,,37.7%,1310,1067
+Muse Ember 1.1,max,Muse Ember 1.1 (Max),1568,,58.4%,1728,1481
