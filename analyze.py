@@ -1,8 +1,8 @@
 """
 Tokenomics: Arena Score vs. Arena Cost Value Analysis.
 
-Reproduces the full 100-configuration dataset (38 observed Arena rows + 62 imputed
-rows from Artificial Analysis benchmarks) using:
+Combines observed Arena results with estimates from Artificial Analysis
+benchmarks for all 100 configurations using:
   1. Pure Elo-to-Elo Within-Model Fixed Effects (FE) on the 50/50 average of
      AA-Briefcase `Analytical_Quality_Elo` and `Presentation_Elo` (the two pairwise
      Briefcase Elos, excluding noisy rubric pass rate), calibrated on non-micro-model
@@ -1133,9 +1133,9 @@ def main() -> None:
         "Source",
         "Pareto",
     ]
-    # Preserve full float precision on Arena Cost & Arena Score so downstream scripts read exact values
+    # Subscription ranks and provider means use the unrounded API residuals.
     out_df = ranked[out_cols].copy()
-    for col in ["Score_SE", "Expected Score", "Score Above Expected", "SAE_SD", "SAE_CI_Low", "SAE_CI_High"]:
+    for col in ["Score_SE", "Expected Score", "SAE_SD", "SAE_CI_Low", "SAE_CI_High"]:
         out_df[col] = out_df[col].round(1)
     out_df["Cost_Log_SE"] = out_df["Cost_Log_SE"].round(4)
     out_df["P_Pareto"] = out_df["P_Pareto"].round(4)
