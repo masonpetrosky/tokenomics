@@ -1,20 +1,22 @@
 # Subscription-Adjusted Tokenomics (≥20% Win Rate Cohort): Per-Model Value Under SemiAnalysis Subsidies
 
-A companion analysis to the [API-cost study](README.md) evaluating all **31 active frontier-class Anthropic, Google, and OpenAI model/effort configurations** meeting the dynamic **≥20% implied Elo win-rate threshold vs. the current #1 model** ($S \ge 1431 - 400\log_{10}(4) = 1190.2$ Elo, excluding superseded older generations `Claude Fable 5.1`, `Claude Opus 5`, `Gemini 4 Argon`, `GPT-6 Astra`, and `GPT-6.2 Astra`; retaining `GPT-6.1 Sol` because it outscores `GPT-6.2 Sol`) under **SemiAnalysis's measured monthly API-value-to-price subsidy multiples** (*"Every Plan, Every Model"*, plus `GPT-6.3 Astra` at `3×` the `GPT-6.2 Astra` OpenAI subsidy) using full floating-point costs, **50/50 AA-Briefcase `Analytical_Quality_Elo` + `Presentation_Elo`** Elo-to-Elo imputation, shared **$M = 1{,}000$ Student-$t$ Rubin Multiple Imputation draws**, and **Akaike-weighted ($\text{AIC}_c$) monotone-concave frontier averaging**.
+The **[December 15, 2026 Agent Arena Index](https://arena.ai/leaderboard/agent)** puts Claude Fable 5.2 (max) first at **1,433**. All **32 active configurations** in the [API analysis](README.md) are from Anthropic, Google or OpenAI and qualify for this comparison at the **1,192.2 Elo** cutoff. Arena measures 12 directly. The other 20 use estimates from the same 50/50 AA-Briefcase model as the API analysis.
+
+**Claude Opus 5.5 (max)** leads at `$20/month`. **GPT-6.3 Astra (xhigh)** leads at `$100` and `$200` under the existing assumption that its subsidy is three times GPT-6.2 Astra’s. Astra xhigh is estimated, and its lead over Gemini 4 Neon (high) at `$200` is just 0.9 Elo.
 
 > **Interactive Explorer:** Test `$20/mo`, `$100/mo`, `$200/mo`, inspect 95% MI CIs & `P(Pareto)`, switch Score Imputers or Effort-Scaling Slope ($\beta$), or drag custom subsidy sliders live at [**masonpetrosky.github.io/tokenomics**](https://masonpetrosky.github.io/tokenomics/).
 
-![Subscription-Adjusted Arena Score vs. Cost (≥1190 Elo / ≥20% Win Rate)](outputs/subscription_score_vs_cost_ranking.png)
+![Subscription-Adjusted Arena Score vs. Cost (≥1192.2 Elo / ≥20% Win Rate)](outputs/subscription_score_vs_cost_ranking.png)
 
 ## Summary
 
-Normalizing each provider to the **`$100/month` power-user tier** (`Claude Max $100`, `Google AI Ultra 5x $100`, `ChatGPT Pro 100 $100`) and defining each model's **Effective Subscription Cost** (representing the 100% monthly cap-utilization lower bound) as:
+Effective cost per task assumes full use of the monthly cap at the workload mix used by SemiAnalysis. The calculation divides the API cost per Arena task by the model’s subsidy multiple for the selected tier.
 
 $$\text{Sub-Adjusted Arena Cost} = \frac{\text{API Arena Cost}}{\text{Subscription Subsidy Multiple}}$$
 
-each subscription tier is evaluated across the **exact same $M = 1{,}000$ correlated Student-$t$ Rubin MI draws** as [`analyze.py`](analyze.py) on the dynamic **≥20% win-rate cohort** (≥1190.2 Elo today).
+The three tiers share the [API analysis](README.md) cohort and 1,000 correlated Student-$t$ imputation draws. Each tier gets its own Akaike-weighted frontier. The subscription multipliers have not changed.
 
-On the `$100/mo` tier (averaging **6.2 Pareto configs** per draw, **7** on point estimates; mean frontier $\text{RMSE} = 23.5$ Elo, point $\text{RMSE} = 16.2$ Elo, $R^2 = 0.8448$), **Semi-Log** ($1432.2 + 25.3\ln C$) carries **`99.4%`** mean MI Akaike weight (`Box-Cox` `0.3%`, `Shifted Log` `0.3%`).
+At **`$100/month`**, 11 configurations lie on the point-estimate Pareto frontier. The semi-log fit is $1442.0 + 40.9\ln C$ with $R^2 = 0.9696$ and RMSE of 8.52 Elo. The simulations average 8.9 Pareto configurations and 22.8 Elo RMSE. The top two estimated configurations are GPT-6.3 Astra at xhigh and high effort. Its observed max setting ranks fourth, at `$0.0805` per task and 2.4 Elo below the fitted frontier.
 
 ### Per-Model Subscription Subsidy Multiples (Source: **SemiAnalysis** + `GPT-6.3 Astra` 3× Astra Update)
 
@@ -37,13 +39,13 @@ Monthly API value of each plan's usage limit as a multiple of its price ([`data/
 
 ## Tier Sensitivity: `$20/mo` vs. `$100/mo` vs. `$200/mo`
 
-![Subscription Tier Sensitivity (≥1190 Elo): Top 10 Models across $20, $100, and $200 tiers](outputs/subscription_tier_comparison.png)
+![Subscription Tier Sensitivity (≥1192.2 Elo): Top 10 Models across $20, $100, and $200 tiers](outputs/subscription_tier_comparison.png)
 
-| Tier | Mean MI $\text{AIC}_c$ Weights (RMSE) | Key Takeaway | #1 Model vs. Tier Frontier | Frontier Runners-Up |
-| --- | --- | --- | --- | --- |
-| **`$20/mo`** | **Semi-Log `94.6%`** / Box-Cox `2.7%` / Shifted Log `2.7%` (`37.1` Elo) | `GPT-6.3 Astra` (`22.5×` via Plus Work/Codex) sweeps `#1–#3` (`xhigh` `+42.9`, `max` `+37.0`, `high` `+29.1`), ahead of `Claude Opus 5.5` (`58.9×`), while `Claude Fable 5.2` remains excluded (`1.0×`) | **`GPT-6.3 Astra (xhigh)`** (`+42.9 ± 23.2`) | `GPT-6.3 Astra (max)` (`+37.0 ± 19.2`), `GPT-6.3 Astra (high)` (`+29.1 ± 22.6`) |
-| **`$100/mo`** | **Semi-Log `99.4%`** / Box-Cox `0.3%` / Shifted Log `0.3%` (`23.5` Elo) | `GPT-6.3 Astra` (`52.8×`) sweeps `#1–#5` (`xhigh` `+24.1`, `max` `+14.9`, `high` `+12.0`, `persistent` `-18.9`, `medium` `-21.0`), followed closely by `Claude Fable 5.2 (max/medium/xhigh)` (`-21.3` to `-22.9`) | **`GPT-6.3 Astra (xhigh)`** (`+24.1 ± 21.7`) | `GPT-6.3 Astra (max)` (`+14.9 ± 20.2`), `GPT-6.3 Astra (high)` (`+12.0 ± 20.9`) |
-| **`$200/mo`** | **Semi-Log `98.7%`** / Box-Cox `0.6%` / Shifted Log `0.6%` (`24.5` Elo) | `GPT-6.3 Astra` (`53.1×`) sweeps `#1–#5` (`xhigh` `+27.1`, `max` `+16.6`, `high` `+15.5`, `medium` `-16.5`, `persistent` `-18.7`) | **`GPT-6.3 Astra (xhigh)`** (`+27.1 ± 21.7`) | `GPT-6.3 Astra (max)` (`+16.6 ± 19.5`), `GPT-6.3 Astra (high)` (`+15.5 ± 20.7`) |
+| Tier | Mean weights (semi-log / Box-Cox / shifted log) | Mean RMSE | First by MI Elo vs. frontier (±1 SD) | Second | Third |
+| --- | --- | ---: | --- | --- | --- |
+| **`$20/mo`** | 91.1% / 4.5% / 4.5% | 31.6 | **Claude Opus 5.5 (max)** +40.2 ± 16.0 | Claude Opus 5.5 (xhigh) +28.1 | Gemini 4 Neon (xhigh) +19.5 |
+| **`$100/mo`** | 93.8% / 3.1% / 3.1% | 22.8 | **GPT-6.3 Astra (xhigh)** +18.7 ± 24.5 | GPT-6.3 Astra (high) +11.6 | Claude Fable 5.2 (medium) +0.8 |
+| **`$200/mo`** | 91.9% / 4.0% / 4.1% | 23.5 | **GPT-6.3 Astra (xhigh)** +12.8 ± 27.6 | Gemini 4 Neon (high) +11.9 | Gemini 4 Neon (xhigh) +6.7 |
 
 ---
 
@@ -51,52 +53,53 @@ Monthly API value of each plan's usage limit as a multiple of its price ([`data/
 
 | Provider | Configs | API Mean vs. Frontier | Sub Mean vs. Frontier | Sub Median vs. Frontier | Sub Max vs. Frontier |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Anthropic** | 12 | -59.8 | **-56.5** | -34.6 | -21.3 |
-| **OpenAI** | 11 | -33.3 | **-65.1** | -115.4 | +24.1 |
-| **Google** | 8 | -48.2 | **-90.4** | -98.6 | -60.7 |
+| **Anthropic** | 12 | -53.6 | **-30.5** | -22.6 | +0.8 |
+| **OpenAI** | 11 | -51.6 | **-45.9** | -70.1 | +18.7 |
+| **Google** | 9 | -36.8 | **-57.3** | -60.4 | -14.2 |
 
 ---
 
-## Full Subscription-Adjusted Ranking (All 31 Active Configurations ≥1190.2 Elo, `$100/mo` Tier)
+## Full Subscription-Adjusted Ranking (All 32 Active Configurations ≥1192.2 Elo, `$100/mo` Tier)
 
 `Δ Rank` is the rank change moving from the 3-provider API Rubin MI ranking to the `$100/mo` subscription Rubin MI ranking (`+` = improved under subscription pricing). Complete workbook (sheets: `Ranking`, `Pareto Frontier`, `Tier Comparison`, `Provider Summary`, `Subsidy Multipliers`): [`outputs/subscription_model_ranking.xlsx`](outputs/subscription_model_ranking.xlsx).
 
 <details open>
-<summary>All 31 active frontier-class (≥20% win rate / ≥1190.2 Elo) configurations ranked relative to the Rubin MI Subscription Frontier</summary>
+<summary>All 32 active frontier-class (≥20% win rate / ≥1192.2 Elo) configurations ranked relative to the Rubin MI Subscription Frontier</summary>
 
 | Sub Rank | Δ Rank | Model | Effort | API Cost | Subsidy | Sub Cost | Arena Score | MI Expected | MI Elo vs. Frontier | 95% MI CI | P(Pareto) | Source |
 | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 1 | +3 | **GPT-6.3 Astra** | xhigh | $1.92 | 52.8x | $0.0364 | 1368.6 | 1346.7 | **+24.1** | [-13.4, +70.4] | 81.8% | Extrap |
-| 2 | +5 | **GPT-6.3 Astra** | max | $4.00 | 52.8x | $0.0758 | 1385 | 1370.1 | **+14.9** | [-24.3, +52.5] | 69.0% | Obs |
-| 3 | 0 | **GPT-6.3 Astra** | high | $1.41 | 52.8x | $0.0267 | 1347.7 | 1336.2 | **+12.0** | [-25.1, +61.4] | 92.0% | Extrap |
-| 4 | +25 | **GPT-6.3 Astra** | persistent | $10.94 | 52.8x | $0.2072 | 1384.4 | 1403.8 | **-18.9** | [-79.5, +18.2] | 38.1% | Extrap |
-| 5 | 0 | **GPT-6.3 Astra** | medium | $0.78 | 52.8x | $0.0147 | 1296.4 | 1316.9 | **-21.0** | [-53.5, +27.7] | 99.4% | Extrap |
-| 6 | +8 | **Claude Fable 5.2** | max | $10.99 | 12.3x | $0.8935 | 1431 | 1452.3 | **-21.3** | [-93.4, +6.5] | 74.0% | Obs |
-| 7 | -6 | **Claude Fable 5.2** | medium | $1.88 | 12.3x | $0.1525 | 1371.0 | 1393.1 | **-22.8** | [-86.1, +22.3] | 21.6% | Extrap |
-| 8 | +1 | **Claude Fable 5.2** | xhigh | $6.47 | 12.3x | $0.5263 | 1410.7 | 1434.1 | **-22.9** | [-79.2, +10.0] | 59.1% | Extrap |
-| 9 | -3 | **Claude Fable 5.2** | high | $4.14 | 12.3x | $0.3368 | 1391.9 | 1419.4 | **-28.7** | [-83.6, +8.2] | 37.0% | Extrap |
-| 10 | +18 | **Claude Opus 5.5** | max | $7.93 | 57.3x | $0.1384 | 1361 | 1390.2 | **-29.2** | [-71.0, -0.3] | 0.0% | Obs |
-| 11 | -9 | **Claude Fable 5.2** | low | $1.56 | 12.3x | $0.1267 | 1356.0 | 1387.2 | **-31.1** | [-91.7, +17.4] | 11.9% | Extrap |
-| 12 | +12 | **Claude Opus 5.5** | xhigh | $4.47 | 57.3x | $0.0781 | 1332.4 | 1371.1 | **-38.1** | [-95.6, +17.2] | 4.2% | Interp |
-| 13 | +4 | **Gemini 4 Neon** | xhigh | $2.56 | 26.1x | $0.0981 | 1318 | 1378.7 | **-60.7** | [-100.6, -27.0] | 0.0% | Obs |
-| 14 | -3 | **Gemini 4 Neon** | high | $1.56 | 26.1x | $0.0598 | 1299.9 | 1362.5 | **-62.2** | [-116.5, -0.5] | 1.1% | Extrap |
-| 15 | +10 | **Claude Opus 5.5** | high | $2.38 | 57.3x | $0.0415 | 1283 | 1350.1 | **-67.1** | [-113.5, -19.0] | 0.7% | Obs |
-| 16 | -8 | **Gemini 4 Neon** | medium | $0.84 | 26.1x | $0.0323 | 1261.5 | 1342.1 | **-80.8** | [-137.0, -14.4] | 3.7% | Extrap |
-| 17 | +9 | **Claude Opus 5.5** | medium | $1.74 | 57.3x | $0.0303 | 1258.4 | 1339.6 | **-82.1** | [-151.4, -12.7] | 5.4% | Extrap |
-| 18 | +4 | **Gemini 4 Hydrogen** | xhigh | $1.52 | 26.1x | $0.0582 | 1266 | 1361.4 | **-95.4** | [-138.1, -53.4] | 0.0% | Obs |
-| 19 | -3 | **Gemini 4 Carbon** | high | $2.23 | 8.7x | $0.2563 | 1309 | 1410.7 | **-101.7** | [-149.2, -79.8] | 0.0% | Obs |
-| 20 | -7 | **Gemini 4 Carbon** | medium | $1.92 | 8.7x | $0.2209 | 1301.3 | 1405.7 | **-103.7** | [-165.2, -47.0] | 0.0% | Extrap |
-| 21 | -3 | **Gemini 4 Hydrogen** | high | $0.94 | 26.1x | $0.0361 | 1241.9 | 1345.6 | **-104.1** | [-165.9, -36.0] | 1.3% | Extrap |
-| 22 | +8 | **Claude Sonnet 5.5** | xhigh | $2.24 | 42.1x | $0.0533 | 1251.9 | 1358.6 | **-106.1** | [-169.7, -49.4] | 0.0% | Interp |
-| 23 | +8 | **Claude Sonnet 5.5** | max | $4.91 | 42.1x | $0.1166 | 1276 | 1384.5 | **-108.5** | [-149.5, -77.2] | 0.0% | Obs |
-| 24 | -3 | **Gemini 4 Carbon** | low | $2.08 | 8.7x | $0.2391 | 1292.3 | 1408.2 | **-114.9** | [-180.0, -60.3] | 0.0% | Extrap |
-| 25 | -5 | **GPT-6.1 Terra** | max | $0.97 | 21.8x | $0.0445 | 1237 | 1352.4 | **-115.4** | [-160.5, -68.7] | 0.0% | Obs |
-| 26 | -7 | **GPT-6.1 Sol** | xhigh | $0.80 | 21.8x | $0.0365 | 1227.6 | 1345.8 | **-118.1** | [-182.7, -49.9] | 0.2% | Interp |
-| 27 | 0 | **Claude Sonnet 5.5** | high | $1.01 | 42.1x | $0.0240 | 1212 | 1331.8 | **-119.8** | [-172.5, -59.7] | 1.8% | Obs |
-| 28 | -13 | **GPT-6.1 Sol** | high | $0.66 | 21.8x | $0.0303 | 1219.6 | 1340.0 | **-120.6** | [-187.0, -51.5] | 0.8% | Interp |
-| 29 | -19 | **GPT-6.1 Terra** | xhigh | $0.43 | 21.8x | $0.0195 | 1203.5 | 1324.8 | **-121.0** | [-191.1, -47.3] | 16.2% | Interp |
-| 30 | -7 | **GPT-6.1 Sol** | max | $1.16 | 21.8x | $0.0532 | 1236 | 1358.4 | **-122.4** | [-166.0, -78.9] | 0.0% | Obs |
-| 31 | -19 | **GPT-6.1 Sol** | medium | $0.46 | 21.8x | $0.0211 | 1198 | 1327.6 | **-129.6** | [-183.5, -66.3] | 3.7% | Obs |
+| 1 | +7 | **GPT-6.3 Astra** | xhigh | $2.03 | 52.8x | $0.0385 | 1323.8 | 1307.5 | **+18.7** | [-30.8, +64.5] | 74.7% | Extrap |
+| 2 | +5 | **GPT-6.3 Astra** | high | $1.49 | 52.8x | $0.0282 | 1303.3 | 1292.0 | **+11.6** | [-31.8, +59.4] | 84.4% | Extrap |
+| 3 | -2 | **Claude Fable 5.2** | medium | $1.85 | 12.3x | $0.1504 | 1373.9 | 1372.0 | **+0.8** | [-53.5, +43.8] | 52.4% | Extrap |
+| 4 | +19 | **GPT-6.3 Astra** | max | $4.25 | 52.8x | $0.0805 | 1340 | 1342.4 | **-2.4** | [-46.7, +30.8] | 45.2% | Obs |
+| 5 | -3 | **Claude Fable 5.2** | low | $1.53 | 12.3x | $0.1248 | 1359.1 | 1363.3 | **-4.3** | [-64.1, +41.3] | 52.3% | Extrap |
+| 6 | +23 | **Claude Opus 5.5** | max | $7.91 | 57.3x | $0.1380 | 1361 | 1368.6 | **-7.6** | [-53.5, +20.3] | 46.0% | Obs |
+| 7 | +18 | **Claude Opus 5.5** | xhigh | $4.52 | 57.3x | $0.0789 | 1331.7 | 1341.3 | **-9.0** | [-67.9, +47.7] | 38.6% | Interp |
+| 8 | +3 | **GPT-6.3 Astra** | medium | $0.81 | 52.8x | $0.0154 | 1252.7 | 1263.3 | **-11.4** | [-52.0, +30.5] | 92.8% | Extrap |
+| 9 | -4 | **Gemini 4 Neon** | high | $1.55 | 26.1x | $0.0594 | 1313.2 | 1327.7 | **-14.2** | [-73.3, +42.8] | 29.4% | Extrap |
+| 10 | -7 | **Claude Fable 5.2** | high | $4.11 | 12.3x | $0.3342 | 1394.4 | 1410.8 | **-17.6** | [-70.0, +15.2] | 63.7% | Extrap |
+| 11 | -5 | **Claude Fable 5.2** | xhigh | $6.45 | 12.3x | $0.5241 | 1413.0 | 1432.5 | **-19.0** | [-81.2, +12.4] | 70.6% | Extrap |
+| 12 | 0 | **Gemini 4 Neon** | xhigh | $2.55 | 26.1x | $0.0977 | 1331 | 1351.8 | **-20.8** | [-66.3, +9.9] | 0.0% | Obs |
+| 13 | -9 | **Gemini 4 Neon** | medium | $0.83 | 26.1x | $0.0319 | 1275.4 | 1297.8 | **-22.8** | [-83.5, +29.0] | 29.9% | Extrap |
+| 14 | +1 | **Claude Fable 5.2** | max | $10.99 | 12.3x | $0.8935 | 1433 | 1459.3 | **-26.3** | [-105.4, +9.5] | 74.1% | Obs |
+| 15 | +12 | **Claude Opus 5.5** | high | $2.44 | 57.3x | $0.0426 | 1281 | 1311.5 | **-30.5** | [-83.1, +10.6] | 6.0% | Obs |
+| 16 | +12 | **Claude Opus 5.5** | medium | $1.78 | 57.3x | $0.0310 | 1256.8 | 1296.0 | **-40.4** | [-111.7, +23.7] | 18.7% | Extrap |
+| 17 | +15 | **GPT-6.3 Astra** | persistent | $11.72 | 52.8x | $0.2219 | 1339.4 | 1391.8 | **-51.8** | [-129.6, +3.7] | 7.9% | Extrap |
+| 18 | +4 | **Gemini 4 Hydrogen** | xhigh | $1.51 | 26.1x | $0.0579 | 1267 | 1326.4 | **-59.4** | [-107.7, -22.4] | 0.0% | Obs |
+| 19 | -1 | **Gemini 4 Hydrogen** | high | $0.93 | 26.1x | $0.0358 | 1243.2 | 1303.2 | **-60.4** | [-124.3, +3.3] | 5.8% | Extrap |
+| 20 | -10 | **Gemini 4 Neon** | low | $0.41 | 26.1x | $0.0158 | 1202.3 | 1263.2 | **-61.6** | [-137.7, +1.8] | 48.6% | Extrap |
+| 21 | +5 | **Claude Sonnet 5.5** | high | $1.00 | 42.1x | $0.0238 | 1218 | 1283.2 | **-65.2** | [-120.6, -15.2] | 8.7% | Obs |
+| 22 | +8 | **Claude Sonnet 5.5** | xhigh | $2.18 | 42.1x | $0.0518 | 1254.8 | 1321.2 | **-65.8** | [-130.6, -6.7] | 0.7% | Interp |
+| 23 | -14 | **GPT-6.1 Terra** | xhigh | $0.41 | 21.8x | $0.0190 | 1202.1 | 1272.6 | **-70.1** | [-143.7, -0.2] | 23.5% | Interp |
+| 24 | -7 | **GPT-6.1 Sol** | high | $0.65 | 21.8x | $0.0297 | 1218.1 | 1294.5 | **-76.7** | [-147.3, -10.6] | 4.3% | Interp |
+| 25 | -6 | **GPT-6.1 Sol** | xhigh | $0.79 | 21.8x | $0.0362 | 1225.8 | 1303.5 | **-77.6** | [-147.2, -9.1] | 1.5% | Interp |
+| 26 | -5 | **GPT-6.1 Terra** | max | $0.97 | 21.8x | $0.0445 | 1236 | 1313.7 | **-77.7** | [-129.3, -37.2] | 0.0% | Obs |
+| 27 | -14 | **GPT-6.1 Sol** | medium | $0.44 | 21.8x | $0.0202 | 1197 | 1275.4 | **-78.4** | [-136.0, -25.1] | 7.2% | Obs |
+| 28 | +3 | **Claude Sonnet 5.5** | max | $4.69 | 42.1x | $0.1114 | 1277 | 1358.2 | **-81.2** | [-126.0, -51.7] | 0.0% | Obs |
+| 29 | -15 | **Gemini 4 Carbon** | medium | $1.91 | 8.7x | $0.2197 | 1302.4 | 1391.0 | **-88.0** | [-160.7, -27.9] | 0.2% | Extrap |
+| 30 | -14 | **Gemini 4 Carbon** | high | $2.22 | 8.7x | $0.2552 | 1310 | 1398.4 | **-88.4** | [-143.5, -63.5] | 0.0% | Obs |
+| 31 | -7 | **GPT-6.1 Sol** | max | $1.18 | 21.8x | $0.0541 | 1234 | 1323.2 | **-89.2** | [-137.3, -51.0] | 0.0% | Obs |
+| 32 | -12 | **Gemini 4 Carbon** | low | $2.07 | 8.7x | $0.2379 | 1293.5 | 1394.7 | **-100.1** | [-172.7, -38.3] | 0.0% | Extrap |
 
 </details>
 

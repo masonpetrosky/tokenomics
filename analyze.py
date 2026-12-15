@@ -56,7 +56,7 @@ ARENA_COST_FLOOR = 0.01
 ROUNDING_SD_USD = 0.005 / np.sqrt(3.0)
 
 # Score imputation calibration floor: exclude micro-model cliff artifacts (< 1100 Elo,
-# e.g. GPT-6 Luna at 1009 Elo / 659 AQ Elo) when calibrating frontier within-model slopes.
+# e.g. GPT-6 Luna at low effort) when calibrating frontier within-model slopes.
 CALIBRATION_MIN_ELO = 1100.0
 W_AA_BLEND = 0.50
 W_AQ_BLEND = 0.50
@@ -820,6 +820,8 @@ def save_chart(
     for pgrp, col in colors.items():
         sub_obs = df[(df["PGrp"] == pgrp) & (df["Source"] == "Observed")]
         sub_est = df[(df["PGrp"] == pgrp) & (df["Source"] != "Observed")]
+        if sub_obs.empty and sub_est.empty:
+            continue
         ax1.scatter(
             sub_obs["Arena Cost"],
             sub_obs["Arena Score"],
@@ -845,13 +847,14 @@ def save_chart(
         )
 
     callouts = [
-        ("GPT-6.3 Astra", "medium", (-14, 14), "right"),
+        ("GPT-6.3 Astra", "medium", (-67, 8), "right"),
         ("GPT-6.3 Astra", "low", (12, -16), "left"),
-        ("GPT-6.3 Astra", "max", (12, -16), "left"),
+        ("GPT-6.3 Astra", "max", (24, 5), "left"),
         ("Claude Fable 5.2", "max", (-2, -26), "center"),
-        ("Claude Fable 5.2", "high", (-10, 12), "right"),
+        ("Claude Fable 5.2", "high", (-21, 30), "right"),
         ("Claude Fable 5.2", "medium", (-14, 18), "right"),
-        ("Gemini 4 Neon", "xhigh", (10, -2), "left"),
+        ("Claude Fable 5.2", "low", (-20, -6), "right"),
+        ("Gemini 4 Neon", "xhigh", (15, -24), "left"),
         ("MiniMax-M4", "none given", (12, -10), "left"),
         ("Claude Sonnet 5.5", "max", (10, -14), "left"),
     ]
@@ -881,7 +884,7 @@ def save_chart(
     ax1.set_xlabel("Arena Cost (USD, log scale)", fontsize=11, fontweight="bold")
     ax1.set_ylabel("Arena Score (Elo)", fontsize=11, fontweight="bold")
     ax1.set_title(
-        f"Arena Score vs. Cost (≥{elo_cutoff:.0f} Elo / ≥20% Win Rate): Rubin MI Frontier (n = {len(df)}, M = {mi_res.n_draws})",
+        f"Arena Score vs. Cost (≥{elo_cutoff:.1f} Elo / ≥20% Win Rate): Rubin MI Frontier (n = {len(df)}, M = {mi_res.n_draws})",
         fontsize=11.0,
         fontweight="bold",
         pad=10,

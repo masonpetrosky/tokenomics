@@ -416,7 +416,7 @@ def main() -> None:
     <div class="wrap">
       <div>
         <h1>Tokenomics: Interactive LLM Value Explorer</h1>
-        <p>Arena Score vs. Cost across {n_total} active frontier-class configs (≥{elo_cutoff:.0f} Elo / ≥{MIN_WIN_RATE*100:.0f}% win rate vs. #1 at {top_score:.0f}, superseded generations excluded) — 50/50 AA-Briefcase Analytical Quality + Presentation Elo FE, Student-t Rubin MI (M={MI_DRAWS:,}), and Akaike-averaged frontiers</p>
+        <p>Arena Score vs. Cost across {n_total} active frontier-class configs (≥{elo_cutoff:.1f} Elo / ≥{MIN_WIN_RATE*100:.0f}% win rate vs. #1 at {top_score:.0f}, superseded generations excluded) — 50/50 AA-Briefcase Analytical Quality + Presentation Elo FE, Student-t Rubin MI (M={MI_DRAWS:,}), and Akaike-averaged frontiers</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -774,7 +774,7 @@ def main() -> None:
       );
       const isSub = currentMode.startsWith("sub");
       document.getElementById("obsOnlyLabel").textContent = `Observed Only (n=${{isSub ? N_OBS_SUB : N_OBS_API}})`;
-      document.getElementById("otherProvWrap").classList.toggle("hidden", isSub);
+      document.getElementById("otherProvWrap").classList.toggle("hidden", isSub || !RAW_DATA.some(r => r.pgrp === "Other"));
       const subs = getSliderSubs();
       const useMI = isDefaultPreset(obsOnly, activeProvs, subs, impMode, slopeMult);
       currentIsMI = useMI;

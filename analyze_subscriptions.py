@@ -167,17 +167,17 @@ def save_main_chart(
         )
 
     callouts = [
-        ("GPT-6.3 Astra", "medium", (-12, 14), "right"),
+        ("GPT-6.3 Astra", "medium", (-16, 29), "right"),
         ("GPT-6.3 Astra", "low", (12, -14), "left"),
-        ("GPT-6.3 Astra", "high", (-12, 16), "right"),
-        ("GPT-6.3 Astra", "xhigh", (-10, 20), "right"),
-        ("GPT-6.3 Astra", "max", (-6, 18), "center"),
+        ("GPT-6.3 Astra", "high", (-26, 20), "right"),
+        ("GPT-6.3 Astra", "xhigh", (-33, 33), "right"),
+        ("GPT-6.3 Astra", "max", (-23, 46), "right"),
         ("Claude Fable 5.2", "max", (4, -24), "center"),
-        ("Claude Fable 5.2", "high", (-10, 14), "right"),
+        ("Claude Fable 5.2", "high", (-30, 30), "right"),
         ("Claude Fable 5.2", "medium", (14, -14), "left"),
-        ("Claude Opus 5.5", "xhigh", (-14, 10), "right"),
-        ("Gemini 4 Neon", "xhigh", (-12, -10), "right"),
-        ("Gemini 4 Carbon", "high", (12, -2), "left"),
+        ("Claude Opus 5.5", "xhigh", (10, -34), "left"),
+        ("Gemini 4 Neon", "xhigh", (21, -5), "left"),
+        ("Gemini 4 Carbon", "high", (12, -12), "left"),
         ("Claude Sonnet 5.5", "max", (12, -14), "left"),
         ("GPT-6.1 Sol", "medium", (10, -14), "left"),
     ]
@@ -213,7 +213,7 @@ def save_main_chart(
     )
     ax1.set_ylabel("Arena Score (Elo)", fontsize=11, fontweight="bold")
     ax1.set_title(
-        f"Subscription Score vs. Cost (≥{elo_cutoff:.0f} Elo / ≥20% Win Rate): Rubin MI (n = {len(df)}, M = {mi_res.n_draws:,})",
+        f"Subscription Score vs. Cost (≥{elo_cutoff:.1f} Elo / ≥20% Win Rate): Rubin MI (n = {len(df)}, M = {mi_res.n_draws:,})",
         fontsize=10.8,
         fontweight="bold",
         pad=10,
