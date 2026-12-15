@@ -3,9 +3,8 @@ Tokenomics: Arena Score vs. Arena Cost Value Analysis.
 
 Reproduces the full 100-configuration dataset (38 observed Arena rows + 62 imputed
 rows from Artificial Analysis benchmarks) using:
-  1. 50/50 Standardized Composite Within-Model Fixed Effects (FE) combining full
-     AA Intelligence Index (`AA Score`, verifiable reasoning) and AA-Briefcase
-     `Analytical_Quality_Elo` (non-verifiable analytical quality), calibrated on
+  1. Pure Within-Model Fixed Effects (FE) on AA-Briefcase `Analytical_Quality_Elo`
+     (Elo-to-Elo non-verifiable analytical quality scaling), calibrated on
      non-micro-model observed anchors (Arena >= 1100 Elo) to eliminate micro-model
      cliff distortions while preserving full float precision.
   2. Iterated inverse-variance Weighted Least Squares (WLS) log-log cost elasticity
@@ -114,9 +113,9 @@ class ImputationModel:
     beta_aa_only: float
     se_aa_only: float
     sigma_aa_only: float
-    beta_aq_only: float
-    se_aq_only: float
-    sigma_aq_only: float
+    beta_comp: float
+    se_comp: float
+    sigma_comp: float
     beta_cost: float
     se_cost: float
     sigma_cost: float
@@ -124,8 +123,8 @@ class ImputationModel:
     n_uncensored_cost: int
     row_meta: list[dict]
     point_scores: np.ndarray
+    point_scores_comp: np.ndarray
     point_scores_aa: np.ndarray
-    point_scores_aq: np.ndarray
     point_costs: np.ndarray
     sources: list[str]
     score_ses: np.ndarray
@@ -291,10 +290,10 @@ def _impute_1d_series(
 
 def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd.DataFrame, ImputationModel]:
     """
-    Fit 50/50 standardized composite within-model FE score slope (AA Score +
-    AA-Briefcase Analytical Quality Elo on non-micro anchors >= 1100 Elo) and
-    uncensored WLS log-log cost elasticity, producing full-precision point
-    estimates, per-component comparison estimates, and calibrated predictive SEs.
+    Fit pure within-model FE score slope on AA-Briefcase Analytical Quality Elo
+    (on non-micro anchors >= 1100 Elo) and uncensored WLS log-log cost elasticity,
+    producing full-precision point estimates, alternative imputer estimates
+    (50/50 Composite AA+AQ and AA Score Only), and calibrated predictive SEs.
     """
     df = df_raw.copy()
     df["Provider"] = df["Model"].apply(get_provider)
@@ -307,7 +306,7 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
     obs["log_Arena_Cost"] = np.log(obs["Arena Cost"])
 
     # 1. Score imputation calibration on non-micro-model anchors (Arena >= 1100 Elo)
-    #    combining verifiable reasoning (AA Score) + non-verifiable analytical quality (AQ Elo).
+    #    Primary: pure Elo-to-Elo FE on AA-Briefcase Analytical_Quality_Elo.
     obs_cal = obs[
         (obs["Arena Score"] >= CALIBRATION_MIN_ELO)
         & obs["Analytical_Quality_Elo"].notna()
@@ -331,22 +330,23 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
         + W_AQ_BLEND * (obs_cal["Analytical_Quality_Elo"] / sd_aq_within)
     )
 
-    fe_comp = smf.ols('Q("Arena Score") ~ Z_Composite + C(Model)', data=obs_cal).fit()
-    beta_score = float(fe_comp.params["Z_Composite"])
-    se_score = float(fe_comp.bse["Z_Composite"])
-    sigma_score = float(np.sqrt(fe_comp.mse_resid))
-    df_score = int(fe_comp.df_resid)
+    # Primary imputer: Analytical Quality Elo FE
+    fe_aq = smf.ols('Q("Arena Score") ~ Analytical_Quality_Elo + C(Model)', data=obs_cal).fit()
+    beta_score = float(fe_aq.params["Analytical_Quality_Elo"])
+    se_score = float(fe_aq.bse["Analytical_Quality_Elo"])
+    sigma_score = float(np.sqrt(fe_aq.mse_resid))
+    df_score = int(fe_aq.df_resid)
 
-    # Single-component FE fits on the same calibration cohort (for diagnostics & dashboard toggle)
+    # Comparison imputers on the same calibration cohort (for sensitivity sheet & dashboard toggle)
+    fe_comp = smf.ols('Q("Arena Score") ~ Z_Composite + C(Model)', data=obs_cal).fit()
+    beta_comp = float(fe_comp.params["Z_Composite"])
+    se_comp = float(fe_comp.bse["Z_Composite"])
+    sigma_comp = float(np.sqrt(fe_comp.mse_resid))
+
     fe_aa = smf.ols('Q("Arena Score") ~ Q("AA Score") + C(Model)', data=obs_cal).fit()
     beta_aa_only = float(fe_aa.params['Q("AA Score")'])
     se_aa_only = float(fe_aa.bse['Q("AA Score")'])
     sigma_aa_only = float(np.sqrt(fe_aa.mse_resid))
-
-    fe_aq = smf.ols('Q("Arena Score") ~ Analytical_Quality_Elo + C(Model)', data=obs_cal).fit()
-    beta_aq_only = float(fe_aq.params["Analytical_Quality_Elo"])
-    se_aq_only = float(fe_aq.bse["Analytical_Quality_Elo"])
-    sigma_aq_only = float(np.sqrt(fe_aq.mse_resid))
 
     # 2. Uncensored WLS log-log cost elasticity (excluding left-censored $0.01 floor)
     obs_uncens = obs[obs["Arena Cost"] > ARENA_COST_FLOOR].copy()
@@ -367,13 +367,10 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
     df_cost = int(wls_cost.df_resid)
 
     if verbose:
-        eff_aa_slope = beta_score * W_AA_BLEND / sd_aa_within
-        eff_aq_slope = beta_score * W_AQ_BLEND / sd_aq_within
         print(
-            f"Within-model Composite FE (50% AA + 50% Analytical Quality, Arena >= {CALIBRATION_MIN_ELO:.0f}, df={df_score}):\n"
-            f"  beta_Z = {beta_score:.4f} +/- {se_score:.4f} Elo/SD, resid SD = {sigma_score:.2f} Elo\n"
-            f"  (Effective weights: {eff_aa_slope:.2f} Elo/AA pt + {eff_aq_slope:.3f} Elo/AQ Elo | "
-            f"Single-metric FE: AA = {beta_aa_only:.2f} [SD {sigma_aa_only:.2f}], AQ = {beta_aq_only:.3f} [SD {sigma_aq_only:.2f}])"
+            f"Within-model Analytical Quality Elo FE (Arena >= {CALIBRATION_MIN_ELO:.0f}, df={df_score}):\n"
+            f"  beta_AQ = {beta_score:.4f} +/- {se_score:.4f} Arena Elo / AQ Elo, resid SD = {sigma_score:.2f} Elo\n"
+            f"  (Comparisons: 50/50 Composite Z = {beta_comp:.2f} [SD {sigma_comp:.2f}], AA Score Only = {beta_aa_only:.2f} [SD {sigma_aa_only:.2f}])"
         )
         print(
             f"Uncensored WLS cost elasticity (> ${ARENA_COST_FLOOR:.2f}, n={len(obs_uncens)}, df={df_cost}): "
@@ -390,15 +387,15 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
     raw_scores = df["Arena Score"].values.astype(float)
     raw_costs = df["Arena Cost"].values.astype(float)
 
-    # Primary composite score imputation + single-component alternatives for sensitivity / dashboard
+    # Primary Analytical Quality Elo imputation + comparison imputers for sensitivity / dashboard
     point_scores, score_ses, sources, s_infos = _impute_1d_series(
-        models, is_obs, raw_scores, z_scores, beta_score, se_score, sigma_score
+        models, is_obs, raw_scores, aq_scores, beta_score, se_score, sigma_score
+    )
+    point_scores_comp, _, _, _ = _impute_1d_series(
+        models, is_obs, raw_scores, z_scores, beta_comp, se_comp, sigma_comp
     )
     point_scores_aa, _, _, _ = _impute_1d_series(
         models, is_obs, raw_scores, aa_scores, beta_aa_only, se_aa_only, sigma_aa_only
-    )
-    point_scores_aq, _, _, _ = _impute_1d_series(
-        models, is_obs, raw_scores, aq_scores, beta_aq_only, se_aq_only, sigma_aq_only
     )
 
     row_meta: list[dict] = []
@@ -419,7 +416,6 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
         if s_info[0] == "extrap":
             anchor_scores[i] = raw_scores[s_info[1]]
         else:
-            # Interpolated point: store the interpolated value as baseline anchor
             anchor_scores[i] = s_info[4]
 
         # Cost anchor relation (prefer uncensored anchors > $0.01)
@@ -454,8 +450,8 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
 
     # Keep full float precision throughout modeling (no premature rounding!)
     df["Arena Score"] = point_scores
+    df["Arena Score (50/50 Blend)"] = point_scores_comp
     df["Arena Score (AA Only)"] = point_scores_aa
-    df["Arena Score (AQ Only)"] = point_scores_aq
     df["Anchor_Score"] = anchor_scores
     df["Arena Cost"] = point_costs
     df["Source"] = sources
@@ -472,9 +468,9 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
         beta_aa_only=beta_aa_only,
         se_aa_only=se_aa_only,
         sigma_aa_only=sigma_aa_only,
-        beta_aq_only=beta_aq_only,
-        se_aq_only=se_aq_only,
-        sigma_aq_only=sigma_aq_only,
+        beta_comp=beta_comp,
+        se_comp=se_comp,
+        sigma_comp=sigma_comp,
         beta_cost=beta_cost,
         se_cost=se_cost,
         sigma_cost=sigma_cost,
@@ -482,8 +478,8 @@ def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd
         n_uncensored_cost=len(obs_uncens),
         row_meta=row_meta,
         point_scores=point_scores,
+        point_scores_comp=point_scores_comp,
         point_scores_aa=point_scores_aa,
-        point_scores_aq=point_scores_aq,
         point_costs=point_costs,
         sources=sources,
         score_ses=score_ses,
@@ -975,8 +971,8 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
         "Arena Cost": "$#,##0.00",
         "Analytical_Quality_Elo": "0",
         "Arena Score": "0.0",
+        "Arena Score (50/50 Blend)": "0.0",
         "Arena Score (AA Only)": "0.0",
-        "Arena Score (AQ Only)": "0.0",
         "Score_SE": "0.0",
         "Cost_Log_SE": "0.000",
         "Expected Score": "0.0",
@@ -987,9 +983,9 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
         "P_Pareto": "0.0%",
         "Full_MI_SAE": "+0.0;-0.0;0.0",
         "Obs_Frontier_SAE": "+0.0;-0.0;0.0",
-        "SAE_Composite": "+0.0;-0.0;0.0",
-        "SAE_AA_Only": "+0.0;-0.0;0.0",
         "SAE_AQ_Only": "+0.0;-0.0;0.0",
+        "SAE_Blend": "+0.0;-0.0;0.0",
+        "SAE_AA_Only": "+0.0;-0.0;0.0",
         "Mean_SAE": "+0.0;-0.0;0.0",
         "Median_SAE": "+0.0;-0.0;0.0",
         "Max_SAE": "+0.0;-0.0;0.0",
@@ -1026,7 +1022,7 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
 
 
 def imputer_sensitivity_check(df: pd.DataFrame) -> pd.DataFrame:
-    """Compare point-estimate frontiers across Composite (50/50 AA+AQ), AA-Only, and AQ-Only."""
+    """Compare point-estimate frontiers across Analytical Quality Only (Primary), 50/50 Blend, and AA Only."""
     costs = df["Arena Cost"].values
     out = df[
         [
@@ -1036,15 +1032,15 @@ def imputer_sensitivity_check(df: pd.DataFrame) -> pd.DataFrame:
             "Source",
             "Arena Cost",
             "Arena Score",
+            "Arena Score (50/50 Blend)",
             "Arena Score (AA Only)",
-            "Arena Score (AQ Only)",
         ]
     ].copy()
 
     for col_s, col_sae in [
-        ("Arena Score", "SAE_Composite"),
+        ("Arena Score", "SAE_AQ_Only"),
+        ("Arena Score (50/50 Blend)", "SAE_Blend"),
         ("Arena Score (AA Only)", "SAE_AA_Only"),
-        ("Arena Score (AQ Only)", "SAE_AQ_Only"),
     ]:
         sc = df[col_s].values
         pm = compute_pareto_mask(costs, sc)
@@ -1053,9 +1049,9 @@ def imputer_sensitivity_check(df: pd.DataFrame) -> pd.DataFrame:
         fit = fit_akaike_frontier(costs[po], sc[po])
         out[col_sae] = (sc - fit.predict(costs)).round(1)
 
-    for col_s in ["Arena Score", "Arena Score (AA Only)", "Arena Score (AQ Only)"]:
+    for col_s in ["Arena Score", "Arena Score (50/50 Blend)", "Arena Score (AA Only)"]:
         out[col_s] = out[col_s].round(1)
-    return out.sort_values("SAE_Composite", ascending=False).reset_index(drop=True)
+    return out.sort_values("SAE_AQ_Only", ascending=False).reset_index(drop=True)
 
 
 def main() -> None:
