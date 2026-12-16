@@ -1,5 +1,6 @@
-"""Effort ordering and Arena sampling uncertainty, separate from API pricing."""
+"""Optional research on Arena measurement error. No ranking or dashboard imports this module."""
 
+import itertools
 from dataclasses import dataclass
 
 import numpy as np
@@ -149,7 +150,7 @@ def order_quality(draws: np.ndarray, model: QualityModel) -> np.ndarray:
         if len(anchors) > 1:
             out[:, ids[anchors]] = _isotonic(draws[:, ids[anchors]])
         bounds = [-1, *anchors, len(ids)]
-        for left, right in zip(bounds, bounds[1:]):
+        for left, right in itertools.pairwise(bounds):
             missing = ids[left + 1:right]
             if not len(missing):
                 continue

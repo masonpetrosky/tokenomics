@@ -1,23 +1,18 @@
-"""Embed paired simulation summaries in the interactive value dashboard."""
+"""Build the interactive explorer from the same point inputs as the workbooks."""
 
 import json
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
 from analyze import (
-    MI_DRAWS,
     MIN_WIN_RATE,
-    SUPERSEDED_MODELS,
-    compute_cohort_mask,
-    compute_elo_cutoff,
-    evaluate_mi_frontier,
+    active_cohort,
     fit_imputation_model,
-    generate_mi_draws,
     load_merged_dataset,
 )
-from quality import order_quality
-from analyze_subscriptions import SUBSIDY_PATH, match_subsidy
+from analyze_subscriptions import SUBSIDY_PATH, TIERS, match_subsidy
 
 ROOT = Path(__file__).resolve().parent
 OUT_HTML = ROOT / "docs" / "index.html"
@@ -45,124 +40,58 @@ def classify_family(model: str, provider: str) -> str:
     return "other"
 
 
-def build_mi_preset_payload(
-    df: pd.DataFrame,
-    score_draws: np.ndarray,
-    cost_draws: np.ndarray,
-    row_indices: np.ndarray,
-    cost_divisors: np.ndarray,
-    x_grid: np.ndarray,
-) -> dict:
-    mi = evaluate_mi_frontier(
-        score_draws=score_draws,
-        cost_draws=cost_draws,
-        x_grid=x_grid,
-        row_indices=row_indices,
-        cost_divisors=cost_divisors,
-    )
-    rows_map = {}
-    for local_i, global_i in enumerate(row_indices):
-        key = f"{df['Model'].iloc[global_i]}|{df['Effort'].iloc[global_i]}"
-        rows_map[key] = {
-            "quality": float(mi.mean_quality[local_i]),
-            "expected": float(mi.mi_expected[local_i]),
-            "sae": float(mi.mi_sae[local_i]),
-            "sd": float(mi.sae_sd[local_i]),
-            "ci_lo": float(mi.ci_lo[local_i]),
-            "ci_hi": float(mi.ci_hi[local_i]),
-            "p_pareto": float(mi.p_pareto[local_i]),
-            "tie": float(mi.p_cheaper_tie[local_i]),
-        }
-    return {
-        "n_draws": mi.n_draws,
-        "mean_weights": [round(float(w), 4) for w in mi.mean_weights],
-        "mean_n_pareto": round(float(mi.mean_n_pareto), 1),
-        "mean_rmse": round(float(mi.mean_frontier_rmse), 1),
-        "grid_x": [round(float(v), 6) for v in mi.x_grid],
-        "curve_mean": [round(float(v), 2) for v in mi.curve_mean],
-        "curve_sd": [round(float(v), 2) for v in mi.curve_sd],
-        "rows": rows_map,
-    }
-
-
 def main() -> None:
     OUT_HTML.parent.mkdir(parents=True, exist_ok=True)
-    df_raw = load_merged_dataset()
-    df_all, imp_model = fit_imputation_model(df_raw, verbose=False)
-    raw_draws, cost_draws = generate_mi_draws(imp_model, ordered=False)
-    ordered_draws = order_quality(raw_draws, imp_model.quality)
-    sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
-
-    # Restrict dashboard cohort to active (non-superseded) models with >= 20% win rate vs. #1
-    active_scores = df_all.loc[~df_all["Model"].isin(SUPERSEDED_MODELS), "Arena Score"].values
-    top_score = float(active_scores.max())
-    elo_cutoff = compute_elo_cutoff(active_scores)
+    df_all, _ = fit_imputation_model(load_merged_dataset(), verbose=False)
+    df, elo_cutoff = active_cohort(df_all)
     y_min = int(np.floor(elo_cutoff)) - 12
-    y_max = int(np.ceil(top_score)) + 34
-    cohort_mask = compute_cohort_mask(df_all, elo_cutoff)
-    all_idx = np.where(cohort_mask)[0]
-    sub_idx = np.where(
-        cohort_mask & df_all["Provider"].isin(["Anthropic", "OpenAI", "Google"]).values
-    )[0]
-    df = df_all.iloc[all_idx].copy().reset_index(drop=True)
-
+    y_max = int(np.ceil(df["Arena Score"].max())) + 34
+    sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
+    presets = {f"sub{tier}": {} for tier in TIERS}
+    families = {}
     records = []
     for _, r in df.iterrows():
         prov = str(r["Provider"])
         model = str(r["Model"])
+        family = classify_family(model, prov)
+        if r.PGrp != "Other":
+            rule = match_subsidy(model, sub_rules)
+            families.setdefault(family, set()).add(model)
+            for tier in TIERS:
+                multiple = float(rule[f"Sub_Mult_{tier}"])
+                if presets[f"sub{tier}"].setdefault(family, multiple) != multiple:
+                    raise ValueError(f"Conflicting subscription prices in {family}")
         records.append(
             {
                 "model": model,
                 "provider": prov,
                 "pgrp": prov if prov in ("Anthropic", "Google", "OpenAI") else "Other",
-                "family": classify_family(model, prov),
+                "family": family,
                 "effort": str(r["Effort"]),
                 "api_cost": float(r["Arena Cost"]),
                 "score": float(r["Arena Score"]),
-                "interval": ([int(r["Arena_CI_Low"]), int(r["Arena_CI_High"])]
-                             if r["Source"] == "Observed" else None),
-                "anchor_score": float(r["Anchor_Score"]),
-                "se": round(float(r["Score_SE"]), 1),
-                "cost_lse": round(float(r["Cost_Log_SE"]), 4),
+                "cost_source": str(r["Cost Source"]),
                 "source": str(r["Source"]),
             }
         )
 
-    sub20_divs = np.array(
-        [float(match_subsidy(df_all["Model"].iloc[i], sub_rules)["Sub_Mult_20"]) for i in sub_idx],
-        dtype=float,
-    )
-    sub100_divs = np.array(
-        [float(match_subsidy(df_all["Model"].iloc[i], sub_rules)["Sub_Mult_100"]) for i in sub_idx],
-        dtype=float,
-    )
-    sub200_divs = np.array(
-        [float(match_subsidy(df_all["Model"].iloc[i], sub_rules)["Sub_Mult_200"]) for i in sub_idx],
-        dtype=float,
-    )
-
-    mi_presets = {}
-    for mode, score_draws in [("ordered", ordered_draws), ("free", raw_draws)]:
-        mi_presets[mode] = {
-            "api": build_mi_preset_payload(
-                df_all, score_draws, cost_draws, all_idx, np.ones(len(all_idx)), np.geomspace(0.25, 16.0, 110)
-            ),
-            "sub20": build_mi_preset_payload(
-                df_all, score_draws, cost_draws, sub_idx, sub20_divs, np.geomspace(0.012, 13.0, 110)
-            ),
-            "sub100": build_mi_preset_payload(
-                df_all, score_draws, cost_draws, sub_idx, sub100_divs, np.geomspace(0.0045, 1.3, 110)
-            ),
-            "sub200": build_mi_preset_payload(
-                df_all, score_draws, cost_draws, sub_idx, sub200_divs, np.geomspace(0.0045, 1.3, 110)
-            ),
-        }
-
+    sliders = []
+    for family, models in families.items():
+        multiple = presets["sub100"][family]
+        title = " / ".join(sorted(models))
+        sliders.append(f"""
+        <div class="slider-item">
+          <label for="sl_{family}">{title} <span id="val_{family}">{multiple:.1f}x</span></label>
+          <input type="range" id="sl_{family}" min="1" max="80" step="0.1" value="{multiple}" />
+        </div>""")
+    slider_html = "".join(sliders).lstrip("\n")
     data_json = json.dumps(records, allow_nan=False)
-    mi_json = json.dumps(mi_presets, allow_nan=False)
+    tier_json = json.dumps(presets, allow_nan=False)
     n_total = len(records)
-    n_obs = sum(1 for r in records if r["source"] == "Observed")
-    n_obs_sub = sum(1 for r in records if r["source"] == "Observed" and r["pgrp"] != "Other")
+    n_obs = sum(1 for r in records if r["source"] == r["cost_source"] == "Observed")
+    n_obs_sub = sum(
+        1 for r in records if r["source"] == r["cost_source"] == "Observed" and r["pgrp"] != "Other"
+    )
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -266,33 +195,6 @@ def main() -> None:
     .reset-btn:hover {{ background: #f1f5f9; border-color: #94a3b8; color: #0f172a; }}
     .toggles {{ display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; font-size: 0.86rem; }}
     .toggles label {{ display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }}
-    .imp-bar {{
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.85rem 1.4rem;
-      align-items: center;
-      margin-top: 0.8rem;
-      padding-top: 0.8rem;
-      border-top: 1px solid var(--border);
-      font-size: 0.84rem;
-    }}
-    .imp-bar select {{
-      padding: 0.35rem 0.6rem;
-      border: 1px solid #cbd5e1;
-      border-radius: 7px;
-      background: #ffffff;
-      color: var(--text);
-      font-size: 0.83rem;
-      font-weight: 600;
-    }}
-    .imp-slider {{
-      display: inline-flex;
-      align-items: center;
-      gap: 0.55rem;
-      font-weight: 600;
-      color: #334155;
-    }}
-    .imp-slider input[type="range"] {{ width: clamp(90px, 24vw, 150px); accent-color: var(--accent); }}
     .sliders-grid {{
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -335,6 +237,7 @@ def main() -> None:
       margin-bottom: 0.75rem;
     }}
     .table-sub {{
+      line-height: 1.5;
       font-size: 0.8rem;
       color: var(--muted);
       margin-top: 0.15rem;
@@ -346,12 +249,17 @@ def main() -> None:
       font-size: 0.86rem;
       min-width: 240px;
     }}
-    #orderNote {{ margin-top: .65rem; line-height: 1.5; }}
+    .table-filters {{ display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; font-size: .86rem; }}
+    .table-filters label {{ display: flex; align-items: center; gap: .4rem; }}
+    .table-filters input[type=checkbox] {{ min-width: auto; width: auto; }}
+    .slider-item label span {{ margin-left: .75rem; }}
     @media (max-width: 620px) {{
       main {{ padding: 0 .7rem; }}
       .card {{ padding: .8rem; }}
-      .imp-slider, .imp-bar label {{ flex-wrap: wrap; }}
-      .table-head input {{ width: 100%; min-width: 0; }}
+      .table-head input[type=search], .table-filters {{ width: 100%; min-width: 0; }}
+      .table-filters {{ gap: .6rem; }}
+      .table-wrap td {{ font-size: .78rem; }}
+      .table-wrap th {{ font-size: .76rem; }}
       .table-wrap th, .table-wrap td {{ padding: .5rem .35rem; }}
     }}
     .table-wrap {{ overflow-x: auto; max-height: 520px; overflow-y: auto; }}
@@ -413,14 +321,45 @@ def main() -> None:
     .b-obs {{ background: #e0f2fe; color: #075985; }}
     .b-est {{ background: #f1f5f9; color: #475569; }}
     .hidden {{ display: none !important; }}
+    .phone-sort {{ display: none; }}
+    @media (max-width: 720px) {{
+      .table-wrap {{ max-height: none; overflow: visible; }}
+      .phone-sort {{ display: flex; align-items: center; gap: .5rem; margin-bottom: .7rem; font-size: .84rem; }}
+      .phone-sort select, .phone-sort button {{ border: 1px solid #cbd5e1; border-radius: .4rem; background: white; padding: .45rem; color: var(--text); }}
+      .phone-sort select {{ flex: 1; }}
+      .phone-sort button {{ width: 2.6rem; }}
+      .table-wrap thead {{ position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }}
+      .table-wrap table, .table-wrap tbody {{ display: block; }}
+      .table-wrap tr {{ display: grid; grid-template-columns: 1.7rem minmax(0,1fr) auto auto;
+                        align-items: baseline; gap: .35rem .5rem; padding: .85rem 0; border-top: 1px solid var(--border); }}
+      .table-wrap td {{ padding: 0; border: none; font-size: .79rem; white-space: normal; }}
+      .table-wrap td:nth-child(1) {{ grid-area: 1 / 1; color: var(--muted); text-align: left; }}
+      .table-wrap td:nth-child(2) {{ grid-area: 1 / 2 / 2 / 4; font-size: .93rem; }}
+      .table-wrap td:nth-child(3) {{ grid-area: 2 / 2; font-weight: 600; }}
+      .table-wrap td:nth-child(4) {{ grid-area: 2 / 3; }}
+      .table-wrap td:nth-child(5) {{ grid-area: 1 / 4; font-size: .92rem; }}
+      .table-wrap td:nth-child(5)::after {{ content: " Elo"; font-size: .7rem; }}
+      .table-wrap td:nth-child(6) {{ grid-area: 3 / 4; text-align: right; }}
+      .table-wrap td:nth-child(6)::before {{ content: "Pareto "; color: var(--muted); }}
+      .table-wrap td:nth-child(7) {{ grid-area: 2 / 4; }}
+      .table-wrap td:nth-child(7)::after {{ content: " Elo"; }}
+      .table-wrap td:nth-child(8) {{ grid-area: 3 / 2 / 4 / 4; text-align: left; color: var(--muted); }}
+      .table-wrap td:nth-child(8)::before {{ content: "Fitted Elo "; }}
+      .table-wrap td:nth-child(9) {{ grid-area: 4 / 2 / 5 / 4; }}
+      .table-wrap td:nth-child(9)::before {{ content: "Score "; color: var(--muted); }}
+      .table-wrap td:nth-child(10) {{ grid-area: 5 / 2 / 6 / 4; color: var(--muted); }}
+      .table-wrap td:nth-child(10)::before {{ content: "API cost "; }}
+      .table-wrap td:nth-child(11) {{ grid-area: 4 / 4; text-align: right; color: var(--muted); }}
+      .table-wrap td[colspan] {{ grid-column: 1 / -1; }}
+    }}
   </style>
 </head>
 <body>
   <header>
     <div class="wrap">
       <div>
-        <h1>Tokenomics: Interactive LLM Value Explorer</h1>
-        <p>{n_total} settings at ≥{elo_cutoff:.1f} Elo (≥{MIN_WIN_RATE*100:.0f}% win rate vs. the leader). Estimates use 50% Briefcase Analytical Quality Elo and 50% Presentation Elo.</p>
+        <h1>Tokenomics · Model value explorer</h1>
+        <p>{n_total} settings at ≥{elo_cutoff:.1f} Elo (≥{MIN_WIN_RATE * 100:.0f}% win rate vs. the leader). Estimated scores use 50% Briefcase Analytical Quality Elo and 50% Presentation Elo.</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -440,7 +379,6 @@ def main() -> None:
         </div>
         <div class="toggles">
           <label><input type="checkbox" id="obsOnly" /> <span id="obsOnlyLabel">Observed Only (n={n_obs})</span></label>
-          <label><input type="checkbox" id="showSE" /> Show ±1 SE Error Bars</label>
           <label><input type="checkbox" class="prov-chk" value="Anthropic" checked /> Anthropic</label>
           <label><input type="checkbox" class="prov-chk" value="Google" checked /> Google</label>
           <label><input type="checkbox" class="prov-chk" value="OpenAI" checked /> OpenAI</label>
@@ -449,72 +387,29 @@ def main() -> None:
         </div>
       </div>
 
-      <div class="imp-bar">
-        <label style="display:inline-flex;align-items:center;gap:0.45rem;font-weight:600;color:#334155;">
-          Effort order
-          <select id="effortMode">
-            <option value="ordered" selected>Ordered, ties allowed</option>
-            <option value="free">Unconstrained</option>
-          </select>
-        </label>
-        <div class="imp-slider" title="Scales the extrapolated within-model effort slope relative to the fitted FE estimate (1.00x = empirical FE)">
-          <span>Effort-Scaling Slope (β):</span>
-          <input type="range" id="slopeMult" min="0.60" max="1.50" step="0.05" value="1.00" />
-          <span id="val_slopeMult">1.00x</span>
-        </div>
-      </div>
-
-      <div class="table-sub" id="orderNote" aria-live="polite"></div>
       <div id="subControls" class="sliders-grid hidden">
-        <div class="slider-item">
-          <label>Claude Opus 5.5 <span id="val_claude_opus">57.3x</span></label>
-          <input type="range" id="sl_claude_opus" min="1" max="80" step="0.1" value="57.3" />
-        </div>
-        <div class="slider-item">
-          <label>Claude Fable 5.2 <span id="val_claude_fable">12.3x</span></label>
-          <input type="range" id="sl_claude_fable" min="1" max="80" step="0.1" value="12.3" />
-        </div>
-        <div class="slider-item">
-          <label>Claude Sonnet 5.5 <span id="val_claude_sonnet">42.1x</span></label>
-          <input type="range" id="sl_claude_sonnet" min="1" max="80" step="0.1" value="42.1" />
-        </div>
-        <div class="slider-item">
-          <label>Gemini 4 Neon / Hydrogen <span id="val_gemini_std">26.1x</span></label>
-          <input type="range" id="sl_gemini_std" min="1" max="80" step="0.1" value="26.1" />
-        </div>
-        <div class="slider-item">
-          <label>Gemini 4 Carbon <span id="val_gemini_carbon">8.7x</span></label>
-          <input type="range" id="sl_gemini_carbon" min="1" max="80" step="0.1" value="8.7" />
-        </div>
-        <div class="slider-item">
-          <label>ChatGPT Sol / Terra <span id="val_openai_std">21.8x</span></label>
-          <input type="range" id="sl_openai_std" min="1" max="80" step="0.1" value="21.8" />
-        </div>
-        <div class="slider-item">
-          <label>ChatGPT Astra 6.3 <span id="val_openai_astra63">52.8x</span></label>
-          <input type="range" id="sl_openai_astra63" min="1" max="80" step="0.1" value="52.8" />
-        </div>
+{slider_html}
       </div>
     </section>
 
     <section class="kpis">
       <div class="kpi">
-        <div class="k-label">#1 Relative to Frontier</div>
+        <div class="k-label">Best value</div>
         <div class="k-val" id="kpiTopModel">—</div>
         <div class="k-sub" id="kpiTopSub">—</div>
       </div>
       <div class="kpi">
-        <div class="k-label">Frontier Curve (AICc Model Avg)</div>
-        <div class="k-val" id="kpiFit">—</div>
-        <div class="k-sub" id="kpiFitSub">—</div>
+        <div class="k-label">Highest Arena score</div>
+        <div class="k-val" id="kpiScore">—</div>
+        <div class="k-sub" id="kpiScoreSub">—</div>
       </div>
       <div class="kpi">
-        <div class="k-label">Pareto Frontier Configs</div>
+        <div class="k-label">Pareto frontier</div>
         <div class="k-val" id="kpiPareto">—</div>
         <div class="k-sub" id="kpiCountSub">—</div>
       </div>
       <div class="kpi">
-        <div class="k-label">Closest Provider (Mean vs. Frontier)</div>
+        <div class="k-label">Best provider by mean value</div>
         <div class="k-val" id="kpiProv">—</div>
         <div class="k-sub" id="kpiProvSub">—</div>
       </div>
@@ -527,12 +422,20 @@ def main() -> None:
     <section class="card">
       <div class="table-head">
         <div>
-          <h3 style="margin:0;font-size:1.05rem;">Live Ranking Relative to Pareto Frontier</h3>
+          <h3 style="margin:0;font-size:1.05rem;">Value ranking</h3>
           <div class="table-sub" id="tableMeta">Click any column header to sort</div>
         </div>
-        <input type="text" id="searchBox" placeholder="Filter by model, provider, or effort..." />
+        <div class="table-filters">
+          <label><input type="checkbox" id="paretoOnly" /> Pareto only</label>
+          <input type="search" aria-label="Search settings" id="searchBox" placeholder="Model, provider or effort" />
+        </div>
       </div>
-      <p class="table-sub">Arena Score shows the reported or estimated point value. In simulations, value equals mean quality minus the mean fitted frontier at that setting’s cost. The 95% range covers simulated value. Cheaper tie counts simulations in which another setting matches this quality for less. Hover on a measured point for its Arena interval.</p>
+      <p class="table-sub">Value is Arena Elo minus the fitted score at that cost. A setting is Pareto efficient if no alternative costs less for equal or better quality, or scores higher for the same price. Search and the Pareto filter keep the original ranks.</p>
+      <div class="phone-sort">
+        <label for="phoneSort">Sort by</label>
+        <select id="phoneSort"></select>
+        <button type="button" id="reverseSort" aria-label="Reverse sort order"></button>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -541,14 +444,12 @@ def main() -> None:
               <th class="sortable" data-sort="model" tabindex="0" aria-sort="none">Model<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="effort" tabindex="0" aria-sort="none">Effort<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="eff_cost" tabindex="0" aria-sort="none">Effective Cost<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="sae" tabindex="0" aria-sort="none">Elo vs. Frontier<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="p_pareto" tabindex="0" aria-sort="none">P(Pareto)<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="tie" tabindex="0" aria-sort="none" title="Share of simulations with an equally good, cheaper alternative">Cheaper tie<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="sae" tabindex="0" aria-sort="none">Value (Elo)<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="pareto" tabindex="0" aria-sort="none">Pareto<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Arena Score<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="quality" tabindex="0" aria-sort="none">Mean quality<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="expected" tabindex="0" aria-sort="none">Frontier Expected<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="ci_lo" tabindex="0" aria-sort="none">95% range<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="sortable" data-sort="source" tabindex="0" aria-sort="none">Source<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="expected" tabindex="0" aria-sort="none">Fitted Elo<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="source" tabindex="0" aria-sort="none">Score source<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="cost_source" tabindex="0" aria-sort="none">API cost source<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="provider" tabindex="0" aria-sort="none">Provider<span class="sort-ind" aria-hidden="true"></span></th>
             </tr>
           </thead>
@@ -560,14 +461,9 @@ def main() -> None:
 
   <script>
     const RAW_DATA = {data_json};
-    const MI_PRESETS = {mi_json};
     const COLORS = {{ Anthropic: "#D95F02", Google: "#1B78D0", OpenAI: "#1B9E77", Other: "#7570B3" }};
-    const TIER_PRESETS = {{
-      sub20:  {{ claude_opus: 58.9, claude_fable: 1.0,  claude_sonnet: 41.9, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 9.3,  openai_astra63: 22.5 }},
-      sub100: {{ claude_opus: 57.3, claude_fable: 12.3, claude_sonnet: 42.1, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 21.8, openai_astra63: 52.8 }},
-      sub200: {{ claude_opus: 58.6, claude_fable: 12.3, claude_sonnet: 42.7, gemini_std: 52.2, gemini_carbon: 17.4, openai_std: 22.4, openai_astra63: 53.1 }},
-    }};
-    const SLIDER_KEYS = ["claude_opus", "claude_fable", "claude_sonnet", "gemini_std", "gemini_carbon", "openai_std", "openai_astra63"];
+    const TIER_PRESETS = {tier_json};
+    const SLIDER_KEYS = Object.keys(TIER_PRESETS.sub100);
     const N_OBS_API = {n_obs};
     const N_OBS_SUB = {n_obs_sub};
 
@@ -593,18 +489,15 @@ def main() -> None:
       effort: "desc",
       eff_cost: "asc",
       score: "desc",
-      quality: "desc",
       expected: "desc",
       sae: "desc",
-      ci_lo: "desc",
       source: "desc",
-      p_pareto: "desc",
-      tie: "desc",
+      cost_source: "desc",
+      pareto: "desc",
     }};
 
     let currentMode = "api";
     let currentRows = [];
-    let currentIsMI = true;
     let sortKey = "rank";
     let sortDir = "asc";
 
@@ -624,24 +517,6 @@ def main() -> None:
           document.getElementById("val_" + k).textContent = v.toFixed(1) + "x";
         }}
       }});
-    }}
-
-    function isDefaultPreset(obsOnly, activeProvs, subs, effortMode, slopeMult) {{
-      if (obsOnly) return false;
-      if (Math.abs(slopeMult - 1.0) > 0.005) return false;
-      const reqProvs = currentMode.startsWith("sub")
-        ? ["Anthropic", "Google", "OpenAI"]
-        : ["Anthropic", "Google", "OpenAI", "Other"];
-      for (const p of reqProvs) {{
-        if (!activeProvs.has(p)) return false;
-      }}
-      if (TIER_PRESETS[currentMode]) {{
-        const preset = TIER_PRESETS[currentMode];
-        for (const k of SLIDER_KEYS) {{
-          if (Math.abs(subs[k] - preset[k]) > 0.05) return false;
-        }}
-      }}
-      return Boolean(MI_PRESETS[effortMode][currentMode]);
     }}
 
     function aiccGauss(rss, n, kReg) {{
@@ -703,38 +578,27 @@ def main() -> None:
     }}
 
     function fitAkaikeFrontier(paretoRows) {{
-      // Exact Akaike-weighted (AICc) convex combination of strictly increasing,
+      // Akaike-weighted (AICc) convex combination of strictly increasing,
       // strictly concave families (matching frontier.py):
       // Semi-Log (k=2), Box-Cox Power Law (k=3, p in [0.0, 0.25]), Shifted Log (k=3)
       const xs = paretoRows.map(r => r.eff_cost);
       const lxs = xs.map(x => Math.log(x));
       const ys = paretoRows.map(r => r.score);
       const n = ys.length;
-      const yMean = ys.reduce((a, b) => a + b, 0) / n;
-      const tss = ys.reduce((s, y) => s + (y - yMean) ** 2, 0) || 1;
 
+
+      if (n === 1) return {{ predict: () => ys[0] }};
       const slOls = olsFromFeature(lxs, ys);
       const semiCand = {{
-        name: "Semi-Log",
         aicc: aiccGauss(slOls.rss, n, 2),
         predict: c => slOls.a + slOls.b * Math.log(c),
       }};
-      if (n <= 5) {{
-        const rss = ys.reduce((s, y, i) => s + (y - semiCand.predict(xs[i])) ** 2, 0);
-        return {{
-          weights: [1, 0, 0],
-          r2: 1 - rss / tss,
-          rmse: Math.sqrt(rss / n),
-          summary: "Semi-Log 100%",
-          predict: semiCand.predict,
-        }};
-      }}
+      if (n <= 5) return semiCand;
 
       const bcFeat = (c, p) => Math.abs(p) < 1e-5 ? Math.log(c) : (Math.pow(c, p) - 1) / p;
       const pOpt = minimize1D(p => olsFromFeature(xs.map(x => bcFeat(x, p)), ys).rss, 0.0, 0.25, 150);
       const bcOls = olsFromFeature(xs.map(x => bcFeat(x, pOpt)), ys);
       const bcCand = {{
-        name: pOpt < -0.005 ? "Sat. Power" : "Power Law",
         aicc: aiccGauss(bcOls.rss, n, 3),
         predict: c => bcOls.a + bcOls.b * bcFeat(c, pOpt),
       }};
@@ -749,7 +613,6 @@ def main() -> None:
       const sOpt = Math.exp(lsOpt);
       const shOls = olsFromFeature(xs.map(x => Math.log(x + sOpt)), ys);
       const shCand = {{
-        name: "Shifted Log",
         aicc: aiccGauss(shOls.rss, n, 3),
         predict: c => shOls.a + shOls.b * Math.log(c + sOpt),
       }};
@@ -762,21 +625,11 @@ def main() -> None:
       const weights = rawW.map(w => w / sumW);
 
       const predict = c => weights[0] * semiCand.predict(c) + weights[1] * bcCand.predict(c) + weights[2] * shCand.predict(c);
-      const rss = ys.reduce((s, y, i) => s + (y - predict(xs[i])) ** 2, 0);
-      return {{
-        weights,
-        r2: 1 - rss / tss,
-        rmse: Math.sqrt(rss / n),
-        summary: `SL ${{(weights[0]*100).toFixed(0)}}% / BC ${{(weights[1]*100).toFixed(0)}}% / ShL ${{(weights[2]*100).toFixed(0)}}%`,
-        predict,
-      }};
+      return {{ predict }};
     }}
 
     function recompute() {{
       const obsOnly = document.getElementById("obsOnly").checked;
-      const showSE = document.getElementById("showSE").checked;
-      const effortMode = document.getElementById("effortMode").value;
-      const slopeMult = parseFloat(document.getElementById("slopeMult").value);
       const activeProvs = new Set(
         Array.from(document.querySelectorAll(".prov-chk:checked")).map(c => c.value)
       );
@@ -784,47 +637,28 @@ def main() -> None:
       document.getElementById("obsOnlyLabel").textContent = `Observed Only (n=${{isSub ? N_OBS_SUB : N_OBS_API}})`;
       document.getElementById("otherProvWrap").classList.toggle("hidden", isSub || !RAW_DATA.some(r => r.pgrp === "Other"));
       const subs = getSliderSubs();
-      const useMI = isDefaultPreset(obsOnly, activeProvs, subs, effortMode, slopeMult);
-      currentIsMI = useMI;
-      document.getElementById("effortMode").disabled = !useMI;
-      document.getElementById("orderNote").textContent = !useMI
-        ? "Custom view uses point estimates only. Reset to restore simulations and effort ordering."
-        : effortMode === "ordered"
-          ? "Within each model, Low ≤ Medium ≤ High ≤ xHigh ≤ Max. A cheaper tie wins. Persistent and non-reasoning are separate. All {MI_DRAWS:,} simulations include Arena measurement uncertainty."
-          : "The same {MI_DRAWS:,} simulations allow quality to fall at higher effort. Costs and Arena measurement uncertainty are unchanged.";
-
       let rows = RAW_DATA.filter(r => {{
-        if (obsOnly && r.source !== "Observed") return false;
+        if (obsOnly && (r.source !== "Observed" || r.cost_source !== "Observed")) return false;
         if (!activeProvs.has(r.pgrp)) return false;
         if (isSub && r.pgrp === "Other") return false;
         return true;
       }}).map(r => {{
-        let eff_cost = r.api_cost;
-        let mult = 1.0;
-        if (isSub) {{
-          mult = subs[r.family] || 1.0;
-          eff_cost = r.api_cost / mult;
-        }}
-        const baseScore = r.score;
-        let adjScore = baseScore;
-        if (r.source === "Extrapolated") {{
-          adjScore = r.anchor_score + slopeMult * (baseScore - r.anchor_score);
-        }}
-        return {{ ...r, score: adjScore, eff_cost, mult }};
+        const mult = isSub ? subs[r.family] : 1;
+        return {{ ...r, eff_cost: r.api_cost / mult, mult }};
       }});
 
       if (rows.length === 0) {{
         currentRows = [];
         document.getElementById("kpiTopModel").textContent = "—";
         document.getElementById("kpiTopSub").textContent = "Select at least one provider";
-        document.getElementById("kpiFit").textContent = "—";
-        document.getElementById("kpiFitSub").textContent = "No configurations displayed";
+        document.getElementById("kpiScore").textContent = "—";
+        document.getElementById("kpiScoreSub").textContent = "No configurations displayed";
         document.getElementById("kpiPareto").textContent = "0 configs";
         document.getElementById("kpiCountSub").textContent = "out of 0 displayed";
         document.getElementById("kpiProv").textContent = "—";
         document.getElementById("kpiProvSub").textContent = "—";
         Plotly.newPlot("chart", [], {{
-          xaxis: {{ type: "log", title: isSub ? "Effective Subscription Cost per Arena Benchmark (USD, log scale)" : "API Arena Cost (USD, log scale)", gridcolor: "#e2e8f0", tickprefix: "$" }},
+          xaxis: {{ type: "log", title: isSub ? "Subscription cost per task (USD, log scale)" : "API cost per task (USD, log scale)", gridcolor: "#e2e8f0", tickprefix: "$" }},
           yaxis: {{ title: "Arena Score (Elo)", gridcolor: "#e2e8f0", range: [{y_min}, {y_max}] }},
           margin: {{ l: 64, r: 24, t: 20, b: 56 }},
           paper_bgcolor: "#ffffff",
@@ -834,82 +668,24 @@ def main() -> None:
         return;
       }}
 
-      // Point-estimate Pareto frontier (for dashed reference line and custom views)
-      const sortedCost = [...rows].sort((a, b) => a.eff_cost - b.eff_cost || b.score - a.score);
-      let bestScore = -Infinity;
-      const paretoSet = new Set();
-      for (const r of sortedCost) {{
-        if (r.score > bestScore) {{
-          paretoSet.add(r.model + "|" + r.effort);
-          bestScore = r.score;
-        }}
-      }}
-      rows.forEach(r => r.pareto = paretoSet.has(r.model + "|" + r.effort));
-      const paretoRows = rows.filter(r => r.pareto).sort((a, b) => a.eff_cost - b.eff_cost);
-
-      let curveBundle = null;
-      if (useMI) {{
-        const preset = MI_PRESETS[effortMode][currentMode];
-        rows.forEach(r => {{
-          const m = preset.rows[r.model + "|" + r.effort];
-          r.quality = m.quality;
-          r.expected = m.expected;
-          r.sae = m.sae;
-          r.sae_sd = m.sd;
-          r.ci_lo = m.ci_lo;
-          r.ci_hi = m.ci_hi;
-          r.p_pareto = m.p_pareto;
-          r.tie = m.tie;
-        }});
-        const w = preset.mean_weights;
-        curveBundle = {{
-          isMI: true,
-          gridX: preset.grid_x,
-          gridY: preset.curve_mean,
-          gridUp: preset.curve_mean.map((y, i) => y + preset.curve_sd[i]),
-          gridDn: preset.curve_mean.map((y, i) => y - preset.curve_sd[i]),
-          bandName: `Frontier ±1 SD (M=${{preset.n_draws.toLocaleString()}})`,
-          lineName: `Mean frontier (SL ${{(w[0]*100).toFixed(0)}}% / BC ${{(w[1]*100).toFixed(0)}}% / ShL ${{(w[2]*100).toFixed(0)}}%)`,
-          kpiTitle: `Simulations (n=${{preset.n_draws.toLocaleString()}})`,
-          kpiSub: `SL ${{(w[0]*100).toFixed(0)}}% / BC ${{(w[1]*100).toFixed(0)}}% / ShL ${{(w[2]*100).toFixed(0)}}% • RMSE ±${{preset.mean_rmse.toFixed(1)}} Elo`,
-          paretoVal: `${{preset.mean_n_pareto.toFixed(1)}} avg`,
-          paretoSub: `${{paretoRows.length}} point Pareto out of ${{rows.length}}`,
-        }};
-      }} else {{
-        const fit = fitAkaikeFrontier(paretoRows.length >= 3 ? paretoRows : rows);
-        rows.forEach(r => {{
-          r.expected = fit.predict(r.eff_cost);
-          r.sae = r.score - r.expected;
-          r.sae_sd = null;
-          r.ci_lo = null;
-          r.ci_hi = null;
-          r.p_pareto = r.pareto ? 1.0 : 0.0;
-        }});
-        const minC = Math.min(...rows.map(r => r.eff_cost)) * 0.8;
-        const maxC = Math.max(...rows.map(r => r.eff_cost)) * 1.25;
-        const gridX = [], gridY = [], gridUp = [], gridDn = [];
-        for (let i = 0; i <= 110; i++) {{
-          const c = Math.exp(Math.log(minC) + (i / 110) * (Math.log(maxC) - Math.log(minC)));
-          const y = fit.predict(c);
-          gridX.push(c);
-          gridY.push(y);
-          gridUp.push(y + fit.rmse);
-          gridDn.push(y - fit.rmse);
-        }}
-        curveBundle = {{
-          isMI: false,
-          gridX,
-          gridY,
-          gridUp,
-          gridDn,
-          bandName: `±1 Frontier RMSE (±${{fit.rmse.toFixed(0)}} Elo)`,
-          lineName: `Live AICc-Avg (${{fit.summary}})`,
-          kpiTitle: `Live AICc-Avg (R² = ${{fit.r2.toFixed(4)}})`,
-          kpiSub: `${{fit.summary}} • RMSE ±${{fit.rmse.toFixed(1)}} Elo`,
-          paretoVal: `${{paretoRows.length}} configs`,
-          paretoSub: `out of ${{rows.length}} displayed`,
-        }};
-      }}
+      // Only the efficient set determines the fitted curve, including in filtered views.
+      rows.forEach(r => {{
+        r.pareto = !rows.some(t =>
+          (t.eff_cost < r.eff_cost && t.score >= r.score) ||
+          (t.eff_cost === r.eff_cost && t.score > r.score)
+        );
+      }});
+      const efficient = rows.filter(r => r.pareto).sort((a, b) => a.eff_cost - b.eff_cost);
+      const paretoRows = efficient.filter((r, i) => !i || r.eff_cost !== efficient[i-1].eff_cost);
+      const fit = fitAkaikeFrontier(paretoRows);
+      rows.forEach(r => {{
+        r.expected = fit.predict(r.eff_cost);
+        r.sae = r.score - r.expected;
+      }});
+      const minC = Math.min(...rows.map(r => r.eff_cost)) * 0.8;
+      const maxC = Math.max(...rows.map(r => r.eff_cost)) * 1.25;
+      const gridX = Array.from({{length: 111}}, (_, i) => minC * (maxC / minC) ** (i / 110));
+      const gridY = gridX.map(fit.predict);
 
       rows.sort((a, b) => b.sae - a.sae);
       rows.forEach((r, idx) => r.rank = idx + 1);
@@ -918,12 +694,12 @@ def main() -> None:
       if (rows.length > 0) {{
         const top = rows[0];
         document.getElementById("kpiTopModel").textContent = `${{top.model}} (${{top.effort}})`;
-        const ciStr = useMI ? ` (±${{top.sae_sd.toFixed(1)}} SD)` : "";
-        document.getElementById("kpiTopSub").textContent = `${{top.sae >= 0 ? "+" : ""}}${{top.sae.toFixed(1)}}${{ciStr}} Elo vs. frontier • Score ${{fmtScore(top.score, top.source)}}`;
-        document.getElementById("kpiFit").textContent = curveBundle.kpiTitle;
-        document.getElementById("kpiFitSub").textContent = curveBundle.kpiSub;
-        document.getElementById("kpiPareto").textContent = curveBundle.paretoVal;
-        document.getElementById("kpiCountSub").textContent = curveBundle.paretoSub;
+        document.getElementById("kpiTopSub").textContent = `${{fmtSigned(top.sae)}} Elo vs. frontier • ${{top.source}}`;
+        const best = paretoRows[paretoRows.length - 1];
+        document.getElementById("kpiScore").textContent = `${{fmtScore(best.score, best.source)}} Elo`;
+        document.getElementById("kpiScoreSub").textContent = `${{best.model}} (${{best.effort}}) • ${{best.source}}`;
+        document.getElementById("kpiPareto").textContent = `${{efficient.length}} of ${{rows.length}}`;
+        document.getElementById("kpiCountSub").textContent = `${{efficient.filter(r => r.source === "Observed").length}} measured scores on the frontier`;
 
         const provMap = {{}};
         rows.forEach(r => {{
@@ -937,13 +713,12 @@ def main() -> None:
         document.getElementById("kpiProvSub").textContent = `Mean ${{provBest[1] >= 0 ? "+" : ""}}${{provBest[1].toFixed(1)}} Elo vs. frontier`;
       }}
 
-      renderPlot(rows, paretoRows, curveBundle, showSE, isSub);
+      renderPlot(rows, paretoRows, gridX, gridY, isSub);
       renderTable();
     }}
 
-    function fmtCost(c) {{
-      if (c < 0.01) return "$" + c.toFixed(4);
-      if (c < 0.1) return "$" + c.toFixed(4);
+    function fmtCost(c, sub = currentMode.startsWith("sub")) {{
+      if (sub || c < 0.1) return "$" + c.toFixed(4);
       return "$" + c.toFixed(2);
     }}
 
@@ -951,24 +726,14 @@ def main() -> None:
       return src === "Observed" ? String(Math.round(s)) : s.toFixed(1);
     }}
 
-    function renderPlot(rows, paretoRows, curveBundle, showSE, isSub) {{
+    function renderPlot(rows, paretoRows, gridX, gridY, isSub) {{
       const traces = [
         {{
-          x: [...curveBundle.gridX, ...[...curveBundle.gridX].reverse()],
-          y: [...curveBundle.gridUp, ...[...curveBundle.gridDn].reverse()],
-          fill: "toself",
-          fillcolor: "rgba(203, 213, 225, 0.38)",
-          line: {{ color: "transparent" }},
-          name: curveBundle.bandName,
-          hoverinfo: "skip",
-          type: "scatter",
-        }},
-        {{
-          x: curveBundle.gridX,
-          y: curveBundle.gridY,
+          x: gridX,
+          y: gridY,
           mode: "lines",
           line: {{ color: "#1E293B", width: 2.5 }},
-          name: curveBundle.lineName,
+          name: "Fitted frontier",
           hoverinfo: "skip",
         }},
         {{
@@ -976,7 +741,7 @@ def main() -> None:
           y: paretoRows.map(r => r.score),
           mode: "lines",
           line: {{ color: "#0F766E", width: 1.6, dash: "dash" }},
-          name: `Point Pareto (${{paretoRows.length}})`,
+          name: `Pareto frontier (${{paretoRows.length}})`,
           hoverinfo: "skip",
         }},
       ];
@@ -998,51 +763,23 @@ def main() -> None:
             }},
             text: sub.map(r =>
               `<b>${{r.model}} (${{r.effort}})</b><br>` +
-              `Provider: ${{r.provider}} | ${{r.source}}` +
-              (r.interval ? `<br>Arena 95% CI ${{r.interval[0]}}–${{r.interval[1]}}`
-                          : ` (±${{r.se.toFixed(1)}} Elo, ±${{(r.cost_lse * 100).toFixed(0)}}% cost SE)`) + "<br>" +
-              (curveBundle.isMI ? `Mean quality ${{r.quality.toFixed(1)}} Elo<br>` : "") +
+              `Score ${{r.source.toLowerCase()}} • API cost ${{r.cost_source.toLowerCase()}}<br>` +
               `Arena Score: <b>${{fmtScore(r.score, r.source)}}</b> (Expected: ${{r.expected.toFixed(1)}})<br>` +
               `Elo vs. Frontier: <b>${{r.sae >= 0 ? "+" : ""}}${{r.sae.toFixed(1)}}</b>` +
-              (r.sae_sd !== null ? ` ± ${{r.sae_sd.toFixed(1)}} SD (95% range: [${{r.ci_lo >= 0 ? "+" : ""}}${{r.ci_lo.toFixed(1)}}, ${{r.ci_hi >= 0 ? "+" : ""}}${{r.ci_hi.toFixed(1)}}])` : "") +
               ` • Rank #${{r.rank}}<br>` +
               `Effective Cost: <b>${{fmtCost(r.eff_cost)}}</b>` +
-              (isSub ? ` (API ${{fmtCost(r.api_cost)}} / ${{r.mult.toFixed(1)}}x)` : "") +
-              (curveBundle.isMI
-                ? `<br>Cheaper tie: ${{(r.tie * 100).toFixed(1)}}% • P(Pareto): <b>${{(r.p_pareto * 100).toFixed(1)}}%</b>`
-                : (r.pareto ? "<br><b>★ Point Pareto Frontier</b>" : ""))
+              (isSub ? ` (API ${{fmtCost(r.api_cost, false)}} / ${{r.mult.toFixed(1)}}x)` : "") +
+              (r.pareto ? "<br><b>★ Pareto efficient</b>" : "")
             ),
             hoverinfo: "text",
           }};
-          if (showSE) {{
-            trace.error_y = {{
-              type: "data",
-              array: sub.map(r => r.se),
-              visible: true,
-              color: COLORS[pgrp],
-              thickness: 1.1,
-              width: 3,
-              opacity: 0.5,
-            }};
-            if (!isObs) trace.error_x = {{
-              type: "data",
-              symmetric: false,
-              array: sub.map(r => r.eff_cost * (Math.exp(r.cost_lse) - 1)),
-              arrayminus: sub.map(r => r.eff_cost * (1 - Math.exp(-r.cost_lse))),
-              visible: true,
-              color: COLORS[pgrp],
-              thickness: 1.0,
-              width: 2.5,
-              opacity: 0.42,
-            }};
-          }}
           traces.push(trace);
         }}
       }}
 
       const xTitle = isSub
-        ? "Effective Subscription Cost per Arena Benchmark (USD, log scale)"
-        : "API Arena Cost (USD, log scale)";
+        ? "Subscription cost per task (USD, log scale)"
+        : "API cost per task (USD, log scale)";
 
       Plotly.newPlot("chart", traces, {{
         xaxis: {{ type: "log", title: xTitle, gridcolor: "#e2e8f0", tickprefix: "$" }},
@@ -1091,27 +828,21 @@ def main() -> None:
         case "score":
           cmp = a.score - b.score;
           break;
-        case "quality":
-          cmp = (a.quality ?? a.score) - (b.quality ?? b.score);
-          break;
         case "expected":
           cmp = a.expected - b.expected;
           break;
         case "sae":
           cmp = a.sae - b.sae;
           break;
-        case "ci_lo":
-          cmp = (a.ci_lo ?? a.sae) - (b.ci_lo ?? b.sae);
-          break;
         case "source":
           cmp = sourceRank(a.source) - sourceRank(b.source);
           if (cmp === 0) cmp = a.source.localeCompare(b.source, undefined, {{ sensitivity: "base" }});
           break;
-        case "tie":
-          cmp = (a.tie ?? 0) - (b.tie ?? 0);
+        case "cost_source":
+          cmp = sourceRank(a.cost_source) - sourceRank(b.cost_source);
           break;
-        case "p_pareto":
-          cmp = a.p_pareto - b.p_pareto;
+        case "pareto":
+          cmp = Number(a.pareto) - Number(b.pareto);
           break;
       }}
 
@@ -1120,6 +851,8 @@ def main() -> None:
     }}
 
     function updateSortHeaders() {{
+      document.getElementById("phoneSort").value = sortKey;
+      document.getElementById("reverseSort").textContent = sortDir === "asc" ? "↑" : "↓";
       document.querySelectorAll("th.sortable").forEach(th => {{
         const key = th.dataset.sort;
         const isActive = key === sortKey;
@@ -1147,38 +880,25 @@ def main() -> None:
     function renderTable() {{
       updateSortHeaders();
       const q = document.getElementById("searchBox").value.trim().toLowerCase();
-      const filtered = q
-        ? currentRows.filter(r =>
-            r.model.toLowerCase().includes(q) ||
-            r.provider.toLowerCase().includes(q) ||
-            r.effort.toLowerCase().includes(q)
-          )
-        : currentRows;
+      const onlyPareto = document.getElementById("paretoOnly").checked;
+      const words = q.split(/\\s+/);
+      const filtered = currentRows.filter(r => {{
+        const text = [r.model, r.provider, r.effort].join(" ").toLowerCase();
+        return (!onlyPareto || r.pareto) && words.every(w => text.includes(w));
+      }});
 
       const sorted = [...filtered].sort(compareRows);
       const meta = document.getElementById("tableMeta");
-      const modeTag = currentIsMI ? "{MI_DRAWS:,} simulations" : "Live Akaike-averaged frontier (custom view)";
-      if (meta) {{
-        meta.textContent = q
-          ? `Showing ${{sorted.length}} of ${{currentRows.length}} configs • ${{modeTag}} • Click any column header to sort`
-          : `${{currentRows.length}} configs • ${{modeTag}} • Click any column header to sort`;
-      }}
+      meta.textContent = `Showing ${{sorted.length}} of ${{currentRows.length}} settings`;
 
       if (!sorted.length) {{
         document.getElementById("tableBody").innerHTML =
-          '<tr><td colspan="13" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching configurations</td></tr>';
+          '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching configurations</td></tr>';
         return;
       }}
 
       document.getElementById("tableBody").innerHTML = sorted.map(r => {{
-        const ciCell = r.ci_lo !== null
-          ? `[${{fmtSigned(r.ci_lo)}}, ${{fmtSigned(r.ci_hi)}}]`
-          : '<span class="muted">—</span>';
-        const parCell = currentIsMI
-          ? (r.p_pareto >= 0.5
-              ? `<span class="badge b-par">${{(r.p_pareto * 100).toFixed(1)}}%</span>`
-              : `<span class="muted">${{(r.p_pareto * 100).toFixed(1)}}%</span>`)
-          : (r.pareto ? '<span class="badge b-par">Pareto</span>' : "");
+        const parCell = r.pareto ? '<span class="badge b-par">Yes</span>' : '<span class="muted">No</span>';
         return `
           <tr>
             <td class="num">${{r.rank}}</td>
@@ -1186,13 +906,11 @@ def main() -> None:
             <td>${{r.effort}}</td>
             <td class="num">${{fmtCost(r.eff_cost)}}</td>
             <td class="num ${{r.sae >= 0 ? "pos" : "neg"}}">${{fmtSigned(r.sae)}}</td>
-            <td class="num">${{parCell}}</td>
-            <td class="num">${{currentIsMI ? (100 * r.tie).toFixed(1) + "%" : "—"}}</td>
+            <td>${{parCell}}</td>
             <td class="num">${{fmtScore(r.score, r.source)}}</td>
-            <td class="num">${{currentIsMI ? r.quality.toFixed(1) : "—"}}</td>
             <td class="num">${{r.expected.toFixed(1)}}</td>
-            <td class="num">${{ciCell}}</td>
             <td><span class="badge ${{r.source === "Observed" ? "b-obs" : "b-est"}}">${{r.source}}</span></td>
+            <td>${{r.cost_source}}</td>
             <td>${{r.provider}}</td>
           </tr>
         `;
@@ -1219,15 +937,14 @@ def main() -> None:
     }});
 
     document.getElementById("obsOnly").addEventListener("change", recompute);
-    document.getElementById("showSE").addEventListener("change", recompute);
-    document.getElementById("effortMode").addEventListener("change", recompute);
-    document.getElementById("slopeMult").addEventListener("input", e => {{
-      document.getElementById("val_slopeMult").textContent = parseFloat(e.target.value).toFixed(2) + "x";
-      recompute();
-    }});
+    document.getElementById("paretoOnly").addEventListener("change", renderTable);
     document.querySelectorAll(".prov-chk").forEach(chk => chk.addEventListener("change", recompute));
     document.getElementById("searchBox").addEventListener("input", renderTable);
+    const phoneSort = document.getElementById("phoneSort");
+    phoneSort.addEventListener("change", () => toggleSort(phoneSort.value));
+    document.getElementById("reverseSort").addEventListener("click", () => toggleSort(sortKey));
     document.querySelectorAll("th.sortable").forEach(th => {{
+      phoneSort.add(new Option(th.textContent.trim(), th.dataset.sort));
       th.addEventListener("click", () => toggleSort(th.dataset.sort));
       th.addEventListener("keydown", e => {{
         if (e.key === "Enter" || e.key === " ") {{
@@ -1239,10 +956,7 @@ def main() -> None:
 
     document.getElementById("resetBtn").addEventListener("click", () => {{
       document.getElementById("obsOnly").checked = false;
-      document.getElementById("showSE").checked = false;
-      document.getElementById("effortMode").value = "ordered";
-      document.getElementById("slopeMult").value = 1.0;
-      document.getElementById("val_slopeMult").textContent = "1.00x";
+      document.getElementById("paretoOnly").checked = false;
       document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
       document.getElementById("searchBox").value = "";
       sortKey = "rank";
@@ -1261,7 +975,7 @@ def main() -> None:
 </html>
 """
     OUT_HTML.write_text(html, encoding="utf-8")
-    print(f"Wrote {OUT_HTML.relative_to(ROOT)} ({len(records)} configs + {sum(map(len, mi_presets.values()))} simulation presets embedded)")
+    print(f"Wrote {OUT_HTML.relative_to(ROOT)} ({len(records)} settings)")
 
 
 if __name__ == "__main__":

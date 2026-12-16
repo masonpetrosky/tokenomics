@@ -1,20 +1,18 @@
-"""Estimate Arena scores and costs, then simulate ordered quality and refit the API frontier."""
+"""Fit one score and cost per setting and rank it against the API frontier."""
 
 from dataclasses import dataclass
 from pathlib import Path
-import warnings
 
 import matplotlib.pyplot as plt
-import matplotlib.ticker as ticker
 import numpy as np
+import pandas as pd
+import statsmodels.formula.api as smf
+from matplotlib import ticker
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-import pandas as pd
 from scipy.stats import spearmanr
 from sklearn.model_selection import KFold
-import statsmodels.formula.api as smf
 
-from quality import QualityModel, attach_intervals, fit_quality, order_quality, sample_quality
 from frontier import (
     AkaikeFrontier,
     compute_aicc,
@@ -24,8 +22,6 @@ from frontier import (
     fit_semilog,
     fit_shifted_log,
 )
-
-warnings.filterwarnings("ignore")
 
 ROOT = Path(__file__).resolve().parent
 DATA_PATH = ROOT / "data" / "Artificial Analysis vs. Arena Score and Cost.xlsx"
@@ -39,10 +35,6 @@ ROUNDING_SD_USD = 0.005 / np.sqrt(3.0)
 # Score imputation calibration floor: exclude micro-model cliff artifacts (< 1100 Elo,
 # e.g. GPT-6 Luna at low effort) when calibrating frontier within-model slopes.
 CALIBRATION_MIN_ELO = 1100.0
-INTERVAL_PATH = ROOT / "data" / "arena_score_intervals.csv"
-
-MI_DRAWS = 10_000
-MI_SEED = 42
 # Dynamic cohort floor: >= 20% implied Elo win rate vs. current #1 model (S_max - 400*log10(4) ~= S_max - 240.8)
 MIN_WIN_RATE = 0.20
 
@@ -51,16 +43,16 @@ MIN_WIN_RATE = 0.20
 # Note: GPT-6.1 Sol is intentionally retained because it outscores its successor GPT-6.2 Sol.
 SUPERSEDED_MODELS: frozenset[str] = frozenset(
     {
-        "Claude Fable 5.1",   # superseded by Claude Fable 5.2
-        "Claude Opus 5",      # superseded by Claude Opus 5.5
-        "Gemini 4 Argon",     # superseded by Gemini 4 Neon / Hydrogen
-        "GPT-6 Astra",        # superseded by GPT-6.3 Astra
-        "GPT-6.2 Astra",      # superseded by GPT-6.3 Astra
-        "GPT-6 Sol",          # superseded by GPT-6.1 Sol
-        "Gemini 3.8 Flash",   # superseded by Gemini 4 Hydrogen
-        "Grok 4.6",           # superseded by Grok 4.7
-        "GLM-5.3",            # superseded by GLM-5.4
-        "Muse Ember",         # superseded by Muse Ember 1.1
+        "Claude Fable 5.1",  # superseded by Claude Fable 5.2
+        "Claude Opus 5",  # superseded by Claude Opus 5.5
+        "Gemini 4 Argon",  # superseded by Gemini 4 Neon / Hydrogen
+        "GPT-6 Astra",  # superseded by GPT-6.3 Astra
+        "GPT-6.2 Astra",  # superseded by GPT-6.3 Astra
+        "GPT-6 Sol",  # superseded by GPT-6.1 Sol
+        "Gemini 3.8 Flash",  # superseded by Gemini 4 Hydrogen
+        "Grok 4.6",  # superseded by Grok 4.7
+        "GLM-5.3",  # superseded by GLM-5.4
+        "Muse Ember",  # superseded by Muse Ember 1.1
     }
 )
 
@@ -74,84 +66,30 @@ def compute_elo_cutoff(scores: np.ndarray, min_win_rate: float = MIN_WIN_RATE) -
 
 def compute_cohort_mask(df: pd.DataFrame, elo_cutoff: float) -> np.ndarray:
     """Return boolean mask for active (non-superseded) configs meeting the Elo cutoff."""
-    return (df["Arena Score"].values >= elo_cutoff) & (
-        ~df["Model"].isin(SUPERSEDED_MODELS).values
-    )
+    return (df["Arena Score"].values >= elo_cutoff) & (~df["Model"].isin(SUPERSEDED_MODELS).values)
 
 
-@dataclass
+@dataclass(frozen=True)
 class ImputationModel:
-    """Fitted within-model imputation parameters and exact unrounded point estimates."""
+    """Within-model slopes for scores and log costs."""
 
     beta_score: float
-    se_score: float
-    sigma_score: float
-    df_score: int
-    quality: QualityModel
     beta_cost: float
-    se_cost: float
-    sigma_cost: float
-    df_cost: int
-    n_uncensored_cost: int
-    row_meta: list[dict]
-    point_scores: np.ndarray
-    point_costs: np.ndarray
-    sources: list[str]
-    score_ses: np.ndarray
-    cost_log_ses: np.ndarray
 
 
 def load_merged_dataset(
-    data_path: Path = DATA_PATH, briefcase_path: Path = BRIEFCASE_PATH,
-    interval_path: Path = INTERVAL_PATH,
+    data_path: Path = DATA_PATH,
+    briefcase_path: Path = BRIEFCASE_PATH,
 ) -> pd.DataFrame:
-    """Match the two Briefcase inputs and Arena intervals by exact model and effort."""
+    """Match the two Briefcase inputs by exact model and effort."""
     keys = ["Model", "Effort"]
     features = ["Analytical_Quality_Elo", "Presentation_Elo"]
-    df = pd.read_excel(data_path, sheet_name="Sheet1",
-                       usecols=keys + ["Arena Cost", "Arena Score", "AA Cost"])
+    df = pd.read_excel(
+        data_path, sheet_name="Sheet1", usecols=keys + ["Arena Cost", "Arena Score", "AA Cost"]
+    )
     bc = pd.read_csv(briefcase_path, usecols=keys + features, thousands=",")
     df = df.merge(bc, on=keys, how="left", validate="1:1")
-    return attach_intervals(df, pd.read_csv(interval_path))
-
-
-def _draw_positive_student_t(
-    rng: np.random.Generator, loc: float, scale: float, df: int, size: int
-) -> np.ndarray:
-    """Draw from a Student-t(df, loc, scale) posterior truncated to strictly positive slopes."""
-    out = np.empty(size, dtype=float)
-    filled = 0
-    while filled < size:
-        batch = loc + scale * rng.standard_t(df=df, size=max((size - filled) * 2, 256))
-        pos = batch[batch > 0.0]
-        take = min(len(pos), size - filled)
-        out[filled : filled + take] = pos[:take]
-        filled += take
-    return out
-
-
-@dataclass
-class MIFrontierResult:
-    """Simulation summary across refitted Akaike-averaged frontiers."""
-
-    n_draws: int
-    mean_quality: np.ndarray
-    sd_quality: np.ndarray
-    mi_expected: np.ndarray
-    mi_sae: np.ndarray
-    sae_sd: np.ndarray
-    ci_lo: np.ndarray
-    ci_hi: np.ndarray
-    p_pareto: np.ndarray
-    p_cheaper_tie: np.ndarray
-    mean_weights: np.ndarray  # [Semi-Log, Box-Cox, Shifted-Log]
-    mean_n_pareto: float
-    mean_frontier_rmse: float
-    x_grid: np.ndarray
-    curve_mean: np.ndarray
-    curve_sd: np.ndarray
-    curve_lo: np.ndarray
-    curve_hi: np.ndarray
+    return df
 
 
 def get_provider(model_name: str) -> str:
@@ -172,359 +110,157 @@ def get_provider(model_name: str) -> str:
     return "Other"
 
 
-def _impute_1d_series(
-    models: np.ndarray,
-    is_obs: np.ndarray,
-    raw_scores: np.ndarray,
-    feat: np.ndarray,
-    beta: float,
-    se_beta: float,
-    sigma: float,
-) -> tuple[np.ndarray, np.ndarray, list[str], list[dict]]:
-    """Interpolate/extrapolate Arena scores within each model along a 1D feature."""
-    n_rows = len(models)
-    preds = np.empty(n_rows, dtype=float)
-    ses = np.zeros(n_rows, dtype=float)
-    sources: list[str] = []
-    infos: list[dict] = []
-
-    for i in range(n_rows):
-        if is_obs[i]:
-            preds[i] = raw_scores[i]
-            ses[i] = 0.0
-            sources.append("Observed")
-            infos.append({"obs": True, "s_info": None})
-            continue
-
-        m = models[i]
-        fv = feat[i]
-        anc_idx = np.where((models == m) & is_obs & np.isfinite(feat))[0]
-        o_s = np.argsort(feat[anc_idx])
-        anc_idx_s = anc_idx[o_s]
-        anc_f = feat[anc_idx_s]
-        anc_s = raw_scores[anc_idx_s]
-
-        if fv > anc_f[0] and fv < anc_f[-1]:
-            pos = int(np.searchsorted(anc_f, fv))
-            i1, i2 = int(anc_idx_s[pos - 1]), int(anc_idx_s[pos])
-            denom = float(anc_f[pos] - anc_f[pos - 1])
-            frac_s = float((fv - anc_f[pos - 1]) / denom) if denom > 0 else 0.5
-            s_pred = float(anc_s[pos - 1] + frac_s * (anc_s[pos] - anc_s[pos - 1]))
-            s_se = float(sigma * np.sqrt(1.0 + (1.0 - frac_s) ** 2 + frac_s ** 2))
-            s_info = ("interp", i1, i2, frac_s, s_pred)
-            src = "Interpolated"
-        else:
-            k = int(np.argmin(np.abs(anc_f - fv)))
-            ia = int(anc_idx_s[k])
-            dfv = float(fv - anc_f[k])
-            s_pred = float(anc_s[k] + beta * dfv)
-            s_se = float(np.sqrt(2.0 * sigma ** 2 + (se_beta * dfv) ** 2))
-            s_info = ("extrap", ia, dfv, s_pred)
-            src = "Extrapolated"
-
-        preds[i] = s_pred
-        ses[i] = s_se
-        sources.append(src)
-        infos.append({"obs": False, "s_info": s_info})
-
-    return preds, ses, sources, infos
+def briefcase_score(df: pd.DataFrame) -> pd.Series:
+    """Require both components. A missing component cannot receive a different weight."""
+    return (df["Analytical_Quality_Elo"] + df["Presentation_Elo"]) / 2
 
 
-def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd.DataFrame, ImputationModel]:
-    """
-    Fit pure Elo-to-Elo within-model FE score slope on the 50/50 average of
-    AA-Briefcase Analytical Quality Elo and Presentation Elo (on non-micro
-    anchors >= 1100 Elo) and uncensored WLS log-log cost elasticity, producing
-    full-precision point estimates. Calibrate underlying quality separately.
-    """
-    df = df_raw.copy()
-    df["Provider"] = df["Model"].apply(get_provider)
-    df["PGrp"] = df["Provider"].where(
-        df["Provider"].isin(["Anthropic", "OpenAI", "Google"]), "Other"
-    )
-    df["Pairwise_Elo_Avg"] = 0.5 * (
-        df["Analytical_Quality_Elo"].astype(float) + df["Presentation_Elo"].astype(float)
-    )
+def _estimate(target: float, features: np.ndarray, values: np.ndarray, slope: float) -> tuple[float, str]:
+    """Interpolate inside the anchors. Extend the closest anchor elsewhere."""
+    valid = np.isfinite(features) & np.isfinite(values)
+    if not valid.any() or not np.isfinite(target):
+        raise ValueError("Missing feature or same-model observation for estimation")
+    x, y = features[valid], values[valid]
+    if x.min() < target < x.max():
+        order = np.argsort(x)
+        return float(np.interp(target, x[order], y[order])), "Interpolated"
+    nearest = np.argmin(np.abs(x - target))
+    return float(y[nearest] + slope * (target - x[nearest])), "Extrapolated"
 
-    obs = df[df["Arena Score"].notna()].copy()
+
+def _score_slope(observed: pd.DataFrame) -> float:
+    calibration = observed[
+        (observed["Arena Score"] >= CALIBRATION_MIN_ELO) & observed.Pairwise_Elo_Avg.notna()
+    ]
+    fit = smf.ols('Q("Arena Score") ~ Pairwise_Elo_Avg + C(Model)', data=calibration).fit()
+    return float(fit.params["Pairwise_Elo_Avg"])
+
+
+def _cost_slope(observed: pd.DataFrame) -> float:
+    """Fit the log-log cost elasticity with rounding-aware weights above the price floor."""
+    obs = observed.copy()
     obs["log_AA_Cost"] = np.log(obs["AA Cost"])
     obs["log_Arena_Cost"] = np.log(obs["Arena Cost"])
 
-    # 1. Score imputation calibration on non-micro-model anchors (Arena >= 1100 Elo)
-    #    Primary: pure Elo-to-Elo FE on 50/50 (Analytical_Quality_Elo + Presentation_Elo).
-    obs_cal = obs[
-        (obs["Arena Score"] >= CALIBRATION_MIN_ELO)
-        & obs["Pairwise_Elo_Avg"].notna()
-    ].copy()
-
-    fe_pw = smf.ols('Q("Arena Score") ~ Pairwise_Elo_Avg + C(Model)', data=obs_cal).fit()
-    beta_score = float(fe_pw.params["Pairwise_Elo_Avg"])
-    se_score = float(fe_pw.bse["Pairwise_Elo_Avg"])
-    sigma_score = float(np.sqrt(fe_pw.mse_resid))
-    df_score = int(fe_pw.df_resid)
-
-    quality = fit_quality(df, CALIBRATION_MIN_ELO)
-
-    # 2. Uncensored WLS log-log cost elasticity (excluding left-censored $0.01 floor)
     obs_uncens = obs[obs["Arena Cost"] > ARENA_COST_FLOOR].copy()
     fe_cost_init = smf.ols("log_Arena_Cost ~ log_AA_Cost + C(Model)", data=obs_uncens).fit()
     sigma_cost = max(float(np.sqrt(fe_cost_init.mse_resid)), 0.05)
     sig_round = ROUNDING_SD_USD / obs_uncens["Arena Cost"].values
     for _ in range(5):
-        weights = 1.0 / (sigma_cost ** 2 + sig_round ** 2)
-        wls_cost = smf.wls(
-            "log_Arena_Cost ~ log_AA_Cost + C(Model)", data=obs_uncens, weights=weights
-        ).fit()
+        weights = 1.0 / (sigma_cost**2 + sig_round**2)
+        wls_cost = smf.wls("log_Arena_Cost ~ log_AA_Cost + C(Model)", data=obs_uncens, weights=weights).fit()
         hi_mask = obs_uncens["Arena Cost"].values >= 0.10
         hi_dof = max(int(hi_mask.sum()) - int(obs_uncens.loc[hi_mask, "Model"].nunique()) - 1, 1)
         sigma_cost = max(float(np.sqrt(np.sum(wls_cost.resid.values[hi_mask] ** 2) / hi_dof)), 0.05)
 
-    beta_cost = float(wls_cost.params["log_AA_Cost"])
-    se_cost = float(wls_cost.bse["log_AA_Cost"])
-    df_cost = int(wls_cost.df_resid)
+    return float(wls_cost.params["log_AA_Cost"])
 
+
+def fit_imputation_model(df_raw: pd.DataFrame, verbose: bool = True) -> tuple[pd.DataFrame, ImputationModel]:
+    """Preserve measurements and fill each missing score and cost independently."""
+    df = df_raw.copy().reset_index(drop=True)
+    df["Provider"] = df.Model.map(get_provider)
+    df["PGrp"] = df.Provider.where(df.Provider.isin(["Anthropic", "OpenAI", "Google"]), "Other")
+    df["Pairwise_Elo_Avg"] = briefcase_score(df)
+    df["Source"] = "Observed"
+    df["Cost Source"] = "Observed"
+    df[["Arena Score", "Arena Cost"]] = df[["Arena Score", "Arena Cost"]].astype(float)
+    scores = df[df["Arena Score"].notna()].copy()
+    costs = df[df["Arena Cost"].notna()].copy()
+    model = ImputationModel(_score_slope(scores), _cost_slope(costs))
     if verbose:
-        print(
-            f"Within-model Pairwise Elo Avg FE (50/50 Analytical Quality + Presentation, Arena >= {CALIBRATION_MIN_ELO:.0f}, df={df_score}):\n"
-            f"  beta_PW = {beta_score:.4f} +/- {se_score:.4f} Arena Elo / Briefcase Pairwise Elo, resid SD = {sigma_score:.2f} Elo\n"
-            f"  Underlying quality slope = {quality.beta:.4f} +/- {quality.beta_se:.4f}, "
-            f"residual SD = {quality.residual_sd:.2f} Elo"
-        )
-        print(
-            f"Uncensored WLS cost elasticity (> ${ARENA_COST_FLOOR:.2f}, n={len(obs_uncens)}, df={df_cost}): "
-            f"beta_cost = {beta_cost:.4f} +/- {se_cost:.4f}, log-cost SD = {sigma_cost:.4f}\n"
-        )
+        print(f"50/50 Briefcase slope {model.beta_score:.4f}, cost elasticity {model.beta_cost:.4f}")
 
-    n_rows = len(df)
-    is_obs = df["Arena Score"].notna().values
-    models = df["Model"].values
-    pw_scores = df["Pairwise_Elo_Avg"].values.astype(float)
-    aa_costs = df["AA Cost"].values.astype(float)
-    raw_scores = df["Arena Score"].values.astype(float)
-    raw_costs = df["Arena Cost"].values.astype(float)
-
-    point_scores, score_ses, sources, s_infos = _impute_1d_series(
-        models, is_obs, raw_scores, pw_scores, beta_score, se_score, sigma_score
-    )
-
-    row_meta: list[dict] = []
-    point_costs = np.empty(n_rows, dtype=float)
-    cost_log_ses = np.zeros(n_rows, dtype=float)
-    anchor_scores = raw_scores.copy()
-
-    for i in range(n_rows):
-        if is_obs[i]:
-            point_costs[i] = raw_costs[i]
-            row_meta.append({"obs": True, "score": raw_scores[i], "cost": raw_costs[i]})
-            continue
-
-        m = models[i]
-        ac = aa_costs[i]
-        anc_idx = np.where((models == m) & is_obs)[0]
-        s_info = s_infos[i]["s_info"]
-        if s_info[0] == "extrap":
-            anchor_scores[i] = raw_scores[s_info[1]]
-        else:
-            anchor_scores[i] = s_info[4]
-
-        # Cost anchor relation (prefer uncensored anchors > $0.01)
-        unc_mask = raw_costs[anc_idx] > ARENA_COST_FLOOR
-        c_idx = anc_idx[unc_mask] if np.any(unc_mask) else anc_idx
-        o_c = np.argsort(aa_costs[c_idx])
-        c_idx = c_idx[o_c]
-        anc_ac = aa_costs[c_idx]
-        anc_c = raw_costs[c_idx]
-        if ac > anc_ac[0] and ac < anc_ac[-1]:
-            pos = int(np.searchsorted(anc_ac, ac))
-            c1, c2 = int(c_idx[pos - 1]), int(c_idx[pos])
-            frac_c = float(
-                (np.log(ac) - np.log(anc_ac[pos - 1])) / (np.log(anc_ac[pos]) - np.log(anc_ac[pos - 1]))
+    for idx, row in df.iterrows():
+        if pd.isna(row["Arena Score"]):
+            anchors = scores[scores.Model == row.Model]
+            df.at[idx, "Arena Score"], df.at[idx, "Source"] = _estimate(
+                row.Pairwise_Elo_Avg,
+                anchors.Pairwise_Elo_Avg.to_numpy(),
+                anchors["Arena Score"].to_numpy(),
+                model.beta_score,
             )
-            c_pred = float(
-                np.exp(np.log(anc_c[pos - 1]) + frac_c * (np.log(anc_c[pos]) - np.log(anc_c[pos - 1])))
+        if pd.isna(row["Arena Cost"]):
+            anchors = costs[costs.Model == row.Model]
+            uncensored = anchors[anchors["Arena Cost"] > ARENA_COST_FLOOR]
+            if not uncensored.empty:
+                anchors = uncensored
+            prediction, source = _estimate(
+                np.log(row["AA Cost"]),
+                np.log(anchors["AA Cost"].to_numpy()),
+                np.log(anchors["Arena Cost"].to_numpy()),
+                model.beta_cost,
             )
-            c_lse = float(sigma_cost * np.sqrt(1.0 + (1.0 - frac_c) ** 2 + frac_c ** 2))
-            c_info = ("interp", c1, c2, frac_c, c_pred)
-        else:
-            k = int(np.argmin(np.abs(np.log(anc_ac) - np.log(ac))))
-            ca = int(c_idx[k])
-            dlnc = float(np.log(ac / anc_ac[k]))
-            c_pred = float(anc_c[k] * np.exp(beta_cost * dlnc))
-            c_lse = float(np.sqrt(2.0 * sigma_cost ** 2 + (se_cost * dlnc) ** 2))
-            c_info = ("extrap", ca, dlnc, c_pred)
-
-        point_costs[i] = c_pred
-        cost_log_ses[i] = c_lse
-        row_meta.append({"obs": False, "c_info": c_info})
-
-    # Keep full float precision throughout modeling (no premature rounding!)
-    df["Arena Score"] = point_scores
-    df["Anchor_Score"] = anchor_scores
-    df["Arena Cost"] = point_costs
-    df["Source"] = sources
-    # Raw measurement or point-prediction SE for the exploratory point chart only.
-    score_ses[is_obs] = df.loc[is_obs, "Arena_SE"]
-    df["Score_SE"] = score_ses
-    df["Cost_Log_SE"] = cost_log_ses
-
-    model = ImputationModel(
-        beta_score=beta_score,
-        se_score=se_score,
-        sigma_score=sigma_score,
-        df_score=df_score,
-        quality=quality,
-        beta_cost=beta_cost,
-        se_cost=se_cost,
-        sigma_cost=sigma_cost,
-        df_cost=df_cost,
-        n_uncensored_cost=len(obs_uncens),
-        row_meta=row_meta,
-        point_scores=point_scores,
-        point_costs=point_costs,
-        sources=sources,
-        score_ses=score_ses,
-        cost_log_ses=cost_log_ses,
-    )
+            df.at[idx, "Arena Cost"] = np.exp(prediction)
+            df.at[idx, "Cost Source"] = source
     return df, model
 
 
 def run_imputation_loocv(df_raw: pd.DataFrame) -> pd.DataFrame:
-    """Refit on hidden effort folds. Each pair of directions shares one model gap."""
-    data = df_raw.reset_index(drop=True).copy()
-    data["Pairwise_Elo_Avg"] = 0.5 * (data.Analytical_Quality_Elo + data.Presentation_Elo)
-    valid = (data["Arena Score"] >= CALIBRATION_MIN_ELO) & data.Pairwise_Elo_Avg.notna()
-    obs = data[valid]
-    folds = obs.index[obs.Model.duplicated(keep=False)]
+    """Hide one effort before fitting the slope and selecting same-model anchors."""
+    data = df_raw[df_raw["Arena Score"].notna()].copy()
+    data["Pairwise_Elo_Avg"] = briefcase_score(data)
+    eligible = data[(data["Arena Score"] >= CALIBRATION_MIN_ELO) & data.Pairwise_Elo_Avg.notna()]
     rows = []
-    for idx in folds:
-        # Keep the whole effort ladder for projection. Hide the target before
-        # calibration and sampling, including its sampling error.
-        train = data.copy()
-        train.loc[idx, ["Arena Score", "Arena_SE", "Arena_CI_Low", "Arena_CI_High"]] = np.nan
-        fit = smf.ols('Q("Arena Score") ~ Pairwise_Elo_Avg + C(Model)', data=obs.drop(idx)).fit()
-        preds, *_ = _impute_1d_series(
-            train.Model.to_numpy(), train["Arena Score"].notna().to_numpy(),
-            train["Arena Score"].to_numpy(), train.Pairwise_Elo_Avg.to_numpy(),
-            fit.params["Pairwise_Elo_Avg"], 0, 0,
+    for idx, row in eligible[eligible.Model.duplicated(keep=False)].iterrows():
+        train = data.drop(idx)
+        anchors = train[train.Model == row.Model]
+        prediction, source = _estimate(
+            row.Pairwise_Elo_Avg,
+            anchors.Pairwise_Elo_Avg.to_numpy(),
+            anchors["Arena Score"].to_numpy(),
+            _score_slope(train),
         )
-        model = fit_quality(train, CALIBRATION_MIN_ELO)
-        draws = sample_quality(model, MI_DRAWS, np.random.default_rng([MI_SEED, idx]))
-        ordered = order_quality(draws, model)
-        row = data.loc[idx, ["Model", "Effort", "Arena Score"]].to_dict()
-        for label, pred in [("Point", preds[idx]), ("Unconstrained", draws[:, idx].mean()),
-                            ("Ordered", ordered[:, idx].mean())]:
-            row[label] = pred
-            row[label + " Error"] = pred - row["Arena Score"]
-        rows.append(row)
+        rows.append(
+            {
+                "Model": row.Model,
+                "Effort": row.Effort,
+                "Arena Score": row["Arena Score"],
+                "Prediction": prediction,
+                "Error": prediction - row["Arena Score"],
+                "Source": source,
+            }
+        )
     return pd.DataFrame(rows)
 
 
-def generate_mi_draws(
-    model: ImputationModel, n_draws: int = MI_DRAWS, seed: int = MI_SEED, *, ordered: bool = True
-) -> tuple[np.ndarray, np.ndarray]:
-    """Draw scores before any cohort filter. Both scenarios share exactly the same costs."""
-    quality_seed, cost_seed = np.random.SeedSequence(seed).spawn(2)
-    score_draws = sample_quality(model.quality, n_draws, np.random.default_rng(quality_seed))
-    if ordered:
-        score_draws = order_quality(score_draws, model.quality)
-    rng = np.random.default_rng(cost_seed)
-    n_rows = len(model.row_meta)
-    cost_draws = np.broadcast_to(model.point_costs, (n_draws, n_rows)).copy()
-
-    b_c_draws = _draw_positive_student_t(
-        rng, model.beta_cost, model.se_cost, model.df_cost, n_draws
-    )
-    eps_c = rng.normal(0.0, model.sigma_cost, size=(n_draws, n_rows))
-
-    for i, rm in enumerate(model.row_meta):
-        if rm["obs"]:
-            continue
-        ci = rm["c_info"]
-        if ci[0] == "interp":
-            _, c1, c2, f, c_hat = ci
-            cost_draws[:, i] = c_hat * np.exp(eps_c[:, i] - (1.0 - f) * eps_c[:, c1] - f * eps_c[:, c2])
-        else:
-            _, ca, dlnc, _ = ci
-            cost_draws[:, i] = model.point_costs[ca] * np.exp(b_c_draws * dlnc + eps_c[:, i] - eps_c[:, ca])
-
-    return score_draws, cost_draws
+def active_cohort(df: pd.DataFrame) -> tuple[pd.DataFrame, float]:
+    active = df.loc[~df.Model.isin(SUPERSEDED_MODELS), "Arena Score"]
+    cutoff = compute_elo_cutoff(active.to_numpy())
+    return df.loc[compute_cohort_mask(df, cutoff)].reset_index(drop=True), cutoff
 
 
-def evaluate_mi_frontier(
-    score_draws: np.ndarray,
-    cost_draws: np.ndarray,
-    x_grid: np.ndarray,
-    row_indices: np.ndarray | None = None,
-    cost_divisors: np.ndarray | None = None,
-) -> MIFrontierResult:
-    """
-    Fit the Akaike-weighted monotone-concave frontier on each of M MI draws and
-    aggregate score differences, percentile ranges, P(Pareto), and frontier curves.
-    """
-    if row_indices is not None:
-        sc_mat = score_draws[:, row_indices]
-        co_mat = cost_draws[:, row_indices]
+def rank_settings(data: pd.DataFrame, *, subscription: bool = False) -> tuple[pd.DataFrame, AkaikeFrontier]:
+    """Use the same unrounded prices and scores for membership, fit and value."""
+    df = data.copy()
+    if subscription:
+        cost, pareto, expected, value, rank = (
+            "Sub_Cost",
+            "Sub_Pareto",
+            "Sub_Expected_Score",
+            "Sub_SAE",
+            "Sub_Rank",
+        )
     else:
-        sc_mat = score_draws
-        co_mat = cost_draws
+        cost, pareto, expected, value, rank = (
+            "Arena Cost",
+            "Pareto",
+            "Expected Score",
+            "Score Above Expected",
+            "Rank",
+        )
 
-    if cost_divisors is not None:
-        co_mat = co_mat / np.asarray(cost_divisors, dtype=float)[None, :]
-
-    n_draws, n_sub = sc_mat.shape
-    exp_draws = np.empty((n_draws, n_sub), dtype=float)
-    sae_draws = np.empty((n_draws, n_sub), dtype=float)
-    par_draws = np.zeros((n_draws, n_sub), dtype=bool)
-    wt_draws = np.zeros((n_draws, 3), dtype=float)
-    rmse_draws = np.empty(n_draws, dtype=float)
-    curve_draws = np.empty((n_draws, len(x_grid)), dtype=float)
-
-    for d in range(n_draws):
-        sc = sc_mat[d]
-        co = co_mat[d]
-        pm = compute_pareto_mask(co, sc)
-        par_draws[d] = pm
-        pi = np.where(pm)[0]
-        po = pi[np.argsort(co[pi])]
-        akaike = fit_akaike_frontier(co[po], sc[po])
-        if len(akaike.weights) == 3:
-            wt_draws[d] = akaike.weights
-        else:
-            wt_draws[d, 0] = 1.0
-        rmse_draws[d] = akaike.rmse
-        exp_d = akaike.predict(co)
-        exp_draws[d] = exp_d
-        sae_draws[d] = sc - exp_d
-        curve_draws[d] = akaike.predict(x_grid)
-
-    # Count a draw once even when multiple cheaper settings tie the score.
-    cheaper_tie = np.column_stack([
-        ((sc_mat == sc_mat[:, [j]]) & (co_mat < co_mat[:, [j]])).any(axis=1)
-        for j in range(n_sub)
-    ])
-    return MIFrontierResult(
-        n_draws=n_draws,
-        mean_quality=sc_mat.mean(axis=0),
-        sd_quality=sc_mat.std(axis=0, ddof=1),
-        mi_expected=exp_draws.mean(axis=0),
-        mi_sae=sae_draws.mean(axis=0),
-        sae_sd=sae_draws.std(axis=0, ddof=1),
-        ci_lo=np.percentile(sae_draws, 2.5, axis=0),
-        ci_hi=np.percentile(sae_draws, 97.5, axis=0),
-        p_pareto=par_draws.mean(axis=0),
-        p_cheaper_tie=cheaper_tie.mean(axis=0),
-        mean_weights=wt_draws.mean(axis=0),
-        mean_n_pareto=float(par_draws.sum(axis=1).mean()),
-        mean_frontier_rmse=float(rmse_draws.mean()),
-        x_grid=x_grid,
-        curve_mean=curve_draws.mean(axis=0),
-        curve_sd=curve_draws.std(axis=0, ddof=1),
-        curve_lo=np.percentile(curve_draws, 2.5, axis=0),
-        curve_hi=np.percentile(curve_draws, 97.5, axis=0),
-    )
+    df[pareto] = compute_pareto_mask(df[cost].to_numpy(), df["Arena Score"].to_numpy())
+    efficient = df[df[pareto]].sort_values(cost).drop_duplicates([cost, "Arena Score"])
+    fit = fit_akaike_frontier(efficient[cost].to_numpy(), efficient["Arena Score"].to_numpy())
+    df[expected] = fit.predict(df[cost].to_numpy())
+    df[value] = df["Arena Score"] - df[expected]
+    ranked = df.sort_values(value, ascending=False, kind="stable").reset_index(drop=True)
+    ranked[rank] = ranked.index + 1
+    return ranked, fit
 
 
-def evaluate_point_frontier_diagnostics(df: pd.DataFrame) -> tuple[AkaikeFrontier, pd.DataFrame]:
+def evaluate_point_frontier_diagnostics(df: pd.DataFrame, akaike_fit: AkaikeFrontier) -> None:
     """Compare candidate functional forms on the point-estimate Pareto frontier (unrounded)."""
     pareto_df = df[df["Pareto"]].sort_values("Arena Cost").copy()
     x = pareto_df["Arena Cost"].values
@@ -532,8 +268,6 @@ def evaluate_point_frontier_diagnostics(df: pd.DataFrame) -> tuple[AkaikeFrontie
     y = pareto_df["Arena Score"].values
     n = len(y)
     tss = float(np.sum((y - y.mean()) ** 2))
-
-    akaike_fit = fit_akaike_frontier(x, y)
 
     diag_rows = []
     for cand, wt in zip(akaike_fit.candidates, akaike_fit.weights):
@@ -595,59 +329,50 @@ def evaluate_point_frontier_diagnostics(df: pd.DataFrame) -> tuple[AkaikeFrontie
         f"\nPoint-Estimate {akaike_fit.summary_label} "
         f"(R2 = {akaike_fit.r2:.4f}, RMSE = {akaike_fit.rmse:.2f} Elo)\n"
     )
-    return akaike_fit, diag_df
 
 
 def observed_sensitivity_check(df: pd.DataFrame) -> pd.DataFrame:
-    """Compare Akaike-averaged frontier on observed-only rows vs full MI frontier."""
-    obs = df[df["Source"] == "Observed"].copy()
-    obs["Obs_Pareto"] = compute_pareto_mask(obs["Arena Cost"].values, obs["Arena Score"].values)
-    obs_par = obs[obs["Obs_Pareto"]].sort_values("Arena Cost").copy()
-
-    obs_fit = fit_akaike_frontier(obs_par["Arena Cost"].values, obs_par["Arena Score"].values)
-
-    obs["Full_MI_SAE"] = obs["Score Above Expected"]
-    obs["Obs_Frontier_SAE"] = obs["Arena Score"] - obs_fit.predict(obs["Arena Cost"].values)
-    rho, _ = spearmanr(obs["Full_MI_SAE"], obs["Obs_Frontier_SAE"])
-
-    print(f"=== Observed-Only Frontier Sensitivity (n = {len(obs)} obs, {len(obs_par)} obs-frontier) ===")
-    for c, wt in zip(obs_fit.candidates, obs_fit.weights):
-        print(f"  {c.name:16s}: {c.equation:34s} [R2={c.r2:.4f}, RMSE={c.rmse:5.2f}, AICc={c.aicc:6.2f}, w={wt*100:5.1f}%]")
-    print(
-        f"  Obs-Only {obs_fit.summary_label} (R2={obs_fit.r2:.4f}, RMSE={obs_fit.rmse:.1f} Elo)"
-    )
-    print(
-        f"  Spearman rank correlation (Full MI vs Obs-Only Akaike residuals on n={len(obs)}): {rho:.4f}\n"
-    )
-
-    sens = obs.sort_values("Obs_Frontier_SAE", ascending=False)[
+    """Refit the curve using only measured scores and costs."""
+    observed = df[(df.Source == "Observed") & (df["Cost Source"] == "Observed")]
+    base = observed.rename(columns={"Score Above Expected": "Full_SAE"})
+    ranked, _ = rank_settings(base)
+    rho = spearmanr(ranked.Full_SAE, ranked["Score Above Expected"]).statistic
+    print(f"Full vs. observed-only value rank correlation {rho:.4f}")
+    return ranked.rename(
+        columns={"Rank": "Obs_Rank", "Pareto": "Obs_Pareto", "Score Above Expected": "Obs_Frontier_SAE"}
+    )[
         [
+            "Obs_Rank",
             "Model",
             "Provider",
             "Effort",
             "Arena Cost",
             "Arena Score",
-            "Full_MI_SAE",
+            "Full_SAE",
+            "Expected Score",
             "Obs_Frontier_SAE",
             "Obs_Pareto",
         ]
-    ].copy()
-    sens["Full_MI_SAE"] = sens["Full_MI_SAE"].round(1)
-    sens["Obs_Frontier_SAE"] = sens["Obs_Frontier_SAE"].round(1)
-    sens.insert(0, "Obs_Rank", range(1, len(sens) + 1))
-    return sens
+    ]
 
 
 def save_chart(
-    df: pd.DataFrame, mi_res: MIFrontierResult, out_path: Path, elo_cutoff: float
+    df: pd.DataFrame,
+    fit: AkaikeFrontier,
+    out_path: Path,
+    elo_cutoff: float,
+    *,
+    subscription: bool = False,
 ) -> None:
-    pareto_df = df[df["Pareto"]].sort_values("Arena Cost")
-    w = mi_res.mean_weights
-
+    """Show the same point frontier and ranking used in the workbook."""
+    cost = "Sub_Cost" if subscription else "Arena Cost"
+    value = "Sub_SAE" if subscription else "Score Above Expected"
+    pareto = "Sub_Pareto" if subscription else "Pareto"
+    pareto_df = df[df[pareto]].sort_values(cost)
+    label = "Subscription ($100/mo)" if subscription else "API"
+    x_grid = np.geomspace(df[cost].min() * 0.78, df[cost].max() * 1.32, 200)
     plt.rcParams["font.sans-serif"] = "DejaVu Sans"
-    fig, (ax1, ax2) = plt.subplots(
-        1, 2, figsize=(16.8, 8.0), gridspec_kw={"width_ratios": [1.35, 1.0]}
-    )
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16.8, 8.0), gridspec_kw={"width_ratios": [1.35, 1.0]})
     fig.patch.set_facecolor("white")
 
     colors = {
@@ -657,32 +382,15 @@ def save_chart(
         "Other": "#7570B3",
     }
 
-    ax1.fill_between(
-        mi_res.x_grid,
-        mi_res.curve_mean - mi_res.curve_sd,
-        mi_res.curve_mean + mi_res.curve_sd,
-        color="#CBD5E1",
-        alpha=0.45,
-        label=f"Frontier ±1 SD ({mi_res.n_draws:,} draws)",
-    )
+    ax1.plot(x_grid, fit.predict(x_grid), color="#1E293B", linewidth=2.2, label="Fitted frontier")
     ax1.plot(
-        mi_res.x_grid,
-        mi_res.curve_mean,
-        color="#1E293B",
-        linewidth=2.2,
-        label=(
-            f"Mean fitted frontier\n"
-            f"(SL {w[0]*100:.0f}% / BC {w[1]*100:.0f}% / ShL {w[2]*100:.0f}%)"
-        ),
-    )
-    ax1.plot(
-        pareto_df["Arena Cost"],
+        pareto_df[cost],
         pareto_df["Arena Score"],
         color="#0F766E",
         linestyle="--",
         linewidth=1.4,
         alpha=0.85,
-        label=f"Point Pareto ({len(pareto_df)} configs)",
+        label=f"Pareto ({len(pareto_df)} configs)",
     )
 
     for pgrp, col in colors.items():
@@ -691,7 +399,7 @@ def save_chart(
         if sub_obs.empty and sub_est.empty:
             continue
         ax1.scatter(
-            sub_obs["Arena Cost"],
+            sub_obs[cost],
             sub_obs["Arena Score"],
             c=col,
             s=62,
@@ -702,7 +410,7 @@ def save_chart(
             label=f"{pgrp} (Obs)",
         )
         ax1.scatter(
-            sub_est["Arena Cost"],
+            sub_est[cost],
             sub_est["Arena Score"],
             facecolors="none",
             edgecolors=col,
@@ -714,102 +422,83 @@ def save_chart(
             label=f"{pgrp} (Est)",
         )
 
-    callouts = [
-        ("GPT-6.3 Astra", "medium", (-67, 8), "right"),
-        ("GPT-6.3 Astra", "low", (12, -16), "left"),
-        ("GPT-6.3 Astra", "max", (24, 5), "left"),
-        ("Claude Fable 5.2", "max", (-2, -26), "center"),
-        ("Claude Fable 5.2", "high", (-21, 30), "right"),
-        ("Claude Fable 5.2", "medium", (-14, 18), "right"),
-        ("Claude Fable 5.2", "low", (-20, -6), "right"),
-        ("Gemini 4 Neon", "xhigh", (15, -24), "left"),
-        ("MiniMax-M4", "none given", (12, -10), "left"),
-        ("Claude Sonnet 5.5", "max", (10, -14), "left"),
-    ]
+    callouts = (
+        [
+            ("GPT-6.3 Astra", "medium", (7, -9), "left"),
+            ("GPT-6.3 Astra", "low", (12, -14), "left"),
+            ("GPT-6.3 Astra", "high", (-26, 20), "right"),
+            ("GPT-6.3 Astra", "xhigh", (-33, 33), "right"),
+            ("GPT-6.3 Astra", "max", (-23, 46), "right"),
+            ("Claude Fable 5.2", "max", (-8, 20), "right"),
+            ("Claude Fable 5.2", "high", (-30, 30), "right"),
+            ("Claude Fable 5.2", "medium", (14, -14), "left"),
+            ("Claude Opus 5.5", "xhigh", (10, -34), "left"),
+            ("Gemini 4 Neon", "xhigh", (21, -5), "left"),
+            ("Gemini 4 Carbon", "high", (12, -12), "left"),
+            ("Claude Sonnet 5.5", "max", (12, -14), "left"),
+            ("GPT-6.1 Sol", "medium", (10, -14), "left"),
+        ]
+        if subscription
+        else [
+            ("GPT-6.3 Astra", "medium", (-46, 18), "right"),
+            ("GPT-6.3 Astra", "low", (12, -16), "left"),
+            ("GPT-6.3 Astra", "max", (24, 5), "left"),
+            ("Claude Fable 5.2", "max", (-2, -32), "center"),
+            ("Claude Fable 5.2", "high", (-21, 30), "right"),
+            ("Claude Fable 5.2", "xhigh", (-14, 43), "right"),
+            ("Claude Fable 5.2", "medium", (-14, 18), "right"),
+            ("Claude Fable 5.2", "low", (-20, -6), "right"),
+            ("Gemini 4 Neon", "xhigh", (15, -24), "left"),
+            ("MiniMax-M4", "none given", (12, -10), "left"),
+            ("Claude Sonnet 5.5", "max", (10, -14), "left"),
+        ]
+    )
     for m_name, eff, offset, ha in callouts:
         sub_r = df[(df["Model"] == m_name) & (df["Effort"] == eff)]
         if sub_r.empty:
             continue
         r = sub_r.iloc[0]
-        short_label = f"{m_name} ({eff})\n{r['Score Above Expected']:+.0f} ± {r['SAE_SD']:.0f} Elo"
+        short_label = f"{m_name} ({eff})\n{r[value]:+.1f} Elo"
         ax1.annotate(
             short_label,
-            xy=(r["Arena Cost"], r["Arena Score"]),
+            xy=(r[cost], r["Arena Score"]),
             xytext=offset,
             textcoords="offset points",
             fontsize=7.8,
-            fontweight="bold" if abs(r["Score Above Expected"]) > 90 else "normal",
+            fontweight="bold" if abs(r[value]) > 90 else "normal",
             color="#0F172A",
             ha=ha,
             va="center",
-            arrowprops=dict(arrowstyle="-", color="#64748B", lw=0.75),
+            arrowprops={"arrowstyle": "-", "color": "#64748B", "lw": 0.75},
         )
 
     ax1.set_xscale("log")
-    ax1.set_xlim(0.22, 18)
+    ax1.set_xlim(x_grid[0] * 0.85, x_grid[-1] * 1.18)
     ax1.set_ylim(int(np.floor(elo_cutoff)) - 12, int(np.ceil(df["Arena Score"].max())) + 34)
     ax1.xaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: f"${v:g}"))
-    ax1.set_xlabel("Arena Cost (USD, log scale)", fontsize=11, fontweight="bold")
-    ax1.set_ylabel("Arena Score (Elo)", fontsize=11, fontweight="bold")
+    ax1.set_xlabel("Cost per task (USD, log scale)", fontsize=11, fontweight="bold")
+    ax1.set_ylabel("Arena score (Elo)", fontsize=11, fontweight="bold")
     ax1.set_title(
-        f"Arena score vs. cost • Ordered effort • ≥{elo_cutoff:.1f} Elo • {len(df)} settings • {mi_res.n_draws:,} draws",
-        fontsize=11.0,
-        fontweight="bold",
-        pad=10,
+        f"{label} value • ≥{elo_cutoff:.1f} Elo • {len(df)} settings", fontsize=11, fontweight="bold", pad=10
     )
     ax1.grid(True, which="major", linestyle=":", alpha=0.55)
     ax1.legend(loc="lower right", fontsize=7.6, ncol=2, framealpha=0.95)
 
-    ranked = df.sort_values("Score Above Expected", ascending=False).reset_index(drop=True)
-    comb = pd.concat([ranked.head(15), ranked.tail(10)]).iloc[::-1]
-
+    ranked = df.sort_values(value, ascending=False).iloc[::-1]
     labels = [
-        f"{r['Model']} ({r['Effort']}) [{'O' if r['Source'] == 'Observed' else 'E'}]"
-        for _, r in comb.iterrows()
+        f"{r.Model} ({r.Effort}) [{'O' if r.Source == 'Observed' else 'E'}]" for _, r in ranked.iterrows()
     ]
-    vals = comb["Score Above Expected"].values
-    sds = comb["SAE_SD"].values
-    bar_colors = ["#0D9488" if v >= 0 else "#E11D48" for v in vals]
-
-    y_pos = np.arange(len(comb))
-    ax2.barh(
-        y_pos,
-        vals,
-        xerr=sds,
-        color=bar_colors,
-        height=0.68,
-        alpha=0.88,
-        error_kw=dict(ecolor="#334155", elinewidth=1.0, capsize=2.2, alpha=0.75),
-    )
+    vals = ranked[value].to_numpy()
+    y_pos = np.arange(len(ranked))
+    bars = ax2.barh(y_pos, vals, color=np.where(vals >= 0, "#0D9488", "#E11D48"), height=0.65)
+    ax2.bar_label(bars, labels=[f"{v:+.1f}" for v in vals], padding=4, fontsize=7.7)
     ax2.axvline(0, color="#1E293B", linewidth=1.1)
-    ax2.axhline(9.5, color="#94A3B8", linestyle="--", linewidth=1.0)
-    x_left = min(-210.0, float((vals - sds).min()) - 52.0)
-    x_right = max(125.0, float((vals + sds).max()) + 60.0)
-    ax2.text(
-        x_left + 10, 9.75, "Top 15 vs. Frontier ↑", fontsize=8.2, color="#0F766E", ha="left", va="bottom", fontweight="bold"
-    )
-    ax2.text(
-        x_right - 6, 9.25, "Bottom 10 vs. Frontier ↓", fontsize=8.2, color="#BE123C", ha="right", va="top", fontweight="bold"
-    )
-
-    for i, (v, sd) in enumerate(zip(vals, sds)):
-        if v >= 0:
-            ax2.text(v + sd + 4.0, i, f"+{v:.1f}", va="center", ha="left", fontsize=7.9, color="#0F172A", fontweight="bold")
-        else:
-            ax2.text(v - sd - 4.0, i, f"{v:.1f}", va="center", ha="right", fontsize=7.9, color="#0F172A", fontweight="bold")
-
-    ax2.set_yticks(y_pos)
-    ax2.set_yticklabels(labels, fontsize=8.1)
-    ax2.set_xlim(x_left, x_right)
-    ax2.set_xlabel("Mean Elo Above / Below Frontier (±1 SD)", fontsize=10.6, fontweight="bold")
-    ax2.set_title(
-        "Top 15 & Bottom 10 Relative to Frontier\n[O = Observed, E = Estimated • bars ±1 SD]",
-        fontsize=11.8,
-        fontweight="bold",
-        pad=10,
-    )
+    ax2.set_yticks(y_pos, labels, fontsize=7.8)
+    pad = max(np.ptp(vals) * 0.18, 5)
+    ax2.set_xlim(min(0, vals.min()) - pad, max(0, vals.max()) + pad)
+    ax2.set_xlabel("Elo above or below the fitted frontier", fontsize=10.5, fontweight="bold")
+    ax2.set_title("Value ranking   •   O = Observed   E = Estimated", fontsize=11, fontweight="bold", pad=10)
     ax2.grid(True, axis="x", linestyle=":", alpha=0.55)
-
     plt.tight_layout()
     plt.savefig(out_path, dpi=180, bbox_inches="tight")
     plt.close(fig)
@@ -818,35 +507,45 @@ def save_chart(
 def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
     header_fill = PatternFill("solid", fgColor="1E293B")
     header_font = Font(bold=True, color="FFFFFF")
+    signed = "+0.0;-0.0;0.0"
     num_formats = {
         "AA Cost": "$#,##0.00",
         "Arena Cost": "$#,##0.00",
-        "Analytical_Quality_Elo": "0",
-        "Presentation_Elo": "0",
-        "Pairwise_Elo_Avg": "0.0",
-        "Arena Score": "0.0",
-        "Mean Quality": "0.0",
-        "Quality SD": "0.0",
-        "Ordered_P": "0.0%",
-        "Unconstrained_P": "0.0%",
-        "Ordered_SAE": "+0.0;-0.0;0.0",
-        "Unconstrained_SAE": "+0.0;-0.0;0.0",
-        "Cost_Log_SE": "0.000",
-        "Expected Score": "0.0",
-        "Score Above Expected": "+0.0;-0.0;0.0",
-        "SAE_SD": "0.0",
-        "SAE_CI_Low": "+0.0;-0.0;0.0",
-        "SAE_CI_High": "+0.0;-0.0;0.0",
-        "P_Pareto": "0.0%",
-        "P_Cheaper_Tie": "0.0%",
-        "Full_MI_SAE": "+0.0;-0.0;0.0",
-        "Obs_Frontier_SAE": "+0.0;-0.0;0.0",
-        **{col: "0.0" for col in ("Ordered", "Unconstrained", "Point")},
-        **{col + " Error": "+0.0;-0.0;0.0" for col in ("Ordered", "Unconstrained", "Point")},
-        "Mean_SAE": "+0.0;-0.0;0.0",
-        "Median_SAE": "+0.0;-0.0;0.0",
-        "Max_SAE": "+0.0;-0.0;0.0",
-        "Min_SAE": "+0.0;-0.0;0.0",
+        "Sub_Cost": "$#,##0.0000",
+        "Rank_Shift_vs_API": "+0;-0;0",
+        "Subsidy_Multiplier": '0.0"x"',
+        **{f"Sub_Mult_{t}": '0.0"x"' for t in [20, 100, 200]},
+        **{
+            col: "0.0"
+            for col in (
+                "Pairwise_Elo_Avg",
+                "Arena Score",
+                "Expected Score",
+                "Prediction",
+                "Sub_Expected_Score",
+            )
+        },
+        **{
+            col: signed
+            for col in (
+                "Score Above Expected",
+                "Full_SAE",
+                "Obs_Frontier_SAE",
+                "Error",
+                "Mean_SAE",
+                "Median_SAE",
+                "Max_SAE",
+                "Min_SAE",
+                "Sub_SAE",
+                "SAE_20",
+                "SAE_100",
+                "SAE_200",
+                "API_Mean_SAE",
+                "Sub_Mean_SAE",
+                "Sub_Median_SAE",
+                "Sub_Max_SAE",
+            )
+        },
     }
     cost_cols = {"Arena Cost"}
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
@@ -870,9 +569,17 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
                 if fmt:
                     for r_idx in range(2, len(frame) + 2):
                         cell = ws[f"{col_letter}{r_idx}"]
-                        if col_name in cost_cols and isinstance(cell.value, (int, float)) and 0 < cell.value < 0.10:
+                        if (
+                            col_name in cost_cols
+                            and isinstance(cell.value, (int, float))
+                            and 0 < cell.value < 0.10
+                        ):
                             cell.number_format = "$#,##0.0000"
-                        elif col_name == "Arena Score" and isinstance(cell.value, (int, float)) and abs(cell.value - round(cell.value)) < 1e-6:
+                        elif (
+                            col_name == "Arena Score"
+                            and isinstance(cell.value, (int, float))
+                            and abs(cell.value - round(cell.value)) < 1e-6
+                        ):
                             cell.number_format = "0"
                         else:
                             cell.number_format = fmt
@@ -883,149 +590,57 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
                 ws.column_dimensions[col_letter].width = min(max_len + 4, 42)
 
 
-def effort_sensitivity(df: pd.DataFrame, ordered: MIFrontierResult,
-                       free: MIFrontierResult) -> pd.DataFrame:
-    """Compare matched draws and cohort. The only change is effort ordering."""
-    out = df[["Model", "Effort", "Source"]].copy()
-    for label, result in [("Ordered", ordered), ("Unconstrained", free)]:
-        out[label + "_P"] = result.p_pareto
-        out[label + "_SAE"] = result.mi_sae
-        out[label + "_Rank"] = out[label + "_SAE"].rank(method="first", ascending=False).astype(int)
-    return out.sort_values("Ordered_Rank")
-
-
 def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    df_raw = load_merged_dataset()
-    df_all, imp_model = fit_imputation_model(df_raw, verbose=True)
-
-    holdouts = run_imputation_loocv(df_raw)
-    print(f"50/50 effort holdouts ({len(holdouts)} settings, {holdouts.Model.nunique()} models):")
-    for label in ["Point", "Unconstrained", "Ordered"]:
-        errors = holdouts[label + " Error"]
-        print(f"  {label:15s} RMSE = {np.sqrt((errors**2).mean()):.2f}, MAE = {errors.abs().mean():.2f}")
-    print()
-
-    # Restrict frontier & ranking analysis to active (non-superseded) models with >= 20% win rate vs. #1
-    active_scores = df_all.loc[~df_all["Model"].isin(SUPERSEDED_MODELS), "Arena Score"].values
-    elo_cutoff = compute_elo_cutoff(active_scores)
-    cohort_mask = compute_cohort_mask(df_all, elo_cutoff)
-    cohort_indices = np.where(cohort_mask)[0]
-    df = df_all.iloc[cohort_indices].copy().reset_index(drop=True)
-    n_excluded_superseded = int(
-        ((df_all["Arena Score"].values >= elo_cutoff) & df_all["Model"].isin(SUPERSEDED_MODELS).values).sum()
-    )
+    raw = load_merged_dataset()
+    df, _ = fit_imputation_model(raw)
+    holdouts = run_imputation_loocv(raw)
+    errors = holdouts["Error"]
     print(
-        f"Active ≥{MIN_WIN_RATE*100:.0f}% Win-Rate Cohort (≥{elo_cutoff:.1f} Elo vs. top {active_scores.max():.0f}, "
-        f"excluding {n_excluded_superseded} superseded configs): "
-        f"{len(df)} configs ({df['Model'].nunique()} models, {(df['Source'] == 'Observed').sum()} observed)\n"
+        f"{len(errors)} holdouts across {holdouts.Model.nunique()} models, "
+        f"RMSE {np.sqrt((errors**2).mean()):.2f}, MAE {errors.abs().mean():.2f}"
     )
 
-    df["Pareto"] = compute_pareto_mask(df["Arena Cost"].values, df["Arena Score"].values)
-    evaluate_point_frontier_diagnostics(df)
-
-    raw_draws, cost_draws = generate_mi_draws(imp_model, ordered=False)
-    score_draws = order_quality(raw_draws, imp_model.quality)
-    x_grid = np.geomspace(0.25, 16.0, 200)
-    mi_res = evaluate_mi_frontier(score_draws, cost_draws, x_grid=x_grid, row_indices=cohort_indices)
-
-    w = mi_res.mean_weights
-    print(
-        f"=== Ordered effort API frontier (M = {mi_res.n_draws} draws) ===\n"
-        f"  Mean Pareto configs per draw: {mi_res.mean_n_pareto:.1f} (Point: {int(df['Pareto'].sum())})\n"
-        f"  Mean Frontier RMSE: {mi_res.mean_frontier_rmse:.2f} Elo\n"
-        f"  Mean Akaike Weights: Semi-Log {w[0]*100:.1f}%, Box-Cox {w[1]*100:.1f}%, Shifted Log {w[2]*100:.1f}%\n"
-    )
-
-    df["Mean Quality"] = mi_res.mean_quality
-    df["Quality SD"] = mi_res.sd_quality
-    df["Expected Score"] = mi_res.mi_expected
-    df["Score Above Expected"] = mi_res.mi_sae
-    df["SAE_SD"] = mi_res.sae_sd
-    df["SAE_CI_Low"] = mi_res.ci_lo
-    df["SAE_CI_High"] = mi_res.ci_hi
-    df["P_Pareto"] = mi_res.p_pareto
-    df["P_Cheaper_Tie"] = mi_res.p_cheaper_tie
-
-    obs_sens = observed_sensitivity_check(df)
-    control = evaluate_mi_frontier(raw_draws, cost_draws, x_grid, cohort_indices)
-    sensitivity = effort_sensitivity(df, mi_res, control)
-
-    ranked = df.sort_values("Score Above Expected", ascending=False).reset_index(drop=True)
-    ranked.insert(0, "Rank", ranked.index + 1)
-
-    print("Top 10 Configurations (Mean Elo vs. Frontier):")
-    print(
-        ranked[
-            ["Rank", "Model", "Effort", "Arena Cost", "Arena Score", "Score Above Expected", "SAE_SD", "SAE_CI_Low", "SAE_CI_High", "P_Pareto", "Source"]
-        ]
-        .head(10)
-        .to_string(index=False, float_format=lambda v: f"{v:.3f}" if abs(v) < 1 else f"{v:.1f}")
-    )
-    print()
-
-    out_cols = [
+    cohort, cutoff = active_cohort(df)
+    ranked, fit = rank_settings(cohort)
+    print(f"{len(ranked)} settings at ≥{cutoff:.1f} Elo")
+    evaluate_point_frontier_diagnostics(ranked, fit)
+    cols = [
         "Rank",
         "Model",
-        "Provider",
         "Effort",
+        "Arena Cost",
+        "Arena Score",
+        "Expected Score",
+        "Score Above Expected",
+        "Pareto",
+        "Source",
+        "Cost Source",
+        "Provider",
         "Analytical_Quality_Elo",
         "Presentation_Elo",
         "Pairwise_Elo_Avg",
         "AA Cost",
-        "Arena Cost",
-        "Arena Score",
-        "Arena_CI_Low",
-        "Arena_CI_High",
-        "Mean Quality",
-        "Quality SD",
-        "Cost_Log_SE",
-        "Expected Score",
-        "Score Above Expected",
-        "SAE_SD",
-        "SAE_CI_Low",
-        "SAE_CI_High",
-        "P_Pareto",
-        "P_Cheaper_Tie",
-        "Source",
-        "Pareto",
     ]
-    # Subscription ranks and provider means use the unrounded API residuals.
-    out_df = ranked[out_cols].copy()
-    pareto_out = out_df[out_df["Pareto"]].sort_values("Arena Cost").reset_index(drop=True)
-    prov_out = (
-        df.groupby("Provider")
-        .agg(
-            Configs=("Score Above Expected", "count"),
-            Mean_SAE=("Score Above Expected", "mean"),
-            Median_SAE=("Score Above Expected", "median"),
-            Max_SAE=("Score Above Expected", "max"),
-            Min_SAE=("Score Above Expected", "min"),
-        )
+    out = ranked[cols]
+    print(out.iloc[:10, :8].round(3).to_string(index=False))
+    providers = (
+        ranked.groupby("Provider")["Score Above Expected"]
+        .agg(Configs="count", Mean_SAE="mean", Median_SAE="median", Max_SAE="max", Min_SAE="min")
         .sort_values("Mean_SAE", ascending=False)
-        .round(1)
         .reset_index()
     )
-
-    xlsx_path = OUTPUT_DIR / "arena_score_vs_cost_ranking.xlsx"
     write_formatted_workbook(
-        xlsx_path,
+        OUTPUT_DIR / "arena_score_vs_cost_ranking.xlsx",
         {
-            "Ranking": out_df,
-            "Pareto Frontier": pareto_out,
-            "Provider Summary": prov_out,
-            "Observed Sensitivity": obs_sens,
-            "Effort Sensitivity": sensitivity,
+            "Ranking": out,
+            "Pareto Frontier": out[out.Pareto].sort_values("Arena Cost"),
+            "Provider Summary": providers,
+            "Observed Sensitivity": observed_sensitivity_check(ranked),
             "Effort Holdouts": holdouts,
         },
     )
-
-    chart_path = OUTPUT_DIR / "arena_score_vs_cost_ranking.png"
-    save_chart(df, mi_res, chart_path, elo_cutoff=elo_cutoff)
-
-    print(f"Wrote {xlsx_path.relative_to(ROOT)}")
-    print(f"Wrote {chart_path.relative_to(ROOT)}")
+    save_chart(ranked, fit, OUTPUT_DIR / "arena_score_vs_cost_ranking.png", cutoff)
 
 
 if __name__ == "__main__":

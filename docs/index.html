@@ -100,33 +100,6 @@
     .reset-btn:hover { background: #f1f5f9; border-color: #94a3b8; color: #0f172a; }
     .toggles { display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; font-size: 0.86rem; }
     .toggles label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
-    .imp-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.85rem 1.4rem;
-      align-items: center;
-      margin-top: 0.8rem;
-      padding-top: 0.8rem;
-      border-top: 1px solid var(--border);
-      font-size: 0.84rem;
-    }
-    .imp-bar select {
-      padding: 0.35rem 0.6rem;
-      border: 1px solid #cbd5e1;
-      border-radius: 7px;
-      background: #ffffff;
-      color: var(--text);
-      font-size: 0.83rem;
-      font-weight: 600;
-    }
-    .imp-slider {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.55rem;
-      font-weight: 600;
-      color: #334155;
-    }
-    .imp-slider input[type="range"] { width: clamp(90px, 24vw, 150px); accent-color: var(--accent); }
     .sliders-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -169,6 +142,7 @@
       margin-bottom: 0.75rem;
     }
     .table-sub {
+      line-height: 1.5;
       font-size: 0.8rem;
       color: var(--muted);
       margin-top: 0.15rem;
@@ -180,12 +154,17 @@
       font-size: 0.86rem;
       min-width: 240px;
     }
-    #orderNote { margin-top: .65rem; line-height: 1.5; }
+    .table-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; font-size: .86rem; }
+    .table-filters label { display: flex; align-items: center; gap: .4rem; }
+    .table-filters input[type=checkbox] { min-width: auto; width: auto; }
+    .slider-item label span { margin-left: .75rem; }
     @media (max-width: 620px) {
       main { padding: 0 .7rem; }
       .card { padding: .8rem; }
-      .imp-slider, .imp-bar label { flex-wrap: wrap; }
-      .table-head input { width: 100%; min-width: 0; }
+      .table-head input[type=search], .table-filters { width: 100%; min-width: 0; }
+      .table-filters { gap: .6rem; }
+      .table-wrap td { font-size: .78rem; }
+      .table-wrap th { font-size: .76rem; }
       .table-wrap th, .table-wrap td { padding: .5rem .35rem; }
     }
     .table-wrap { overflow-x: auto; max-height: 520px; overflow-y: auto; }
@@ -247,14 +226,45 @@
     .b-obs { background: #e0f2fe; color: #075985; }
     .b-est { background: #f1f5f9; color: #475569; }
     .hidden { display: none !important; }
+    .phone-sort { display: none; }
+    @media (max-width: 720px) {
+      .table-wrap { max-height: none; overflow: visible; }
+      .phone-sort { display: flex; align-items: center; gap: .5rem; margin-bottom: .7rem; font-size: .84rem; }
+      .phone-sort select, .phone-sort button { border: 1px solid #cbd5e1; border-radius: .4rem; background: white; padding: .45rem; color: var(--text); }
+      .phone-sort select { flex: 1; }
+      .phone-sort button { width: 2.6rem; }
+      .table-wrap thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+      .table-wrap table, .table-wrap tbody { display: block; }
+      .table-wrap tr { display: grid; grid-template-columns: 1.7rem minmax(0,1fr) auto auto;
+                        align-items: baseline; gap: .35rem .5rem; padding: .85rem 0; border-top: 1px solid var(--border); }
+      .table-wrap td { padding: 0; border: none; font-size: .79rem; white-space: normal; }
+      .table-wrap td:nth-child(1) { grid-area: 1 / 1; color: var(--muted); text-align: left; }
+      .table-wrap td:nth-child(2) { grid-area: 1 / 2 / 2 / 4; font-size: .93rem; }
+      .table-wrap td:nth-child(3) { grid-area: 2 / 2; font-weight: 600; }
+      .table-wrap td:nth-child(4) { grid-area: 2 / 3; }
+      .table-wrap td:nth-child(5) { grid-area: 1 / 4; font-size: .92rem; }
+      .table-wrap td:nth-child(5)::after { content: " Elo"; font-size: .7rem; }
+      .table-wrap td:nth-child(6) { grid-area: 3 / 4; text-align: right; }
+      .table-wrap td:nth-child(6)::before { content: "Pareto "; color: var(--muted); }
+      .table-wrap td:nth-child(7) { grid-area: 2 / 4; }
+      .table-wrap td:nth-child(7)::after { content: " Elo"; }
+      .table-wrap td:nth-child(8) { grid-area: 3 / 2 / 4 / 4; text-align: left; color: var(--muted); }
+      .table-wrap td:nth-child(8)::before { content: "Fitted Elo "; }
+      .table-wrap td:nth-child(9) { grid-area: 4 / 2 / 5 / 4; }
+      .table-wrap td:nth-child(9)::before { content: "Score "; color: var(--muted); }
+      .table-wrap td:nth-child(10) { grid-area: 5 / 2 / 6 / 4; color: var(--muted); }
+      .table-wrap td:nth-child(10)::before { content: "API cost "; }
+      .table-wrap td:nth-child(11) { grid-area: 4 / 4; text-align: right; color: var(--muted); }
+      .table-wrap td[colspan] { grid-column: 1 / -1; }
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="wrap">
       <div>
-        <h1>Tokenomics: Interactive LLM Value Explorer</h1>
-        <p>32 settings at ≥1192.2 Elo (≥20% win rate vs. the leader). Estimates use 50% Briefcase Analytical Quality Elo and 50% Presentation Elo.</p>
+        <h1>Tokenomics · Model value explorer</h1>
+        <p>32 settings at ≥1192.2 Elo (≥20% win rate vs. the leader). Estimated scores use 50% Briefcase Analytical Quality Elo and 50% Presentation Elo.</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -274,7 +284,6 @@
         </div>
         <div class="toggles">
           <label><input type="checkbox" id="obsOnly" /> <span id="obsOnlyLabel">Observed Only (n=13)</span></label>
-          <label><input type="checkbox" id="showSE" /> Show ±1 SE Error Bars</label>
           <label><input type="checkbox" class="prov-chk" value="Anthropic" checked /> Anthropic</label>
           <label><input type="checkbox" class="prov-chk" value="Google" checked /> Google</label>
           <label><input type="checkbox" class="prov-chk" value="OpenAI" checked /> OpenAI</label>
@@ -283,49 +292,33 @@
         </div>
       </div>
 
-      <div class="imp-bar">
-        <label style="display:inline-flex;align-items:center;gap:0.45rem;font-weight:600;color:#334155;">
-          Effort order
-          <select id="effortMode">
-            <option value="ordered" selected>Ordered, ties allowed</option>
-            <option value="free">Unconstrained</option>
-          </select>
-        </label>
-        <div class="imp-slider" title="Scales the extrapolated within-model effort slope relative to the fitted FE estimate (1.00x = empirical FE)">
-          <span>Effort-Scaling Slope (β):</span>
-          <input type="range" id="slopeMult" min="0.60" max="1.50" step="0.05" value="1.00" />
-          <span id="val_slopeMult">1.00x</span>
-        </div>
-      </div>
-
-      <div class="table-sub" id="orderNote" aria-live="polite"></div>
       <div id="subControls" class="sliders-grid hidden">
         <div class="slider-item">
-          <label>Claude Opus 5.5 <span id="val_claude_opus">57.3x</span></label>
-          <input type="range" id="sl_claude_opus" min="1" max="80" step="0.1" value="57.3" />
-        </div>
-        <div class="slider-item">
-          <label>Claude Fable 5.2 <span id="val_claude_fable">12.3x</span></label>
+          <label for="sl_claude_fable">Claude Fable 5.2 <span id="val_claude_fable">12.3x</span></label>
           <input type="range" id="sl_claude_fable" min="1" max="80" step="0.1" value="12.3" />
         </div>
         <div class="slider-item">
-          <label>Claude Sonnet 5.5 <span id="val_claude_sonnet">42.1x</span></label>
-          <input type="range" id="sl_claude_sonnet" min="1" max="80" step="0.1" value="42.1" />
+          <label for="sl_claude_opus">Claude Opus 5.5 <span id="val_claude_opus">57.3x</span></label>
+          <input type="range" id="sl_claude_opus" min="1" max="80" step="0.1" value="57.3" />
         </div>
         <div class="slider-item">
-          <label>Gemini 4 Neon / Hydrogen <span id="val_gemini_std">26.1x</span></label>
+          <label for="sl_gemini_std">Gemini 4 Hydrogen / Gemini 4 Neon <span id="val_gemini_std">26.1x</span></label>
           <input type="range" id="sl_gemini_std" min="1" max="80" step="0.1" value="26.1" />
         </div>
         <div class="slider-item">
-          <label>Gemini 4 Carbon <span id="val_gemini_carbon">8.7x</span></label>
+          <label for="sl_gemini_carbon">Gemini 4 Carbon <span id="val_gemini_carbon">8.7x</span></label>
           <input type="range" id="sl_gemini_carbon" min="1" max="80" step="0.1" value="8.7" />
         </div>
         <div class="slider-item">
-          <label>ChatGPT Sol / Terra <span id="val_openai_std">21.8x</span></label>
+          <label for="sl_claude_sonnet">Claude Sonnet 5.5 <span id="val_claude_sonnet">42.1x</span></label>
+          <input type="range" id="sl_claude_sonnet" min="1" max="80" step="0.1" value="42.1" />
+        </div>
+        <div class="slider-item">
+          <label for="sl_openai_std">GPT-6.1 Sol / GPT-6.1 Terra <span id="val_openai_std">21.8x</span></label>
           <input type="range" id="sl_openai_std" min="1" max="80" step="0.1" value="21.8" />
         </div>
         <div class="slider-item">
-          <label>ChatGPT Astra 6.3 <span id="val_openai_astra63">52.8x</span></label>
+          <label for="sl_openai_astra63">GPT-6.3 Astra <span id="val_openai_astra63">52.8x</span></label>
           <input type="range" id="sl_openai_astra63" min="1" max="80" step="0.1" value="52.8" />
         </div>
       </div>
@@ -333,22 +326,22 @@
 
     <section class="kpis">
       <div class="kpi">
-        <div class="k-label">#1 Relative to Frontier</div>
+        <div class="k-label">Best value</div>
         <div class="k-val" id="kpiTopModel">—</div>
         <div class="k-sub" id="kpiTopSub">—</div>
       </div>
       <div class="kpi">
-        <div class="k-label">Frontier Curve (AICc Model Avg)</div>
-        <div class="k-val" id="kpiFit">—</div>
-        <div class="k-sub" id="kpiFitSub">—</div>
+        <div class="k-label">Highest Arena score</div>
+        <div class="k-val" id="kpiScore">—</div>
+        <div class="k-sub" id="kpiScoreSub">—</div>
       </div>
       <div class="kpi">
-        <div class="k-label">Pareto Frontier Configs</div>
+        <div class="k-label">Pareto frontier</div>
         <div class="k-val" id="kpiPareto">—</div>
         <div class="k-sub" id="kpiCountSub">—</div>
       </div>
       <div class="kpi">
-        <div class="k-label">Closest Provider (Mean vs. Frontier)</div>
+        <div class="k-label">Best provider by mean value</div>
         <div class="k-val" id="kpiProv">—</div>
         <div class="k-sub" id="kpiProvSub">—</div>
       </div>
@@ -361,12 +354,20 @@
     <section class="card">
       <div class="table-head">
         <div>
-          <h3 style="margin:0;font-size:1.05rem;">Live Ranking Relative to Pareto Frontier</h3>
+          <h3 style="margin:0;font-size:1.05rem;">Value ranking</h3>
           <div class="table-sub" id="tableMeta">Click any column header to sort</div>
         </div>
-        <input type="text" id="searchBox" placeholder="Filter by model, provider, or effort..." />
+        <div class="table-filters">
+          <label><input type="checkbox" id="paretoOnly" /> Pareto only</label>
+          <input type="search" aria-label="Search settings" id="searchBox" placeholder="Model, provider or effort" />
+        </div>
       </div>
-      <p class="table-sub">Arena Score shows the reported or estimated point value. In simulations, value equals mean quality minus the mean fitted frontier at that setting’s cost. The 95% range covers simulated value. Cheaper tie counts simulations in which another setting matches this quality for less. Hover on a measured point for its Arena interval.</p>
+      <p class="table-sub">Value is Arena Elo minus the fitted score at that cost. A setting is Pareto efficient if no alternative costs less for equal or better quality, or scores higher for the same price. Search and the Pareto filter keep the original ranks.</p>
+      <div class="phone-sort">
+        <label for="phoneSort">Sort by</label>
+        <select id="phoneSort"></select>
+        <button type="button" id="reverseSort" aria-label="Reverse sort order"></button>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -375,14 +376,12 @@
               <th class="sortable" data-sort="model" tabindex="0" aria-sort="none">Model<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="effort" tabindex="0" aria-sort="none">Effort<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="eff_cost" tabindex="0" aria-sort="none">Effective Cost<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="sae" tabindex="0" aria-sort="none">Elo vs. Frontier<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="p_pareto" tabindex="0" aria-sort="none">P(Pareto)<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="tie" tabindex="0" aria-sort="none" title="Share of simulations with an equally good, cheaper alternative">Cheaper tie<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="sae" tabindex="0" aria-sort="none">Value (Elo)<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="pareto" tabindex="0" aria-sort="none">Pareto<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Arena Score<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="quality" tabindex="0" aria-sort="none">Mean quality<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="expected" tabindex="0" aria-sort="none">Frontier Expected<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="ci_lo" tabindex="0" aria-sort="none">95% range<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="sortable" data-sort="source" tabindex="0" aria-sort="none">Source<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="expected" tabindex="0" aria-sort="none">Fitted Elo<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="source" tabindex="0" aria-sort="none">Score source<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="cost_source" tabindex="0" aria-sort="none">API cost source<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="provider" tabindex="0" aria-sort="none">Provider<span class="sort-ind" aria-hidden="true"></span></th>
             </tr>
           </thead>
@@ -393,15 +392,10 @@
   </main>
 
   <script>
-    const RAW_DATA = [{"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "max", "api_cost": 10.99, "score": 1433.0, "interval": [1399, 1466], "anchor_score": 1433.0, "se": 17.1, "cost_lse": 0.0, "source": "Observed"}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "xhigh", "api_cost": 6.4381807646041285, "score": 1414.3091151788772, "interval": null, "anchor_score": 1433.0, "se": 23.3, "cost_lse": 0.1529, "source": "Extrapolated"}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "high", "api_cost": 4.102125302095908, "score": 1396.9023369485185, "interval": null, "anchor_score": 1433.0, "se": 23.8, "cost_lse": 0.1565, "source": "Extrapolated"}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "medium", "api_cost": 1.8425807575076472, "score": 1377.640738087056, "interval": null, "anchor_score": 1433.0, "se": 24.7, "cost_lse": 0.1677, "source": "Extrapolated"}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "low", "api_cost": 1.5282165154230973, "score": 1363.80092260882, "interval": null, "anchor_score": 1433.0, "se": 25.6, "cost_lse": 0.1711, "source": "Extrapolated"}, {"model": "Claude Opus 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "max", "api_cost": 7.91, "score": 1361.0, "interval": [1333, 1389], "anchor_score": 1361.0, "se": 14.3, "cost_lse": 0.0, "source": "Observed"}, {"model": "Claude Opus 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "xhigh", "api_cost": 4.521831583281002, "score": 1331.6583072100314, "interval": null, "anchor_score": 1331.6583072100314, "se": 20.2, "cost_lse": 0.1311, "source": "Interpolated"}, {"model": "Claude Opus 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "high", "api_cost": 2.44, "score": 1281.0, "interval": [1266, 1296], "anchor_score": 1281.0, "se": 7.7, "cost_lse": 0.0, "source": "Observed"}, {"model": "Claude Opus 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "medium", "api_cost": 1.7768598987121702, "score": 1258.3141168964999, "interval": null, "anchor_score": 1281.0, "se": 23.4, "cost_lse": 0.1519, "source": "Extrapolated"}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "xhigh", "api_cost": 2.55, "score": 1331.0, "interval": [1309, 1353], "anchor_score": 1331.0, "se": 11.2, "cost_lse": 0.0, "source": "Observed"}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "high", "api_cost": 1.5477162616410691, "score": 1314.3066143200658, "interval": null, "anchor_score": 1331.0, "se": 23.2, "cost_lse": 0.1527, "source": "Extrapolated"}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "medium", "api_cost": 0.8307245825379759, "score": 1278.9223438190088, "interval": null, "anchor_score": 1331.0, "se": 24.6, "cost_lse": 0.158, "source": "Extrapolated"}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "low", "api_cost": 0.40957218138338747, "score": 1210.5793374883383, "interval": null, "anchor_score": 1331.0, "se": 30.1, "cost_lse": 0.1685, "source": "Extrapolated"}, {"model": "Gemini 4 Carbon", "provider": "Google", "pgrp": "Google", "family": "gemini_carbon", "effort": "high", "api_cost": 2.22, "score": 1310.0, "interval": [1301, 1318], "anchor_score": 1310.0, "se": 4.3, "cost_lse": 0.0, "source": "Observed"}, {"model": "Gemini 4 Carbon", "provider": "Google", "pgrp": "Google", "family": "gemini_carbon", "effort": "medium", "api_cost": 1.9104701931928916, "score": 1302.8660744957547, "interval": null, "anchor_score": 1310.0, "se": 23.1, "cost_lse": 0.1515, "source": "Extrapolated"}, {"model": "Gemini 4 Carbon", "provider": "Google", "pgrp": "Google", "family": "gemini_carbon", "effort": "low", "api_cost": 2.0697156327615915, "score": 1294.59072091083, "interval": null, "anchor_score": 1310.0, "se": 23.2, "cost_lse": 0.1514, "source": "Extrapolated"}, {"model": "Claude Sonnet 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "max", "api_cost": 4.69, "score": 1277.0, "interval": [1236, 1318], "anchor_score": 1277.0, "se": 20.9, "cost_lse": 0.0, "source": "Observed"}, {"model": "Claude Sonnet 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "xhigh", "api_cost": 2.182171280561645, "score": 1254.7757847533633, "interval": null, "anchor_score": 1254.7757847533633, "se": 20.2, "cost_lse": 0.1311, "source": "Interpolated"}, {"model": "Claude Sonnet 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "high", "api_cost": 1.0, "score": 1218.0, "interval": [1190, 1247], "anchor_score": 1218.0, "se": 14.5, "cost_lse": 0.0, "source": "Observed"}, {"model": "Gemini 4 Hydrogen", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "xhigh", "api_cost": 1.51, "score": 1267.0, "interval": [1250, 1283], "anchor_score": 1267.0, "se": 8.4, "cost_lse": 0.0, "source": "Observed"}, {"model": "Gemini 4 Hydrogen", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "high", "api_cost": 0.9324671884539932, "score": 1244.7421524267545, "interval": null, "anchor_score": 1267.0, "se": 23.4, "cost_lse": 0.1526, "source": "Extrapolated"}, {"model": "GPT-6.1 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "max", "api_cost": 1.18, "score": 1234.0, "interval": [1219, 1248], "anchor_score": 1234.0, "se": 7.4, "cost_lse": 0.0, "source": "Observed"}, {"model": "GPT-6.1 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "xhigh", "api_cost": 0.789565768069969, "score": 1225.807142857143, "interval": null, "anchor_score": 1225.807142857143, "se": 21.0, "cost_lse": 0.1318, "source": "Interpolated"}, {"model": "GPT-6.1 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "high", "api_cost": 0.6476515972063847, "score": 1218.054761904762, "interval": null, "anchor_score": 1218.054761904762, "se": 20.1, "cost_lse": 0.1321, "source": "Interpolated"}, {"model": "GPT-6.1 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "medium", "api_cost": 0.44, "score": 1197.0, "interval": [1184, 1209], "anchor_score": 1197.0, "se": 6.4, "cost_lse": 0.0, "source": "Observed"}, {"model": "GPT-6.1 Terra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "max", "api_cost": 0.97, "score": 1236.0, "interval": [1223, 1249], "anchor_score": 1236.0, "se": 6.6, "cost_lse": 0.0, "source": "Observed"}, {"model": "GPT-6.1 Terra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "xhigh", "api_cost": 0.41384553382840256, "score": 1202.0995670995671, "interval": null, "anchor_score": 1202.0995670995671, "se": 20.1, "cost_lse": 0.1311, "source": "Interpolated"}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "persistent", "api_cost": 11.743349844239193, "score": 1339.5113438045375, "interval": null, "anchor_score": 1339.5113438045375, "se": 23.0, "cost_lse": 0.1569, "source": "Interpolated"}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "max", "api_cost": 4.25, "score": 1340.0, "interval": [1293, 1386], "anchor_score": 1340.0, "se": 23.7, "cost_lse": 0.0, "source": "Observed"}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "xhigh", "api_cost": 2.016078683331562, "score": 1327.0506108202444, "interval": null, "anchor_score": 1327.0506108202444, "se": 21.3, "cost_lse": 0.1313, "source": "Interpolated"}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "high", "api_cost": 1.471300408571041, "score": 1310.5584642233857, "interval": null, "anchor_score": 1310.5584642233857, "se": 20.1, "cost_lse": 0.1327, "source": "Interpolated"}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "medium", "api_cost": 0.8, "score": 1270.0, "interval": [1240, 1300], "anchor_score": 1270.0, "se": 15.3, "cost_lse": 0.0, "source": "Observed"}];
-    const MI_PRESETS = {"ordered": {"api": {"n_draws": 10000, "mean_weights": [0.9365, 0.0317, 0.0318], "mean_n_pareto": 9.1, "mean_rmse": 26.0, "grid_x": [0.25, 0.259723, 0.269824, 0.280318, 0.29122, 0.302547, 0.314313, 0.326538, 0.339237, 0.352431, 0.366138, 0.380378, 0.395171, 0.41054, 0.426507, 0.443095, 0.460328, 0.478231, 0.496831, 0.516153, 0.536228, 0.557083, 0.578749, 0.601258, 0.624642, 0.648935, 0.674174, 0.700394, 0.727634, 0.755933, 0.785333, 0.815876, 0.847607, 0.880573, 0.91482, 0.950399, 0.987362, 1.025763, 1.065657, 1.107103, 1.15016, 1.194892, 1.241364, 1.289644, 1.339801, 1.391908, 1.446043, 1.502282, 1.560709, 1.621409, 1.684469, 1.749981, 1.818042, 1.888749, 1.962207, 2.038521, 2.117804, 2.20017, 2.285739, 2.374636, 2.466991, 2.562937, 2.662615, 2.76617, 2.873752, 2.985519, 3.101632, 3.222261, 3.347582, 3.477776, 3.613034, 3.753553, 3.899537, 4.051198, 4.208758, 4.372445, 4.542499, 4.719167, 4.902705, 5.093382, 5.291474, 5.497271, 5.711072, 5.933187, 6.163942, 6.403671, 6.652723, 6.911462, 7.180263, 7.459519, 7.749635, 8.051035, 8.364157, 8.689457, 9.027409, 9.378504, 9.743254, 10.12219, 10.515863, 10.924848, 11.349739, 11.791154, 12.249737, 12.726156, 13.221103, 13.7353, 14.269495, 14.824466, 15.401021, 16.0], "curve_mean": [1193.1, 1195.86, 1198.62, 1201.38, 1204.14, 1206.9, 1209.66, 1212.42, 1215.18, 1217.94, 1220.7, 1223.46, 1226.22, 1228.98, 1231.74, 1234.5, 1237.26, 1240.02, 1242.78, 1245.55, 1248.31, 1251.07, 1253.83, 1256.59, 1259.35, 1262.11, 1264.87, 1267.63, 1270.39, 1273.16, 1275.92, 1278.68, 1281.44, 1284.2, 1286.96, 1289.72, 1292.48, 1295.25, 1298.01, 1300.77, 1303.53, 1306.29, 1309.05, 1311.81, 1314.58, 1317.34, 1320.1, 1322.86, 1325.62, 1328.39, 1331.15, 1333.91, 1336.67, 1339.43, 1342.2, 1344.96, 1347.72, 1350.48, 1353.24, 1356.01, 1358.77, 1361.53, 1364.29, 1367.06, 1369.82, 1372.58, 1375.34, 1378.11, 1380.87, 1383.63, 1386.39, 1389.16, 1391.92, 1394.68, 1397.44, 1400.21, 1402.97, 1405.73, 1408.5, 1411.26, 1414.02, 1416.79, 1419.55, 1422.31, 1425.07, 1427.84, 1430.6, 1433.36, 1436.13, 1438.89, 1441.65, 1444.42, 1447.18, 1449.94, 1452.71, 1455.47, 1458.23, 1461.0, 1463.76, 1466.53, 1469.29, 1472.05, 1474.82, 1477.58, 1480.34, 1483.11, 1485.87, 1488.64, 1491.4, 1494.16], "curve_sd": [27.88, 27.46, 27.05, 26.64, 26.23, 25.83, 25.43, 25.04, 24.65, 24.27, 23.9, 23.53, 23.17, 22.81, 22.47, 22.13, 21.79, 21.47, 21.16, 20.85, 20.56, 20.27, 19.99, 19.73, 19.48, 19.24, 19.01, 18.79, 18.59, 18.4, 18.22, 18.06, 17.92, 17.79, 17.67, 17.57, 17.49, 17.42, 17.37, 17.34, 17.32, 17.33, 17.34, 17.38, 17.43, 17.5, 17.59, 17.69, 17.81, 17.94, 18.09, 18.26, 18.44, 18.64, 18.84, 19.07, 19.3, 19.55, 19.81, 20.08, 20.37, 20.66, 20.96, 21.28, 21.6, 21.94, 22.28, 22.63, 22.99, 23.36, 23.73, 24.11, 24.5, 24.89, 25.29, 25.7, 26.11, 26.53, 26.95, 27.38, 27.82, 28.25, 28.69, 29.14, 29.59, 30.04, 30.5, 30.96, 31.43, 31.89, 32.36, 32.84, 33.32, 33.8, 34.28, 34.76, 35.25, 35.74, 36.23, 36.73, 37.22, 37.72, 38.22, 38.72, 39.23, 39.73, 40.24, 40.75, 41.26, 41.78], "rows": {"Claude Fable 5.2|max": {"quality": 1432.7040817972293, "expected": 1466.9562243117505, "sae": -34.252142514513004, "sd": 30.40857422267035, "ci_lo": -111.61702366688749, "ci_hi": 2.9662289496305196, "p_pareto": 0.8149, "tie": 0.1845}, "Claude Fable 5.2|xhigh": {"quality": 1412.3903725027167, "expected": 1428.1470260589267, "sae": -15.756653556205128, "sd": 19.319479198403982, "ci_lo": -57.13204959321209, "ci_hi": 11.097360935651084, "p_pareto": 0.769, "tie": 0.2132}, "Claude Fable 5.2|high": {"quality": 1394.9793746090731, "expected": 1395.453725307683, "sae": -0.47435069860695284, "sd": 17.26044666929815, "ci_lo": -36.29180362834544, "ci_hi": 29.779458369258084, "p_pareto": 0.7652, "tie": 0.1912}, "Claude Fable 5.2|medium": {"quality": 1376.13571205106, "expected": 1337.8150415065018, "sae": 38.32067054456573, "sd": 20.21548199143681, "ci_lo": -1.6054358250642848, "ci_hi": 78.01895169344037, "p_pareto": 0.7271, "tie": 0.2242}, "Claude Fable 5.2|low": {"quality": 1359.5984215069398, "expected": 1324.2034390396109, "sae": 35.39498246733332, "sd": 22.85377770461856, "ci_lo": -9.997846194547492, "ci_hi": 80.59843797008647, "p_pareto": 0.8125, "tie": 0.0252}, "Claude Opus 5.5|max": {"quality": 1351.0081074877123, "expected": 1443.1376164305375, "sae": -92.12950894282808, "sd": 35.33057057689743, "ci_lo": -172.62395848554596, "ci_hi": -36.391391722411676, "p_pareto": 0.0146, "tie": 0.0769}, "Claude Opus 5.5|xhigh": {"quality": 1323.3804737859082, "expected": 1402.6464828319947, "sae": -79.2660090460837, "sd": 33.80280631871111, "ci_lo": -153.30969739062664, "ci_hi": -20.901718588300383, "p_pareto": 0.0123, "tie": 0.0157}, "Claude Opus 5.5|high": {"quality": 1283.83841348671, "expected": 1357.972074436415, "sae": -74.13366094970277, "sd": 21.39341596342945, "ci_lo": -121.95174185242496, "ci_hi": -38.84475780231382, "p_pareto": 0.0, "tie": 0.2536}, "Claude Opus 5.5|medium": {"quality": 1267.5675106050037, "expected": 1335.039373872732, "sae": -67.4718632677196, "sd": 25.721429653594235, "ci_lo": -122.36319018766915, "ci_hi": -21.645844247630084, "p_pareto": 0.0166, "tie": 0.005}, "Gemini 4 Neon|xhigh": {"quality": 1331.222511627891, "expected": 1361.1644732552782, "sae": -29.941961627385837, "sd": 22.509186550834443, "ci_lo": -79.60893795532893, "ci_hi": 8.139019062890537, "p_pareto": 0.035, "tie": 0.208}, "Gemini 4 Neon|high": {"quality": 1312.1627517112784, "expected": 1325.3452159347623, "sae": -13.182464223483278, "sd": 24.571740387448482, "ci_lo": -66.84518636507849, "ci_hi": 29.044251848152168, "p_pareto": 0.3587, "tie": 0.0505}, "Gemini 4 Neon|medium": {"quality": 1277.6744555436119, "expected": 1280.3485537158356, "sae": -2.674098172220639, "sd": 21.86517563530701, "ci_lo": -50.0808738295709, "ci_hi": 36.991566760595894, "p_pareto": 0.766, "tie": 0.0019}, "Gemini 4 Neon|low": {"quality": 1207.7160241976546, "expected": 1229.3890055723928, "sae": -21.67298137473915, "sd": 23.655567220265265, "ci_lo": -76.69539733418696, "ci_hi": 18.52138288096578, "p_pareto": 0.7603, "tie": 0.0}, "Gemini 4 Carbon|high": {"quality": 1309.94104186312, "expected": 1351.131329029651, "sae": -41.19028716652779, "sd": 20.11843657723491, "ci_lo": -87.19097491110885, "ci_hi": -8.866786298256404, "p_pareto": 0.0012, "tie": 0.3469}, "Gemini 4 Carbon|medium": {"quality": 1299.5646201169316, "expected": 1340.1962124557595, "sae": -40.63159233882811, "sd": 25.33601707308783, "ci_lo": -96.03757214748067, "ci_hi": 2.7182795269333004, "p_pareto": 0.0389, "tie": 0.1717}, "Gemini 4 Carbon|low": {"quality": 1290.0749405779522, "expected": 1346.174226914706, "sae": -56.09928633675835, "sd": 27.7486055234617, "ci_lo": -116.51323994162871, "ci_hi": -8.431265294670638, "p_pareto": 0.0063, "tie": 0.3062}, "Claude Sonnet 5.5|max": {"quality": 1279.6100924905031, "expected": 1405.2843128456313, "sae": -125.67422035512675, "sd": 32.24405183712489, "ci_lo": -195.88817300828705, "ci_hi": -71.09260754656998, "p_pareto": 0.0, "tie": 0.1216}, "Claude Sonnet 5.5|xhigh": {"quality": 1255.323739473878, "expected": 1349.8392583241637, "sae": -94.51551885028793, "sd": 29.972073466357294, "ci_lo": -155.6991382235958, "ci_hi": -39.847409955413504, "p_pareto": 0.0002, "tie": 0.0232}, "Claude Sonnet 5.5|high": {"quality": 1216.7806278300795, "expected": 1293.404523683318, "sae": -76.6238958532413, "sd": 21.00763187899795, "ci_lo": -122.5036145822052, "ci_hi": -38.78542922378777, "p_pareto": 0.0003, "tie": 0.0}, "Gemini 4 Hydrogen|xhigh": {"quality": 1266.8387330855708, "expected": 1323.2325956828383, "sae": -56.393862597271884, "sd": 19.717140209005475, "ci_lo": -99.59739829615197, "ci_hi": -22.626746414663238, "p_pareto": 0.023, "tie": 0.1384}, "Gemini 4 Hydrogen|high": {"quality": 1242.7671848637272, "expected": 1288.5072628613973, "sae": -45.74007799767073, "sd": 27.796037063188848, "ci_lo": -104.06356429991034, "ci_hi": 3.242588065591938, "p_pareto": 0.1428, "tie": 0.0002}, "GPT-6.1 Sol|max": {"quality": 1236.6238180071584, "expected": 1305.3837557014276, "sae": -68.75993769426634, "sd": 19.22609311911542, "ci_lo": -111.9933089776687, "ci_hi": -36.47296961034078, "p_pareto": 0.0014, "tie": 0.4462}, "GPT-6.1 Sol|xhigh": {"quality": 1228.794286601578, "expected": 1276.1877650173583, "sae": -47.3934784157867, "sd": 24.84341115510724, "ci_lo": -102.21219342897444, "ci_hi": -5.787829848575407, "p_pareto": 0.2131, "tie": 0.318}, "GPT-6.1 Sol|high": {"quality": 1217.9632383684473, "expected": 1261.8062223373538, "sae": -43.842983968902324, "sd": 26.136087529774752, "ci_lo": -100.4064733487534, "ci_hi": 0.1788725875531482, "p_pareto": 0.393, "tie": 0.1239}, "GPT-6.1 Sol|medium": {"quality": 1195.034001540852, "expected": 1233.9955279608962, "sae": -38.96152642004737, "sd": 22.709811142227213, "ci_lo": -92.25969495868286, "ci_hi": -4.092789844546199, "p_pareto": 0.3294, "tie": 0.0002}, "GPT-6.1 Terra|max": {"quality": 1234.630107847578, "expected": 1291.2000924630222, "sae": -56.56998461544898, "sd": 18.96516777734462, "ci_lo": -99.9385924610479, "ci_hi": -25.010178668511692, "p_pareto": 0.0021, "tie": 0.0261}, "GPT-6.1 Terra|xhigh": {"quality": 1200.7683089467553, "expected": 1229.7129672788217, "sae": -28.944658332066908, "sd": 26.70235102174363, "ci_lo": -93.3542443395762, "ci_hi": 10.924062040918876, "p_pareto": 0.6608, "tie": 0.0}, "GPT-6.3 Astra|persistent": {"quality": 1348.0163280620022, "expected": 1471.7951180617972, "sae": -123.77878999979626, "sd": 46.88361372049722, "ci_lo": -227.2511201432988, "ci_hi": -47.438473108409184, "p_pareto": 0.0108, "tie": 0.0}, "GPT-6.3 Astra|max": {"quality": 1346.579692252006, "expected": 1398.1507080214242, "sae": -51.57101576941534, "sd": 32.31756956905491, "ci_lo": -122.13898003377798, "ci_hi": 1.3090379095493143, "p_pareto": 0.1049, "tie": 0.2577}, "GPT-6.3 Astra|xhigh": {"quality": 1331.2040108607202, "expected": 1344.155374628307, "sae": -12.951363767585002, "sd": 29.882269920869604, "ci_lo": -76.30818832966219, "ci_hi": 38.808468274726614, "p_pareto": 0.1734, "tie": 0.1875}, "GPT-6.3 Astra|high": {"quality": 1312.3512543084285, "expected": 1321.365253813627, "sae": -9.0139995052011, "sd": 28.70059890632025, "ci_lo": -69.39123654087254, "ci_hi": 42.18024280222456, "p_pareto": 0.4454, "tie": 0.0155}, "GPT-6.3 Astra|medium": {"quality": 1267.2674667422345, "expected": 1277.2554495833308, "sae": -9.98798284109751, "sd": 20.187102151371946, "ci_lo": -56.82048047040587, "ci_hi": 23.564954360253918, "p_pareto": 0.6891, "tie": 0.0}}}, "sub20": {"n_draws": 10000, "mean_weights": [0.8799, 0.0601, 0.06], "mean_n_pareto": 10.9, "mean_rmse": 28.2, "grid_x": [0.012, 0.012794, 0.013642, 0.014545, 0.015508, 0.016534, 0.017629, 0.018796, 0.020041, 0.021368, 0.022782, 0.024291, 0.025899, 0.027614, 0.029442, 0.031391, 0.03347, 0.035686, 0.038048, 0.040567, 0.043253, 0.046117, 0.04917, 0.052426, 0.055897, 0.059597, 0.063543, 0.06775, 0.072236, 0.077018, 0.082118, 0.087555, 0.093351, 0.099532, 0.106122, 0.113148, 0.120639, 0.128626, 0.137142, 0.146222, 0.155903, 0.166225, 0.177231, 0.188965, 0.201476, 0.214815, 0.229037, 0.244202, 0.26037, 0.277608, 0.295988, 0.315585, 0.336479, 0.358756, 0.382509, 0.407834, 0.434836, 0.463625, 0.494321, 0.527049, 0.561943, 0.599148, 0.638817, 0.681111, 0.726206, 0.774287, 0.82555, 0.880208, 0.938485, 1.00062, 1.066869, 1.137504, 1.212816, 1.293113, 1.378728, 1.47001, 1.567336, 1.671106, 1.781746, 1.899712, 2.025488, 2.159591, 2.302572, 2.455021, 2.617562, 2.790865, 2.975642, 3.172653, 3.382707, 3.606669, 3.845458, 4.100058, 4.371514, 4.660942, 4.969533, 5.298554, 5.64936, 6.023392, 6.422187, 6.847386, 7.300736, 7.784102, 8.29947, 8.84896, 9.43483, 10.059489, 10.725506, 11.435618, 12.192745, 13.0], "curve_mean": [1251.86, 1253.68, 1255.5, 1257.32, 1259.14, 1260.95, 1262.77, 1264.59, 1266.41, 1268.23, 1270.05, 1271.87, 1273.69, 1275.51, 1277.33, 1279.15, 1280.97, 1282.79, 1284.61, 1286.43, 1288.24, 1290.06, 1291.88, 1293.7, 1295.52, 1297.34, 1299.16, 1300.98, 1302.8, 1304.62, 1306.44, 1308.26, 1310.08, 1311.9, 1313.72, 1315.54, 1317.35, 1319.17, 1320.99, 1322.81, 1324.63, 1326.45, 1328.27, 1330.09, 1331.91, 1333.73, 1335.55, 1337.37, 1339.19, 1341.01, 1342.83, 1344.65, 1346.47, 1348.29, 1350.11, 1351.92, 1353.74, 1355.56, 1357.38, 1359.2, 1361.02, 1362.84, 1364.66, 1366.48, 1368.3, 1370.12, 1371.94, 1373.76, 1375.58, 1377.4, 1379.22, 1381.04, 1382.86, 1384.68, 1386.5, 1388.32, 1390.14, 1391.95, 1393.77, 1395.59, 1397.41, 1399.23, 1401.05, 1402.87, 1404.69, 1406.51, 1408.33, 1410.15, 1411.97, 1413.79, 1415.61, 1417.43, 1419.25, 1421.07, 1422.89, 1424.71, 1426.53, 1428.35, 1430.17, 1431.99, 1433.81, 1435.63, 1437.45, 1439.27, 1441.09, 1442.91, 1444.73, 1446.55, 1448.36, 1450.18], "curve_sd": [18.45, 18.19, 17.93, 17.66, 17.41, 17.15, 16.9, 16.65, 16.4, 16.15, 15.91, 15.68, 15.44, 15.21, 14.99, 14.76, 14.54, 14.33, 14.12, 13.92, 13.72, 13.52, 13.34, 13.15, 12.98, 12.81, 12.64, 12.49, 12.34, 12.19, 12.06, 11.93, 11.81, 11.7, 11.6, 11.5, 11.42, 11.34, 11.28, 11.22, 11.18, 11.14, 11.11, 11.09, 11.09, 11.09, 11.1, 11.12, 11.16, 11.2, 11.25, 11.31, 11.39, 11.47, 11.56, 11.65, 11.76, 11.88, 12.0, 12.13, 12.27, 12.42, 12.57, 12.73, 12.9, 13.07, 13.25, 13.44, 13.63, 13.83, 14.03, 14.24, 14.45, 14.66, 14.88, 15.11, 15.34, 15.57, 15.8, 16.04, 16.29, 16.53, 16.78, 17.03, 17.29, 17.54, 17.8, 18.07, 18.33, 18.6, 18.86, 19.14, 19.41, 19.68, 19.96, 20.24, 20.52, 20.8, 21.08, 21.36, 21.65, 21.94, 22.23, 22.51, 22.81, 23.1, 23.39, 23.68, 23.98, 24.28], "rows": {"Claude Fable 5.2|max": {"quality": 1432.7040817972293, "expected": 1445.4168265234623, "sae": -12.712744726230948, "sd": 19.7022995296923, "ci_lo": -53.76749832617864, "ci_hi": 15.15450964798768, "p_pareto": 0.8138, "tie": 0.1845}, "Claude Fable 5.2|xhigh": {"quality": 1412.3903725027167, "expected": 1430.217256316036, "sae": -17.826883813313174, "sd": 20.65586007829301, "ci_lo": -71.68922008285291, "ci_hi": 8.376378163346152, "p_pareto": 0.7503, "tie": 0.2132}, "Claude Fable 5.2|high": {"quality": 1394.9793746090731, "expected": 1417.3773548441834, "sae": -22.397980235108314, "sd": 21.708480994130948, "ci_lo": -75.96334938760175, "ci_hi": 5.640553832052785, "p_pareto": 0.692, "tie": 0.1912}, "Claude Fable 5.2|medium": {"quality": 1376.13571205106, "expected": 1394.7214208308778, "sae": -18.58570877981602, "sd": 22.931895968167293, "ci_lo": -71.51810344629436, "ci_hi": 14.183859700795866, "p_pareto": 0.5243, "tie": 0.2242}, "Claude Fable 5.2|low": {"quality": 1359.5984215069398, "expected": 1389.3930844993783, "sae": -29.794662992443186, "sd": 25.11187088369291, "ci_lo": -86.6952998981859, "ci_hi": 8.209567175184032, "p_pareto": 0.4263, "tie": 0.0252}, "Claude Opus 5.5|max": {"quality": 1351.0081074877123, "expected": 1320.3983079512425, "sae": 30.60979953646983, "sd": 15.82356802692348, "ci_lo": -2.4685030687794374, "ci_hi": 59.89379841939548, "p_pareto": 0.6844, "tie": 0.0769}, "Claude Opus 5.5|xhigh": {"quality": 1323.3804737859082, "expected": 1304.5392911432623, "sae": 18.84118264263915, "sd": 21.14000529212505, "ci_lo": -24.69954849343507, "ci_hi": 59.45540350613152, "p_pareto": 0.5, "tie": 0.0157}, "Claude Opus 5.5|high": {"quality": 1283.83841348671, "expected": 1287.0197565225144, "sae": -3.1813430358073784, "sd": 14.655830071812328, "ci_lo": -34.99453431367453, "ci_hi": 21.454910968445287, "p_pareto": 0.4223, "tie": 0.2536}, "Claude Opus 5.5|medium": {"quality": 1267.5675106050037, "expected": 1278.055085220622, "sae": -10.487574615615989, "sd": 18.808389516895442, "ci_lo": -52.749409880135204, "ci_hi": 21.62260874688605, "p_pareto": 0.6799, "tie": 0.005}, "Gemini 4 Neon|xhigh": {"quality": 1331.222511627891, "expected": 1311.3696897619202, "sae": 19.85282186596951, "sd": 12.523005539096927, "ci_lo": -4.664892961448225, "ci_hi": 44.13319952537357, "p_pareto": 0.3223, "tie": 0.208}, "Gemini 4 Neon|high": {"quality": 1312.1627517112784, "expected": 1297.2758364343167, "sae": 14.886915276966619, "sd": 16.973726804818657, "ci_lo": -21.246447617187727, "ci_hi": 46.74563234835238, "p_pareto": 0.6995, "tie": 0.0505}, "Gemini 4 Neon|medium": {"quality": 1277.6744555436119, "expected": 1279.6069398093812, "sae": -1.932484265766232, "sd": 17.958378899768284, "ci_lo": -40.325352874009326, "ci_hi": 31.383416905185822, "p_pareto": 0.7313, "tie": 0.0019}, "Gemini 4 Neon|low": {"quality": 1207.7160241976546, "expected": 1259.5530395533335, "sae": -51.83701535567682, "sd": 20.937026063246787, "ci_lo": -97.57744245247981, "ci_hi": -14.55814241065204, "p_pareto": 0.993, "tie": 0.0}, "Gemini 4 Carbon|high": {"quality": 1309.94104186312, "expected": 1338.6159299681542, "sae": -28.67488810503469, "sd": 11.997283990349075, "ci_lo": -52.9804080099236, "ci_hi": -6.87688724682177, "p_pareto": 0.0, "tie": 0.3469}, "Gemini 4 Carbon|medium": {"quality": 1299.5646201169316, "expected": 1334.3188858196254, "sae": -34.754265702686915, "sd": 17.945126186653564, "ci_lo": -74.46926106719587, "ci_hi": -5.189541297588301, "p_pareto": 0.0, "tie": 0.1717}, "Gemini 4 Carbon|low": {"quality": 1290.0749405779522, "expected": 1336.6627189605304, "sae": -46.58777838257699, "sd": 20.77962785094369, "ci_lo": -90.43722014063925, "ci_hi": -11.650567555978801, "p_pareto": 0.0, "tie": 0.3062}, "Claude Sonnet 5.5|max": {"quality": 1279.6100924905031, "expected": 1315.2290914245275, "sae": -35.618998934025825, "sd": 21.457774476071023, "ci_lo": -79.36119121416854, "ci_hi": 4.938589172583503, "p_pareto": 0.0006, "tie": 0.1216}, "Claude Sonnet 5.5|xhigh": {"quality": 1255.323739473878, "expected": 1293.491826415351, "sae": -38.16808694147509, "sd": 24.93375062708867, "ci_lo": -88.18660789217333, "ci_hi": 8.68001876896594, "p_pareto": 0.0467, "tie": 0.0232}, "Claude Sonnet 5.5|high": {"quality": 1216.7806278300795, "expected": 1271.370240802869, "sae": -54.58961297279261, "sd": 19.696110307217143, "ci_lo": -96.14202583510503, "ci_hi": -21.48633104084345, "p_pareto": 0.5594, "tie": 0.0}, "Gemini 4 Hydrogen|xhigh": {"quality": 1266.8387330855708, "expected": 1296.4990361415623, "sae": -29.660303055995573, "sd": 15.435362386580056, "ci_lo": -62.232334866603004, "ci_hi": -2.0546043653941712, "p_pareto": 0.011, "tie": 0.1384}, "Gemini 4 Hydrogen|high": {"quality": 1242.7671848637272, "expected": 1282.864027553656, "sae": -40.096842689927094, "sd": 24.165300087112175, "ci_lo": -90.64435217491247, "ci_hi": 1.992981670316015, "p_pareto": 0.135, "tie": 0.0002}, "GPT-6.1 Sol|max": {"quality": 1236.6238180071584, "expected": 1318.786672619277, "sae": -82.16285461211989, "sd": 13.798494429893427, "ci_lo": -110.34197312696195, "ci_hi": -56.725306787488094, "p_pareto": 0.0, "tie": 0.4462}, "GPT-6.1 Sol|xhigh": {"quality": 1228.794286601578, "expected": 1307.350952671675, "sae": -78.55666607009375, "sd": 17.7559800557209, "ci_lo": -116.41166049911874, "ci_hi": -47.08710415021525, "p_pareto": 0.0, "tie": 0.318}, "GPT-6.1 Sol|high": {"quality": 1217.9632383684473, "expected": 1301.7065793120414, "sae": -83.74334094359664, "sd": 19.47501081618484, "ci_lo": -122.85243761624321, "ci_hi": -47.98513131517243, "p_pareto": 0.0, "tie": 0.1239}, "GPT-6.1 Sol|medium": {"quality": 1195.034001540852, "expected": 1290.7899205310714, "sae": -95.755918990222, "sd": 14.419090127330481, "ci_lo": -126.47239450726903, "ci_hi": -70.43231875763023, "p_pareto": 0.0, "tie": 0.0002}, "GPT-6.1 Terra|max": {"quality": 1234.630107847578, "expected": 1313.2248614045334, "sae": -78.59475355695314, "sd": 13.702085664536469, "ci_lo": -106.86626852410953, "ci_hi": -53.982415905438415, "p_pareto": 0.0, "tie": 0.0261}, "GPT-6.1 Terra|xhigh": {"quality": 1200.7683089467553, "expected": 1289.075764563643, "sae": -88.30745561689037, "sd": 22.306441524497707, "ci_lo": -133.09565025361707, "ci_hi": -45.66417653836307, "p_pareto": 0.0009, "tie": 0.0}, "GPT-6.3 Astra|persistent": {"quality": 1348.0163280620022, "expected": 1358.9608242015681, "sae": -10.94449613956591, "sd": 25.0303644240583, "ci_lo": -64.90109322350796, "ci_hi": 31.638551460648856, "p_pareto": 0.3302, "tie": 0.0}, "GPT-6.3 Astra|max": {"quality": 1346.579692252006, "expected": 1330.079458243689, "sae": 16.500234008313804, "sd": 20.49184504217319, "ci_lo": -26.58389040236352, "ci_hi": 52.71774344116405, "p_pareto": 0.3273, "tie": 0.2577}, "GPT-6.3 Astra|xhigh": {"quality": 1331.2040108607202, "expected": 1308.9203218727894, "sae": 22.28368898792998, "sd": 23.065373258094805, "ci_lo": -25.877974085113117, "ci_hi": 65.16479115807735, "p_pareto": 0.4637, "tie": 0.1875}, "GPT-6.3 Astra|high": {"quality": 1312.3512543084285, "expected": 1299.9801200206966, "sae": 12.37113428773723, "sd": 23.59437732711501, "ci_lo": -37.06516632722242, "ci_hi": 56.703022343616155, "p_pareto": 0.5198, "tie": 0.0155}, "GPT-6.3 Astra|medium": {"quality": 1267.2674667422345, "expected": 1282.682937526252, "sae": -15.415470784012985, "sd": 17.488010336674513, "ci_lo": -52.036495557017076, "ci_hi": 15.874830289022801, "p_pareto": 0.3053, "tie": 0.0}}}, "sub100": {"n_draws": 10000, "mean_weights": [0.9479, 0.026, 0.0261], "mean_n_pareto": 8.6, "mean_rmse": 19.7, "grid_x": [0.0045, 0.00474, 0.004993, 0.005259, 0.00554, 0.005836, 0.006147, 0.006475, 0.006821, 0.007184, 0.007568, 0.007972, 0.008397, 0.008845, 0.009317, 0.009814, 0.010338, 0.010889, 0.01147, 0.012082, 0.012727, 0.013406, 0.014121, 0.014875, 0.015668, 0.016504, 0.017385, 0.018313, 0.01929, 0.020319, 0.021403, 0.022545, 0.023748, 0.025015, 0.02635, 0.027756, 0.029237, 0.030797, 0.03244, 0.034171, 0.035994, 0.037915, 0.039938, 0.042069, 0.044313, 0.046678, 0.049168, 0.051792, 0.054555, 0.057466, 0.060532, 0.063762, 0.067164, 0.070748, 0.074523, 0.078499, 0.082688, 0.0871, 0.091747, 0.096642, 0.101799, 0.107231, 0.112952, 0.118979, 0.125327, 0.132014, 0.139058, 0.146478, 0.154293, 0.162526, 0.171198, 0.180332, 0.189954, 0.20009, 0.210766, 0.222012, 0.233858, 0.246335, 0.259479, 0.273324, 0.287908, 0.30327, 0.319451, 0.336496, 0.35445, 0.373363, 0.393284, 0.414269, 0.436373, 0.459656, 0.484182, 0.510016, 0.537229, 0.565894, 0.596088, 0.627894, 0.661396, 0.696686, 0.733859, 0.773016, 0.814261, 0.857708, 0.903472, 0.951679, 1.002457, 1.055945, 1.112287, 1.171635, 1.23415, 1.3], "curve_mean": [1223.1, 1225.3, 1227.5, 1229.7, 1231.9, 1234.1, 1236.3, 1238.5, 1240.7, 1242.9, 1245.1, 1247.3, 1249.5, 1251.7, 1253.9, 1256.11, 1258.31, 1260.51, 1262.71, 1264.91, 1267.11, 1269.31, 1271.52, 1273.72, 1275.92, 1278.12, 1280.32, 1282.53, 1284.73, 1286.93, 1289.13, 1291.34, 1293.54, 1295.74, 1297.95, 1300.15, 1302.35, 1304.56, 1306.76, 1308.97, 1311.17, 1313.37, 1315.58, 1317.78, 1319.99, 1322.19, 1324.4, 1326.6, 1328.81, 1331.01, 1333.22, 1335.42, 1337.63, 1339.84, 1342.04, 1344.25, 1346.45, 1348.66, 1350.87, 1353.07, 1355.28, 1357.49, 1359.69, 1361.9, 1364.11, 1366.32, 1368.52, 1370.73, 1372.94, 1375.15, 1377.35, 1379.56, 1381.77, 1383.98, 1386.19, 1388.39, 1390.6, 1392.81, 1395.02, 1397.23, 1399.44, 1401.65, 1403.86, 1406.07, 1408.28, 1410.48, 1412.69, 1414.9, 1417.11, 1419.32, 1421.53, 1423.74, 1425.95, 1428.16, 1430.37, 1432.58, 1434.8, 1437.01, 1439.22, 1441.43, 1443.64, 1445.85, 1448.06, 1450.27, 1452.48, 1454.69, 1456.91, 1459.12, 1461.33, 1463.54], "curve_sd": [27.83, 27.42, 27.01, 26.6, 26.2, 25.79, 25.39, 24.99, 24.59, 24.2, 23.81, 23.42, 23.03, 22.65, 22.27, 21.89, 21.51, 21.14, 20.77, 20.41, 20.05, 19.7, 19.35, 19.0, 18.66, 18.33, 18.0, 17.67, 17.36, 17.05, 16.74, 16.45, 16.16, 15.88, 15.61, 15.35, 15.1, 14.85, 14.62, 14.4, 14.2, 14.0, 13.82, 13.65, 13.49, 13.35, 13.22, 13.11, 13.02, 12.94, 12.87, 12.83, 12.8, 12.78, 12.79, 12.81, 12.85, 12.9, 12.97, 13.06, 13.16, 13.28, 13.42, 13.56, 13.73, 13.91, 14.1, 14.3, 14.52, 14.74, 14.98, 15.23, 15.49, 15.76, 16.04, 16.33, 16.63, 16.93, 17.24, 17.56, 17.89, 18.22, 18.56, 18.9, 19.25, 19.61, 19.97, 20.33, 20.7, 21.08, 21.46, 21.84, 22.22, 22.61, 23.0, 23.4, 23.8, 24.2, 24.6, 25.01, 25.42, 25.83, 26.25, 26.66, 27.08, 27.5, 27.92, 28.35, 28.77, 29.2], "rows": {"Claude Fable 5.2|max": {"quality": 1432.7040817972293, "expected": 1447.5879087805279, "sae": -14.883826983294831, "sd": 19.48420159558473, "ci_lo": -63.066458090368634, "ci_hi": 13.135657657747482, "p_pareto": 0.8138, "tie": 0.1845}, "Claude Fable 5.2|xhigh": {"quality": 1412.3903725027167, "expected": 1424.738814643394, "sae": -12.34844214068101, "sd": 15.684588542092865, "ci_lo": -51.2925418996755, "ci_hi": 10.530968230284094, "p_pareto": 0.7503, "tie": 0.2132}, "Claude Fable 5.2|high": {"quality": 1394.9793746090731, "expected": 1405.4804405258728, "sae": -10.501065916801451, "sd": 16.914163708012232, "ci_lo": -50.97764335663254, "ci_hi": 16.206876583092992, "p_pareto": 0.6941, "tie": 0.1912}, "Claude Fable 5.2|medium": {"quality": 1376.13571205106, "expected": 1371.5332601085333, "sae": 4.602451942526761, "sd": 21.089603156168067, "ci_lo": -43.22690685075363, "ci_hi": 41.234107042951464, "p_pareto": 0.5757, "tie": 0.2242}, "Claude Fable 5.2|low": {"quality": 1359.5984215069398, "expected": 1363.5223140147677, "sae": -3.9238925078331386, "sd": 24.1018768548171, "ci_lo": -56.14006515902049, "ci_hi": 38.96607939778078, "p_pareto": 0.5314, "tie": 0.0252}, "Claude Opus 5.5|max": {"quality": 1351.0081074877123, "expected": 1368.2123638320927, "sae": -17.204256344379512, "sd": 18.47747019218524, "ci_lo": -56.24969999271519, "ci_hi": 15.02509329928781, "p_pareto": 0.2659, "tie": 0.0769}, "Claude Opus 5.5|xhigh": {"quality": 1323.3804737859082, "expected": 1344.473665901216, "sae": -21.09319211531133, "sd": 22.782267273660874, "ci_lo": -68.1153932327265, "ci_hi": 20.353882523950215, "p_pareto": 0.2481, "tie": 0.0157}, "Claude Opus 5.5|high": {"quality": 1283.83841348671, "expected": 1318.2983866936843, "sae": -34.45997320698008, "sd": 15.403465592269553, "ci_lo": -66.31025054009591, "ci_hi": -6.11486246947093, "p_pareto": 0.0166, "tie": 0.2536}, "Claude Opus 5.5|medium": {"quality": 1267.5675106050037, "expected": 1304.7897268466274, "sae": -37.22221624162773, "sd": 23.2075699114311, "ci_lo": -87.31923672238568, "ci_hi": 2.5567693980211224, "p_pareto": 0.1593, "tie": 0.005}, "Gemini 4 Neon|xhigh": {"quality": 1331.222511627891, "expected": 1353.5358438112817, "sae": -22.31333218339495, "sd": 16.59274661631976, "ci_lo": -56.7281118602421, "ci_hi": 7.305930629337625, "p_pareto": 0.1395, "tie": 0.208}, "Gemini 4 Neon|high": {"quality": 1312.1627517112784, "expected": 1332.1742401099182, "sae": -20.011488398645614, "sd": 23.781979307976382, "ci_lo": -70.63312319350834, "ci_hi": 19.224845399264144, "p_pareto": 0.2439, "tie": 0.0505}, "Gemini 4 Neon|medium": {"quality": 1277.6744555436119, "expected": 1305.6816396800284, "sae": -28.00718413641438, "sd": 28.103896285470398, "ci_lo": -87.785158480041, "ci_hi": 19.948573623492646, "p_pareto": 0.2536, "tie": 0.0019}, "Gemini 4 Neon|low": {"quality": 1207.7160241976546, "expected": 1275.5387693011662, "sae": -67.82274510350982, "sd": 36.08606473303476, "ci_lo": -146.55354489674818, "ci_hi": -6.50799758590333, "p_pareto": 0.432, "tie": 0.0}, "Gemini 4 Carbon|high": {"quality": 1309.94104186312, "expected": 1394.3094394028412, "sae": -84.36839753972254, "sd": 17.74842058785282, "ci_lo": -124.63535129310044, "ci_hi": -55.2012118724969, "p_pareto": 0.0, "tie": 0.3469}, "Gemini 4 Carbon|medium": {"quality": 1299.5646201169316, "expected": 1387.8506624290567, "sae": -88.28604231212508, "sd": 22.19930508289729, "ci_lo": -138.0266325744692, "ci_hi": -51.509784248434904, "p_pareto": 0.0, "tie": 0.1717}, "Gemini 4 Carbon|low": {"quality": 1290.0749405779522, "expected": 1391.3858438360116, "sae": -101.31090325805675, "sd": 24.98269928206234, "ci_lo": -156.00591669732395, "ci_hi": -59.19590880688645, "p_pareto": 0.0, "tie": 0.3062}, "Claude Sonnet 5.5|max": {"quality": 1279.6100924905031, "expected": 1359.106885884814, "sae": -79.49679339431171, "sd": 21.72558849182731, "ci_lo": -123.45457612186559, "ci_hi": -38.0576374939074, "p_pareto": 0.0002, "tie": 0.1216}, "Claude Sonnet 5.5|xhigh": {"quality": 1255.323739473878, "expected": 1326.5904020145229, "sae": -71.26666254064722, "sd": 24.67336146875959, "ci_lo": -119.37224314731176, "ci_hi": -23.623621474438394, "p_pareto": 0.0012, "tie": 0.0232}, "Claude Sonnet 5.5|high": {"quality": 1216.7806278300795, "expected": 1293.549235734618, "sae": -76.76860790453694, "sd": 20.72929916891229, "ci_lo": -118.91306937290275, "ci_hi": -38.05056815093537, "p_pareto": 0.0023, "tie": 0.0}, "Gemini 4 Hydrogen|xhigh": {"quality": 1266.8387330855708, "expected": 1331.298770489864, "sae": -64.46003740429344, "sd": 15.55679168610172, "ci_lo": -95.90667520269434, "ci_hi": -35.5858315056239, "p_pareto": 0.0, "tie": 0.1384}, "Gemini 4 Hydrogen|high": {"quality": 1242.7671848637272, "expected": 1310.9014311748083, "sae": -68.13424631108244, "sd": 25.646350302465518, "ci_lo": -120.7382664105311, "ci_hi": -21.5714848313535, "p_pareto": 0.0118, "tie": 0.0002}, "GPT-6.1 Sol|max": {"quality": 1236.6238180071584, "expected": 1328.4745722943342, "sae": -91.85075428716719, "sd": 14.967770170806167, "ci_lo": -121.87068825234516, "ci_hi": -64.11060159114952, "p_pareto": 0.0, "tie": 0.4462}, "GPT-6.1 Sol|xhigh": {"quality": 1228.794286601578, "expected": 1311.3930345958695, "sae": -82.59874799429541, "sd": 19.267239047904315, "ci_lo": -122.29814223906202, "ci_hi": -46.12961583521135, "p_pareto": 0.0005, "tie": 0.318}, "GPT-6.1 Sol|high": {"quality": 1217.9632383684473, "expected": 1302.9381514827535, "sae": -84.97491311430615, "sd": 21.443845023150644, "ci_lo": -127.75299280775923, "ci_hi": -43.80193087701768, "p_pareto": 0.0012, "tie": 0.1239}, "GPT-6.1 Sol|medium": {"quality": 1195.034001540852, "expected": 1286.6481161212957, "sae": -91.61411458044662, "sd": 18.172707285215953, "ci_lo": -128.72706098153304, "ci_hi": -58.10297266160778, "p_pareto": 0.0, "tie": 0.0002}, "GPT-6.1 Terra|max": {"quality": 1234.630107847578, "expected": 1320.1617107610416, "sae": -85.53160291346417, "sd": 14.998392922570627, "ci_lo": -116.27666158771248, "ci_hi": -57.34191864333494, "p_pareto": 0.0, "tie": 0.0261}, "GPT-6.1 Terra|xhigh": {"quality": 1200.7683089467553, "expected": 1284.0198862311572, "sae": -83.25157728440598, "sd": 25.149974627646564, "ci_lo": -131.64141274819897, "ci_hi": -34.11075801489916, "p_pareto": 0.0341, "tie": 0.0}, "GPT-6.3 Astra|persistent": {"quality": 1348.0163280620022, "expected": 1388.6511004882107, "sae": -40.63477242620249, "sd": 28.0580694940447, "ci_lo": -101.22890924103838, "ci_hi": 6.908122740343532, "p_pareto": 0.1548, "tie": 0.0}, "GPT-6.3 Astra|max": {"quality": 1346.579692252006, "expected": 1345.3118887555604, "sae": 1.2678034964481322, "sd": 18.12295358326034, "ci_lo": -36.45144633218478, "ci_hi": 34.968671916883316, "p_pareto": 0.6276, "tie": 0.2577}, "GPT-6.3 Astra|xhigh": {"quality": 1331.2040108607202, "expected": 1313.7576772930615, "sae": 17.446333567661096, "sd": 17.681466731792106, "ci_lo": -17.16145453248161, "ci_hi": 54.08559523199861, "p_pareto": 0.7755, "tie": 0.1875}, "GPT-6.3 Astra|high": {"quality": 1312.3512543084285, "expected": 1300.4165711169467, "sae": 11.934683191480927, "sd": 17.95497916945096, "ci_lo": -21.84212582656978, "ci_hi": 49.43495538517781, "p_pareto": 0.923, "tie": 0.0155}, "GPT-6.3 Astra|medium": {"quality": 1267.2674667422345, "expected": 1274.4984165867745, "sae": -7.230949844541794, "sd": 16.279205376654172, "ci_lo": -38.56303290511111, "ci_hi": 24.178955006659546, "p_pareto": 0.9836, "tie": 0.0}}}, "sub200": {"n_draws": 10000, "mean_weights": [0.9201, 0.0399, 0.04], "mean_n_pareto": 9.6, "mean_rmse": 21.9, "grid_x": [0.0045, 0.00474, 0.004993, 0.005259, 0.00554, 0.005836, 0.006147, 0.006475, 0.006821, 0.007184, 0.007568, 0.007972, 0.008397, 0.008845, 0.009317, 0.009814, 0.010338, 0.010889, 0.01147, 0.012082, 0.012727, 0.013406, 0.014121, 0.014875, 0.015668, 0.016504, 0.017385, 0.018313, 0.01929, 0.020319, 0.021403, 0.022545, 0.023748, 0.025015, 0.02635, 0.027756, 0.029237, 0.030797, 0.03244, 0.034171, 0.035994, 0.037915, 0.039938, 0.042069, 0.044313, 0.046678, 0.049168, 0.051792, 0.054555, 0.057466, 0.060532, 0.063762, 0.067164, 0.070748, 0.074523, 0.078499, 0.082688, 0.0871, 0.091747, 0.096642, 0.101799, 0.107231, 0.112952, 0.118979, 0.125327, 0.132014, 0.139058, 0.146478, 0.154293, 0.162526, 0.171198, 0.180332, 0.189954, 0.20009, 0.210766, 0.222012, 0.233858, 0.246335, 0.259479, 0.273324, 0.287908, 0.30327, 0.319451, 0.336496, 0.35445, 0.373363, 0.393284, 0.414269, 0.436373, 0.459656, 0.484182, 0.510016, 0.537229, 0.565894, 0.596088, 0.627894, 0.661396, 0.696686, 0.733859, 0.773016, 0.814261, 0.857708, 0.903472, 0.951679, 1.002457, 1.055945, 1.112287, 1.171635, 1.23415, 1.3], "curve_mean": [1221.68, 1223.94, 1226.2, 1228.46, 1230.71, 1232.97, 1235.23, 1237.49, 1239.75, 1242.0, 1244.26, 1246.52, 1248.78, 1251.04, 1253.29, 1255.55, 1257.81, 1260.07, 1262.33, 1264.58, 1266.84, 1269.1, 1271.36, 1273.62, 1275.88, 1278.14, 1280.39, 1282.65, 1284.91, 1287.17, 1289.43, 1291.69, 1293.95, 1296.21, 1298.47, 1300.73, 1302.98, 1305.24, 1307.5, 1309.76, 1312.02, 1314.28, 1316.54, 1318.8, 1321.06, 1323.32, 1325.58, 1327.84, 1330.1, 1332.36, 1334.62, 1336.88, 1339.14, 1341.4, 1343.66, 1345.92, 1348.18, 1350.44, 1352.7, 1354.96, 1357.22, 1359.48, 1361.74, 1364.0, 1366.26, 1368.52, 1370.78, 1373.04, 1375.3, 1377.56, 1379.82, 1382.09, 1384.35, 1386.61, 1388.87, 1391.13, 1393.39, 1395.65, 1397.91, 1400.17, 1402.43, 1404.7, 1406.96, 1409.22, 1411.48, 1413.74, 1416.0, 1418.26, 1420.52, 1422.79, 1425.05, 1427.31, 1429.57, 1431.83, 1434.09, 1436.36, 1438.62, 1440.88, 1443.14, 1445.4, 1447.66, 1449.93, 1452.19, 1454.45, 1456.71, 1458.97, 1461.24, 1463.5, 1465.76, 1468.02], "curve_sd": [23.18, 22.84, 22.5, 22.16, 21.82, 21.49, 21.15, 20.83, 20.5, 20.17, 19.85, 19.54, 19.22, 18.91, 18.6, 18.3, 18.0, 17.71, 17.42, 17.13, 16.85, 16.57, 16.3, 16.04, 15.78, 15.53, 15.28, 15.05, 14.81, 14.59, 14.38, 14.17, 13.97, 13.78, 13.6, 13.43, 13.27, 13.12, 12.99, 12.86, 12.74, 12.64, 12.55, 12.47, 12.41, 12.36, 12.32, 12.3, 12.29, 12.29, 12.3, 12.33, 12.38, 12.43, 12.5, 12.59, 12.68, 12.79, 12.91, 13.05, 13.19, 13.35, 13.51, 13.69, 13.88, 14.07, 14.28, 14.5, 14.72, 14.95, 15.19, 15.44, 15.69, 15.96, 16.22, 16.5, 16.78, 17.07, 17.36, 17.66, 17.96, 18.27, 18.58, 18.89, 19.21, 19.54, 19.86, 20.2, 20.53, 20.87, 21.21, 21.55, 21.9, 22.25, 22.6, 22.96, 23.31, 23.67, 24.03, 24.4, 24.76, 25.13, 25.5, 25.87, 26.24, 26.62, 26.99, 27.37, 27.75, 28.13], "rows": {"Claude Fable 5.2|max": {"quality": 1432.7040817972293, "expected": 1451.7044367664507, "sae": -19.00035496921975, "sd": 19.438830311865278, "ci_lo": -64.63392907118913, "ci_hi": 9.426155736599416, "p_pareto": 0.8138, "tie": 0.1845}, "Claude Fable 5.2|xhigh": {"quality": 1412.3903725027167, "expected": 1428.373389265291, "sae": -15.983016762577373, "sd": 16.701332097582295, "ci_lo": -59.11441039442046, "ci_hi": 7.748570199562643, "p_pareto": 0.7503, "tie": 0.2132}, "Claude Fable 5.2|high": {"quality": 1394.9793746090731, "expected": 1408.7070103318626, "sae": -13.727635722784733, "sd": 17.73053012690214, "ci_lo": -57.61155783823662, "ci_hi": 13.264917982736282, "p_pareto": 0.6941, "tie": 0.1912}, "Claude Fable 5.2|medium": {"quality": 1376.13571205106, "expected": 1374.0154391370693, "sae": 2.120272913989002, "sd": 20.243785058092826, "ci_lo": -44.19753572436949, "ci_hi": 36.720703804767446, "p_pareto": 0.5743, "tie": 0.2242}, "Claude Fable 5.2|low": {"quality": 1359.5984215069398, "expected": 1365.8328742851613, "sae": -6.234452778216819, "sd": 22.928714466726227, "ci_lo": -55.92782145815544, "ci_hi": 33.92961205707946, "p_pareto": 0.5273, "tie": 0.0252}, "Claude Opus 5.5|max": {"quality": 1351.0081074877123, "expected": 1369.4880325311947, "sae": -18.479925043480755, "sd": 18.763052353721683, "ci_lo": -58.75560215908135, "ci_hi": 13.339384472315711, "p_pareto": 0.2836, "tie": 0.0769}, "Claude Opus 5.5|xhigh": {"quality": 1323.3804737859082, "expected": 1345.1714793469769, "sae": -21.791005561070012, "sd": 22.92419917819244, "ci_lo": -68.91433538487416, "ci_hi": 20.092397706377067, "p_pareto": 0.1891, "tie": 0.0157}, "Claude Opus 5.5|high": {"quality": 1283.83841348671, "expected": 1318.3525436443351, "sae": -34.51413015762342, "sd": 14.158098268606055, "ci_lo": -63.60422792173598, "ci_hi": -8.686365940620608, "p_pareto": 0.0036, "tie": 0.2536}, "Claude Opus 5.5|medium": {"quality": 1267.5675106050037, "expected": 1304.5731970184418, "sae": -37.005686413439086, "sd": 20.706202224642496, "ci_lo": -80.46560804074544, "ci_hi": -0.6424335559668355, "p_pareto": 0.0652, "tie": 0.005}, "Gemini 4 Neon|xhigh": {"quality": 1331.222511627891, "expected": 1325.296561801905, "sae": 5.925949825988826, "sd": 13.243698189969484, "ci_lo": -21.15410908364888, "ci_hi": 30.646031470287102, "p_pareto": 0.4027, "tie": 0.208}, "Gemini 4 Neon|high": {"quality": 1312.1627517112784, "expected": 1303.7518472206418, "sae": 8.410904490639767, "sd": 17.358825586645573, "ci_lo": -29.3246873347964, "ci_hi": 39.18582584423378, "p_pareto": 0.6151, "tie": 0.0505}, "Gemini 4 Neon|medium": {"quality": 1277.6744555436119, "expected": 1276.6967364530112, "sae": 0.9777190906036154, "sd": 17.533830812315546, "ci_lo": -37.81579035736872, "ci_hi": 32.32953723014326, "p_pareto": 0.7659, "tie": 0.0019}, "Gemini 4 Neon|low": {"quality": 1207.7160241976546, "expected": 1246.0256258119762, "sae": -38.30960161432334, "sd": 20.97018619626402, "ci_lo": -82.1370715539537, "ci_hi": -0.5609892041936035, "p_pareto": 0.9995, "tie": 0.0}, "Gemini 4 Carbon|high": {"quality": 1309.94104186312, "expected": 1367.037251345721, "sae": -57.09620948259453, "sd": 14.65200491376895, "ci_lo": -89.94633476141026, "ci_hi": -32.06614482096762, "p_pareto": 0.0001, "tie": 0.3469}, "Gemini 4 Carbon|medium": {"quality": 1299.5646201169316, "expected": 1360.4545633825048, "sae": -60.889943265572875, "sd": 20.1215931887859, "ci_lo": -106.32320296159585, "ci_hi": -27.502546751589506, "p_pareto": 0.0002, "tie": 0.1717}, "Gemini 4 Carbon|low": {"quality": 1290.0749405779522, "expected": 1364.0537135804384, "sae": -73.97877300248368, "sd": 22.89432245964456, "ci_lo": -123.1093575113893, "ci_hi": -35.29670196262143, "p_pareto": 0.0001, "tie": 0.3062}, "Claude Sonnet 5.5|max": {"quality": 1279.6100924905031, "expected": 1360.5229452317667, "sae": -80.9128527412652, "sd": 22.248944558594943, "ci_lo": -125.71177141307331, "ci_hi": -38.989547939104185, "p_pareto": 0.0002, "tie": 0.1216}, "Claude Sonnet 5.5|xhigh": {"quality": 1255.323739473878, "expected": 1327.2271858149452, "sae": -71.90344634107012, "sd": 24.69818080999716, "ci_lo": -120.61917049777355, "ci_hi": -24.558267450033576, "p_pareto": 0.0003, "tie": 0.0232}, "Claude Sonnet 5.5|high": {"quality": 1216.7806278300795, "expected": 1293.3417552419457, "sae": -76.5611274118605, "sd": 18.490128856417176, "ci_lo": -114.09834278969568, "ci_hi": -41.440859145666245, "p_pareto": 0.0004, "tie": 0.0}, "Gemini 4 Hydrogen|xhigh": {"quality": 1266.8387330855708, "expected": 1302.521392748969, "sae": -35.682659663398546, "sd": 15.82524553215282, "ci_lo": -68.19284155132276, "ci_hi": -6.7294674324562775, "p_pareto": 0.0362, "tie": 0.1384}, "Gemini 4 Hydrogen|high": {"quality": 1242.7671848637272, "expected": 1281.6440198772214, "sae": -38.87683501349545, "sd": 25.096174223701766, "ci_lo": -90.99440691763367, "ci_hi": 5.5079588057025175, "p_pareto": 0.147, "tie": 0.0002}, "GPT-6.1 Sol|max": {"quality": 1236.6238180071584, "expected": 1328.5761155921039, "sae": -91.95229758494115, "sd": 14.596761612757161, "ci_lo": -121.52624483772573, "ci_hi": -65.01528115217313, "p_pareto": 0.0, "tie": 0.4462}, "GPT-6.1 Sol|xhigh": {"quality": 1228.794286601578, "expected": 1311.063233754631, "sae": -82.26894715305387, "sd": 18.892808058090946, "ci_lo": -121.39792822319224, "ci_hi": -47.65908970995241, "p_pareto": 0.0, "tie": 0.318}, "GPT-6.1 Sol|high": {"quality": 1217.9632383684473, "expected": 1302.40990418306, "sae": -84.44666581461163, "sd": 20.50601700067296, "ci_lo": -125.1572869513911, "ci_hi": -45.06886826036928, "p_pareto": 0.0002, "tie": 0.1239}, "GPT-6.1 Sol|medium": {"quality": 1195.034001540852, "expected": 1285.7004397014298, "sae": -90.66643816057893, "sd": 15.646275828178217, "ci_lo": -123.44959568836292, "ci_hi": -61.298434658897214, "p_pareto": 0.0, "tie": 0.0002}, "GPT-6.1 Terra|max": {"quality": 1234.630107847578, "expected": 1320.057190926095, "sae": -85.42708307851741, "sd": 14.391749424016787, "ci_lo": -115.3629519277355, "ci_hi": -58.677939722021684, "p_pareto": 0.0, "tie": 0.0261}, "GPT-6.1 Terra|xhigh": {"quality": 1200.7683089467553, "expected": 1283.0581287257548, "sae": -82.28981977900146, "sd": 23.756628294485278, "ci_lo": -129.40652854797065, "ci_hi": -36.60906992828144, "p_pareto": 0.0191, "tie": 0.0}, "GPT-6.3 Astra|persistent": {"quality": 1348.0163280620022, "expected": 1391.0205002653645, "sae": -43.00417220336086, "sd": 28.674074894744248, "ci_lo": -104.37331101580303, "ci_hi": 5.931020156686513, "p_pareto": 0.155, "tie": 0.0}, "GPT-6.3 Astra|max": {"quality": 1346.579692252006, "expected": 1346.7613312164258, "sae": -0.18163896442036473, "sd": 20.980312982875812, "ci_lo": -45.42977004452547, "ci_hi": 36.2321413162237, "p_pareto": 0.5564, "tie": 0.2577}, "GPT-6.3 Astra|xhigh": {"quality": 1331.2040108607202, "expected": 1314.373052767109, "sae": 16.830958093609464, "sd": 22.534447682422023, "ci_lo": -31.34035272466516, "ci_hi": 57.4495010793771, "p_pareto": 0.6307, "tie": 0.1875}, "GPT-6.3 Astra|high": {"quality": 1312.3512543084285, "expected": 1300.6911761241875, "sae": 11.660078184242824, "sd": 22.842018329033074, "ci_lo": -37.450984113539626, "ci_hi": 52.97742484320504, "p_pareto": 0.6965, "tie": 0.0155}, "GPT-6.3 Astra|medium": {"quality": 1267.2674667422345, "expected": 1274.1736329319954, "sae": -6.906166189762066, "sd": 16.875423018902367, "ci_lo": -45.32134150629529, "ci_hi": 23.026530231871362, "p_pareto": 0.7208, "tie": 0.0}}}}, "free": {"api": {"n_draws": 10000, "mean_weights": [0.9351, 0.0324, 0.0325], "mean_n_pareto": 9.1, "mean_rmse": 26.5, "grid_x": [0.25, 0.259723, 0.269824, 0.280318, 0.29122, 0.302547, 0.314313, 0.326538, 0.339237, 0.352431, 0.366138, 0.380378, 0.395171, 0.41054, 0.426507, 0.443095, 0.460328, 0.478231, 0.496831, 0.516153, 0.536228, 0.557083, 0.578749, 0.601258, 0.624642, 0.648935, 0.674174, 0.700394, 0.727634, 0.755933, 0.785333, 0.815876, 0.847607, 0.880573, 0.91482, 0.950399, 0.987362, 1.025763, 1.065657, 1.107103, 1.15016, 1.194892, 1.241364, 1.289644, 1.339801, 1.391908, 1.446043, 1.502282, 1.560709, 1.621409, 1.684469, 1.749981, 1.818042, 1.888749, 1.962207, 2.038521, 2.117804, 2.20017, 2.285739, 2.374636, 2.466991, 2.562937, 2.662615, 2.76617, 2.873752, 2.985519, 3.101632, 3.222261, 3.347582, 3.477776, 3.613034, 3.753553, 3.899537, 4.051198, 4.208758, 4.372445, 4.542499, 4.719167, 4.902705, 5.093382, 5.291474, 5.497271, 5.711072, 5.933187, 6.163942, 6.403671, 6.652723, 6.911462, 7.180263, 7.459519, 7.749635, 8.051035, 8.364157, 8.689457, 9.027409, 9.378504, 9.743254, 10.12219, 10.515863, 10.924848, 11.349739, 11.791154, 12.249737, 12.726156, 13.221103, 13.7353, 14.269495, 14.824466, 15.401021, 16.0], "curve_mean": [1193.38, 1196.17, 1198.96, 1201.75, 1204.54, 1207.34, 1210.13, 1212.92, 1215.71, 1218.5, 1221.29, 1224.08, 1226.87, 1229.67, 1232.46, 1235.25, 1238.04, 1240.83, 1243.62, 1246.42, 1249.21, 1252.0, 1254.79, 1257.58, 1260.37, 1263.17, 1265.96, 1268.75, 1271.54, 1274.33, 1277.12, 1279.92, 1282.71, 1285.5, 1288.29, 1291.08, 1293.88, 1296.67, 1299.46, 1302.25, 1305.04, 1307.84, 1310.63, 1313.42, 1316.21, 1319.01, 1321.8, 1324.59, 1327.38, 1330.17, 1332.97, 1335.76, 1338.55, 1341.34, 1344.14, 1346.93, 1349.72, 1352.51, 1355.31, 1358.1, 1360.89, 1363.68, 1366.48, 1369.27, 1372.06, 1374.85, 1377.65, 1380.44, 1383.23, 1386.03, 1388.82, 1391.61, 1394.4, 1397.2, 1399.99, 1402.78, 1405.57, 1408.37, 1411.16, 1413.95, 1416.75, 1419.54, 1422.33, 1425.13, 1427.92, 1430.71, 1433.5, 1436.3, 1439.09, 1441.88, 1444.68, 1447.47, 1450.26, 1453.06, 1455.85, 1458.64, 1461.44, 1464.23, 1467.02, 1469.81, 1472.61, 1475.4, 1478.19, 1480.99, 1483.78, 1486.57, 1489.37, 1492.16, 1494.95, 1497.75], "curve_sd": [28.16, 27.73, 27.3, 26.87, 26.45, 26.03, 25.62, 25.21, 24.81, 24.42, 24.03, 23.65, 23.28, 22.91, 22.55, 22.2, 21.86, 21.53, 21.21, 20.9, 20.6, 20.31, 20.03, 19.76, 19.51, 19.27, 19.04, 18.83, 18.63, 18.45, 18.28, 18.12, 17.99, 17.87, 17.76, 17.68, 17.61, 17.56, 17.52, 17.51, 17.51, 17.53, 17.57, 17.63, 17.7, 17.79, 17.9, 18.03, 18.17, 18.33, 18.5, 18.69, 18.9, 19.11, 19.35, 19.59, 19.85, 20.12, 20.41, 20.7, 21.01, 21.32, 21.65, 21.98, 22.33, 22.68, 23.04, 23.41, 23.79, 24.17, 24.57, 24.96, 25.37, 25.78, 26.19, 26.61, 27.04, 27.47, 27.91, 28.35, 28.79, 29.24, 29.7, 30.15, 30.61, 31.08, 31.54, 32.01, 32.49, 32.96, 33.44, 33.92, 34.41, 34.89, 35.38, 35.87, 36.37, 36.86, 37.36, 37.86, 38.36, 38.86, 39.37, 39.87, 40.38, 40.89, 41.4, 41.91, 42.42, 42.94], "rows": {"Claude Fable 5.2|max": {"quality": 1432.7040817972293, "expected": 1470.24990247922, "sae": -37.54582068199175, "sd": 32.091863586764084, "ci_lo": -121.86111511691647, "ci_hi": 1.6962304092226743, "p_pareto": 0.8033, "tie": 0.0}, "Claude Fable 5.2|xhigh": {"quality": 1413.313602608892, "expected": 1431.0040432134942, "sae": -17.69044060459687, "sd": 20.306088069395663, "ci_lo": -63.6205202499527, "ci_hi": 10.57726188926589, "p_pareto": 0.7666, "tie": 0.0}, "Claude Fable 5.2|high": {"quality": 1395.2346082772024, "expected": 1397.9774278795433, "sae": -2.742819602341557, "sd": 19.313797214243998, "ci_lo": -44.29074779910137, "ci_hi": 29.833663332576805, "p_pareto": 0.7454, "tie": 0.0}, "Claude Fable 5.2|medium": {"quality": 1375.756322883372, "expected": 1339.6945713839964, "sae": 36.06175149937592, "sd": 21.718357527370387, "ci_lo": -7.281032623189274, "ci_hi": 77.98712754693943, "p_pareto": 0.7181, "tie": 0.0}, "Claude Fable 5.2|low": {"quality": 1361.1091171921455, "expected": 1325.923582156206, "sae": 35.185535035943445, "sd": 23.794949122623, "ci_lo": -12.212739263004693, "ci_hi": 83.1427120479906, "p_pareto": 0.8219, "tie": 0.0}, "Claude Opus 5.5|max": {"quality": 1351.0081074877123, "expected": 1446.1757314526583, "sae": -95.16762396494944, "sd": 36.49118457509187, "ci_lo": -182.7319078115272, "ci_hi": -38.24389349097647, "p_pareto": 0.0124, "tie": 0.0}, "Claude Opus 5.5|xhigh": {"quality": 1323.9370409671988, "expected": 1405.2527947355486, "sae": -81.31575376835026, "sd": 35.26542138847223, "ci_lo": -159.89854928936595, "ci_hi": -19.55442560523631, "p_pareto": 0.0127, "tie": 0.0}, "Claude Opus 5.5|high": {"quality": 1283.83841348671, "expected": 1360.0865366569203, "sae": -76.2481231702084, "sd": 21.981449628418826, "ci_lo": -126.63952138269373, "ci_hi": -40.34504760904252, "p_pareto": 0.0, "tie": 0.0}, "Claude Opus 5.5|medium": {"quality": 1270.7500730321647, "expected": 1336.8973121837166, "sae": -66.14723915155211, "sd": 28.171259744291167, "ci_lo": -124.12335424346242, "ci_hi": -12.471484511392855, "p_pareto": 0.0238, "tie": 0.0}, "Gemini 4 Neon|xhigh": {"quality": 1331.222511627891, "expected": 1363.313878900474, "sae": -32.09136727258726, "sd": 23.13051869435271, "ci_lo": -84.97757936769518, "ci_hi": 6.683378155198985, "p_pareto": 0.0269, "tie": 0.0}, "Gemini 4 Neon|high": {"quality": 1314.2973173150485, "expected": 1327.0996785456687, "sae": -12.802361230623651, "sd": 26.92368388224302, "ci_lo": -69.7570268500463, "ci_hi": 35.72798119038655, "p_pareto": 0.3655, "tie": 0.0}, "Gemini 4 Neon|medium": {"quality": 1277.9225544300202, "expected": 1281.6050187316719, "sae": -3.6824643016503993, "sd": 22.232166025604382, "ci_lo": -51.90075469527654, "ci_hi": 36.67437448736511, "p_pareto": 0.7497, "tie": 0.0}, "Gemini 4 Neon|low": {"quality": 1207.724938080338, "expected": 1230.074046951917, "sae": -22.349108871571904, "sd": 24.215062773549644, "ci_lo": -78.81208463337474, "ci_hi": 18.75527430995514, "p_pareto": 0.7613, "tie": 0.0}, "Gemini 4 Carbon|high": {"quality": 1309.94104186312, "expected": 1353.1708266706391, "sae": -43.22978480752158, "sd": 20.68670906446844, "ci_lo": -91.45824557332571, "ci_hi": -10.391884318413343, "p_pareto": 0.001, "tie": 0.0}, "Gemini 4 Carbon|medium": {"quality": 1302.7713905998694, "expected": 1342.0999918033685, "sae": -39.32860120349647, "sd": 30.072036809518025, "ci_lo": -101.23831154704497, "ci_hi": 15.348023805334968, "p_pareto": 0.0543, "tie": 0.0}, "Gemini 4 Carbon|low": {"quality": 1294.159212062616, "expected": 1348.15645060909, "sae": -53.99723854647246, "sd": 30.3840795782735, "ci_lo": -118.83873973559861, "ci_hi": 0.7863023653550663, "p_pareto": 0.0146, "tie": 0.0}, "Claude Sonnet 5.5|max": {"quality": 1279.6100330859251, "expected": 1407.9140065776048, "sae": -128.3039734916819, "sd": 33.10264601441094, "ci_lo": -203.02609157002644, "ci_hi": -72.56581400662346, "p_pareto": 0.0, "tie": 0.0}, "Claude Sonnet 5.5|xhigh": {"quality": 1256.351039455011, "expected": 1351.8499119106236, "sae": -95.49887245561843, "sd": 31.29898937922963, "ci_lo": -160.27652581109294, "ci_hi": -37.217666463806765, "p_pareto": 0.0002, "tie": 0.0}, "Claude Sonnet 5.5|high": {"quality": 1216.7806872346575, "expected": 1294.8070070148688, "sae": -78.0263197802115, "sd": 21.10762650277178, "ci_lo": -124.91391023934203, "ci_hi": -39.83858379651578, "p_pareto": 0.0002, "tie": 0.0}, "Gemini 4 Hydrogen|xhigh": {"quality": 1266.8387330855708, "expected": 1324.9651689114626, "sae": -58.12643582589271, "sd": 20.01290411536565, "ci_lo": -102.23040488245434, "ci_hi": -24.549914770064614, "p_pareto": 0.0222, "tie": 0.0}, "Gemini 4 Hydrogen|high": {"quality": 1244.1476689769595, "expected": 1289.8605213867531, "sae": -45.71285240979634, "sd": 29.25185151968307, "ci_lo": -106.40327339459213, "ci_hi": 8.413763698993332, "p_pareto": 0.1558, "tie": 0.0}, "GPT-6.1 Sol|max": {"quality": 1236.6238180071584, "expected": 1306.919026100661, "sae": -70.29520809350919, "sd": 19.40026504828726, "ci_lo": -114.28343316909408, "ci_hi": -37.7047046800543, "p_pareto": 0.0013, "tie": 0.0}, "GPT-6.1 Sol|xhigh": {"quality": 1233.0900914654217, "expected": 1277.4040627104675, "sae": -44.31397124504335, "sd": 29.109889516881143, "ci_lo": -107.31487128674702, "ci_hi": 6.216515753413325, "p_pareto": 0.2661, "tie": 0.0}, "GPT-6.1 Sol|high": {"quality": 1220.088401471075, "expected": 1262.858734377292, "sae": -42.77033290621501, "sd": 28.417287368640494, "ci_lo": -105.13942835395632, "ci_hi": 5.546392816182598, "p_pareto": 0.4336, "tie": 0.0}, "GPT-6.1 Sol|medium": {"quality": 1195.034001540852, "expected": 1234.7361736050977, "sae": -39.702172064242305, "sd": 22.760462276028274, "ci_lo": -93.7549908719384, "ci_hi": -4.426122360714247, "p_pareto": 0.3355, "tie": 0.0}, "GPT-6.1 Terra|max": {"quality": 1234.630107847578, "expected": 1292.578110630553, "sae": -57.948002782975955, "sd": 19.082276057169206, "ci_lo": -101.38918690169696, "ci_hi": -26.378564583487794, "p_pareto": 0.0015, "tie": 0.0}, "GPT-6.1 Terra|xhigh": {"quality": 1200.0569552591764, "expected": 1230.3981148075238, "sae": -30.341159548344073, "sd": 27.41164408753675, "ci_lo": -96.9584750406365, "ci_hi": 10.796098965435247, "p_pareto": 0.6577, "tie": 0.0}, "GPT-6.3 Astra|persistent": {"quality": 1348.0163280620022, "expected": 1475.1449749531077, "sae": -127.12864689110121, "sd": 47.95889186533137, "ci_lo": -238.44188937332873, "ci_hi": -49.94888050050294, "p_pareto": 0.0096, "tie": 0.0}, "GPT-6.3 Astra|max": {"quality": 1346.579692252006, "expected": 1400.7030727421638, "sae": -54.123380490161864, "sd": 33.151109642227055, "ci_lo": -128.03104758500675, "ci_hi": 0.2574326876233738, "p_pareto": 0.0932, "tie": 0.0}, "GPT-6.3 Astra|xhigh": {"quality": 1333.2143206578407, "expected": 1346.1260228729986, "sae": -12.91170221515942, "sd": 32.22731878892471, "ci_lo": -80.88326581643307, "ci_hi": 43.668927229661556, "p_pareto": 0.1838, "tie": 0.0}, "GPT-6.3 Astra|high": {"quality": 1313.5052633598382, "expected": 1323.0780044418618, "sae": -9.57274108202256, "sd": 29.5470193254589, "ci_lo": -71.80026498919209, "ci_hi": 43.77968162189134, "p_pareto": 0.442, "tie": 0.0}, "GPT-6.3 Astra|medium": {"quality": 1267.2674667422345, "expected": 1278.478512836194, "sae": -11.2110460939617, "sd": 20.31439830865963, "ci_lo": -58.51551609287719, "ci_hi": 22.712536484245863, "p_pareto": 0.6553, "tie": 0.0}}}, "sub20": {"n_draws": 10000, "mean_weights": [0.8869, 0.0566, 0.0565], "mean_n_pareto": 10.7, "mean_rmse": 29.1, "grid_x": [0.012, 0.012794, 0.013642, 0.014545, 0.015508, 0.016534, 0.017629, 0.018796, 0.020041, 0.021368, 0.022782, 0.024291, 0.025899, 0.027614, 0.029442, 0.031391, 0.03347, 0.035686, 0.038048, 0.040567, 0.043253, 0.046117, 0.04917, 0.052426, 0.055897, 0.059597, 0.063543, 0.06775, 0.072236, 0.077018, 0.082118, 0.087555, 0.093351, 0.099532, 0.106122, 0.113148, 0.120639, 0.128626, 0.137142, 0.146222, 0.155903, 0.166225, 0.177231, 0.188965, 0.201476, 0.214815, 0.229037, 0.244202, 0.26037, 0.277608, 0.295988, 0.315585, 0.336479, 0.358756, 0.382509, 0.407834, 0.434836, 0.463625, 0.494321, 0.527049, 0.561943, 0.599148, 0.638817, 0.681111, 0.726206, 0.774287, 0.82555, 0.880208, 0.938485, 1.00062, 1.066869, 1.137504, 1.212816, 1.293113, 1.378728, 1.47001, 1.567336, 1.671106, 1.781746, 1.899712, 2.025488, 2.159591, 2.302572, 2.455021, 2.617562, 2.790865, 2.975642, 3.172653, 3.382707, 3.606669, 3.845458, 4.100058, 4.371514, 4.660942, 4.969533, 5.298554, 5.64936, 6.023392, 6.422187, 6.847386, 7.300736, 7.784102, 8.29947, 8.84896, 9.43483, 10.059489, 10.725506, 11.435618, 12.192745, 13.0], "curve_mean": [1252.69, 1254.52, 1256.35, 1258.18, 1260.01, 1261.84, 1263.67, 1265.5, 1267.33, 1269.15, 1270.98, 1272.81, 1274.64, 1276.47, 1278.3, 1280.13, 1281.96, 1283.79, 1285.62, 1287.45, 1289.28, 1291.11, 1292.94, 1294.77, 1296.6, 1298.43, 1300.26, 1302.09, 1303.92, 1305.75, 1307.57, 1309.4, 1311.23, 1313.06, 1314.89, 1316.72, 1318.55, 1320.38, 1322.21, 1324.04, 1325.87, 1327.7, 1329.53, 1331.36, 1333.19, 1335.02, 1336.85, 1338.68, 1340.51, 1342.34, 1344.17, 1346.0, 1347.83, 1349.66, 1351.49, 1353.32, 1355.15, 1356.98, 1358.81, 1360.64, 1362.47, 1364.3, 1366.13, 1367.96, 1369.79, 1371.62, 1373.45, 1375.28, 1377.11, 1378.94, 1380.77, 1382.6, 1384.43, 1386.26, 1388.09, 1389.92, 1391.75, 1393.58, 1395.41, 1397.24, 1399.07, 1400.9, 1402.73, 1404.56, 1406.39, 1408.22, 1410.05, 1411.88, 1413.71, 1415.54, 1417.37, 1419.2, 1421.03, 1422.86, 1424.69, 1426.52, 1428.35, 1430.18, 1432.01, 1433.84, 1435.67, 1437.5, 1439.33, 1441.16, 1442.99, 1444.82, 1446.65, 1448.48, 1450.31, 1452.14], "curve_sd": [19.35, 19.07, 18.8, 18.53, 18.26, 17.99, 17.73, 17.47, 17.22, 16.97, 16.72, 16.47, 16.23, 15.99, 15.76, 15.53, 15.31, 15.09, 14.88, 14.67, 14.47, 14.27, 14.08, 13.9, 13.72, 13.55, 13.38, 13.23, 13.08, 12.94, 12.8, 12.68, 12.56, 12.46, 12.36, 12.27, 12.2, 12.13, 12.07, 12.02, 11.98, 11.96, 11.94, 11.93, 11.94, 11.95, 11.98, 12.02, 12.06, 12.12, 12.19, 12.26, 12.35, 12.45, 12.55, 12.67, 12.8, 12.93, 13.07, 13.22, 13.38, 13.54, 13.72, 13.9, 14.08, 14.28, 14.48, 14.68, 14.89, 15.11, 15.33, 15.56, 15.79, 16.03, 16.27, 16.52, 16.77, 17.02, 17.28, 17.54, 17.81, 18.08, 18.35, 18.62, 18.9, 19.18, 19.46, 19.75, 20.03, 20.32, 20.62, 20.91, 21.21, 21.5, 21.8, 22.1, 22.41, 22.71, 23.02, 23.33, 23.64, 23.95, 24.26, 24.57, 24.89, 25.21, 25.52, 25.84, 26.16, 26.48], "rows": {"Claude Fable 5.2|max": {"quality": 1432.7040817972293, "expected": 1447.3473570862566, "sae": -14.643275289028574, "sd": 22.415319991566303, "ci_lo": -59.47398886806405, "ci_hi": 14.462821152824402, "p_pareto": 0.8023, "tie": 0.0}, "Claude Fable 5.2|xhigh": {"quality": 1413.313602608892, "expected": 1432.0594826699835, "sae": -18.745880061089217, "sd": 23.44894854843355, "ci_lo": -73.46411109277699, "ci_hi": 11.149127768433681, "p_pareto": 0.7505, "tie": 0.0}, "Claude Fable 5.2|high": {"quality": 1395.2346082772024, "expected": 1419.1489988105425, "sae": -23.914390533336757, "sd": 24.045414820481803, "ci_lo": -78.24111718295379, "ci_hi": 7.462046460573133, "p_pareto": 0.6844, "tie": 0.0}, "Claude Fable 5.2|medium": {"quality": 1375.756322883372, "expected": 1396.3599676474757, "sae": -20.60364476409628, "sd": 24.412996317895928, "ci_lo": -74.87297616674013, "ci_hi": 14.862670115609765, "p_pareto": 0.5268, "tie": 0.0}, "Claude Fable 5.2|low": {"quality": 1361.1091171921455, "expected": 1390.9988097024689, "sae": -29.88969251032599, "sd": 25.990328708442956, "ci_lo": -86.76704045942569, "ci_hi": 10.127770916218338, "p_pareto": 0.4436, "tie": 0.0}, "Claude Opus 5.5|max": {"quality": 1351.0081074877123, "expected": 1321.6134144713205, "sae": 29.394693016391866, "sd": 16.42927866012175, "ci_lo": -5.276686379313394, "ci_hi": 59.288243553678, "p_pareto": 0.6076, "tie": 0.0}, "Claude Opus 5.5|xhigh": {"quality": 1323.9370409671988, "expected": 1305.667148304738, "sae": 18.269892662463118, "sd": 22.397421445515615, "ci_lo": -27.851578652198093, "ci_hi": 62.632849931444674, "p_pareto": 0.4631, "tie": 0.0}, "Claude Opus 5.5|high": {"quality": 1283.83841348671, "expected": 1288.0473974461063, "sae": -4.208983959399136, "sd": 15.393086822214045, "ci_lo": -37.904621989750346, "ci_hi": 20.92205818665339, "p_pareto": 0.4131, "tie": 0.0}, "Claude Opus 5.5|medium": {"quality": 1270.7500730321647, "expected": 1279.0387828430164, "sae": -8.288709810853062, "sd": 21.11379890356818, "ci_lo": -53.76450517085799, "ci_hi": 31.575906385419707, "p_pareto": 0.6991, "tie": 0.0}, "Gemini 4 Neon|xhigh": {"quality": 1331.222511627891, "expected": 1312.5338860198074, "sae": 18.688625608082717, "sd": 13.227548360196192, "ci_lo": -8.241742542404285, "ci_hi": 43.6984156209258, "p_pareto": 0.2902, "tie": 0.0}, "Gemini 4 Neon|high": {"quality": 1314.2973173150485, "expected": 1298.359691821751, "sae": 15.93762549329791, "sd": 19.72966482469682, "ci_lo": -24.105906832604568, "ci_hi": 55.49873737834743, "p_pareto": 0.6829, "tie": 0.0}, "Gemini 4 Neon|medium": {"quality": 1277.9225544300202, "expected": 1280.591164886305, "sae": -2.668610456286792, "sd": 18.32875015657604, "ci_lo": -41.854833519623945, "ci_hi": 31.603751504467095, "p_pareto": 0.7025, "tie": 0.0}, "Gemini 4 Neon|low": {"quality": 1207.724938080338, "expected": 1260.424664118456, "sae": -52.69972603811713, "sd": 20.75609247706342, "ci_lo": -97.74458545016317, "ci_hi": -15.742154098176458, "p_pareto": 0.993, "tie": 0.0}, "Gemini 4 Carbon|high": {"quality": 1309.94104186312, "expected": 1339.934260771563, "sae": -29.99321890843728, "sd": 12.83123857663194, "ci_lo": -56.5267330334756, "ci_hi": -7.43003055817762, "p_pareto": 0.0, "tie": 0.0}, "Gemini 4 Carbon|medium": {"quality": 1302.7713905998694, "expected": 1335.6175195967198, "sae": -32.846128996848975, "sd": 24.383324163819907, "ci_lo": -82.23168781982474, "ci_hi": 13.860176901790268, "p_pareto": 0.0076, "tie": 0.0}, "Gemini 4 Carbon|low": {"quality": 1294.159212062616, "expected": 1337.9727713767063, "sae": -43.813559314087215, "sd": 24.390287593399933, "ci_lo": -92.21919887277052, "ci_hi": 2.785685386607586, "p_pareto": 0.0026, "tie": 0.0}, "Claude Sonnet 5.5|max": {"quality": 1279.6100330859251, "expected": 1316.4150299952037, "sae": -36.804996909282366, "sd": 22.028580065134097, "ci_lo": -81.52242603942783, "ci_hi": 4.553873981199668, "p_pareto": 0.0005, "tie": 0.0}, "Claude Sonnet 5.5|xhigh": {"quality": 1256.351039455011, "expected": 1294.5517582757088, "sae": -38.200718820706484, "sd": 26.55427597491276, "ci_lo": -91.74347582838273, "ci_hi": 11.79627792103698, "p_pareto": 0.0535, "tie": 0.0}, "Claude Sonnet 5.5|high": {"quality": 1216.7806872346575, "expected": 1272.310572113049, "sae": -55.52988487839158, "sd": 20.30650038976242, "ci_lo": -98.12524629435019, "ci_hi": -22.141666506025103, "p_pareto": 0.5594, "tie": 0.0}, "Gemini 4 Hydrogen|xhigh": {"quality": 1266.8387330855708, "expected": 1297.5797192528769, "sae": -30.740986167304147, "sd": 16.059587074759843, "ci_lo": -65.22392141965696, "ci_hi": -2.4846845772063832, "p_pareto": 0.0079, "tie": 0.0}, "Gemini 4 Hydrogen|high": {"quality": 1244.1476689769595, "expected": 1283.8658323866712, "sae": -39.71816340970415, "sd": 26.069866261643323, "ci_lo": -92.41916044226508, "ci_hi": 9.177788792023735, "p_pareto": 0.1521, "tie": 0.0}, "GPT-6.1 Sol|max": {"quality": 1236.6238180071584, "expected": 1319.9926794937671, "sae": -83.36886148660984, "sd": 14.51595076999065, "ci_lo": -113.19698385343658, "ci_hi": -57.44176097064027, "p_pareto": 0.0, "tie": 0.0}, "GPT-6.1 Sol|xhigh": {"quality": 1233.0900914654217, "expected": 1308.4898979921709, "sae": -75.39980652674696, "sd": 23.9706383686012, "ci_lo": -123.20702671687283, "ci_hi": -29.59193910822786, "p_pareto": 0.0, "tie": 0.0}, "GPT-6.1 Sol|high": {"quality": 1220.088401471075, "expected": 1302.8146897477939, "sae": -82.72628827671612, "sd": 23.237830858545312, "ci_lo": -129.67768282029425, "ci_hi": -38.274543352300846, "p_pareto": 0.0, "tie": 0.0}, "GPT-6.1 Sol|medium": {"quality": 1195.034001540852, "expected": 1291.83864165375, "sae": -96.80464011290505, "sd": 15.080079590913245, "ci_lo": -129.00760845712514, "ci_hi": -70.7778269577092, "p_pareto": 0.0, "tie": 0.0}, "GPT-6.1 Terra|max": {"quality": 1234.630107847578, "expected": 1314.3995052783503, "sae": -79.76939743076561, "sd": 14.405225541116623, "ci_lo": -110.17081695568581, "ci_hi": -54.53270322837536, "p_pareto": 0.0, "tie": 0.0}, "GPT-6.1 Terra|xhigh": {"quality": 1200.0569552591764, "expected": 1290.114340657109, "sae": -90.05738539793307, "sd": 23.820482739396017, "ci_lo": -138.62396202146203, "ci_hi": -45.11540988244058, "p_pareto": 0.0009, "tie": 0.0}, "GPT-6.3 Astra|persistent": {"quality": 1348.0163280620022, "expected": 1360.3954469840135, "sae": -12.379118921999977, "sd": 25.901823194872822, "ci_lo": -67.7463284784391, "ci_hi": 31.261856467772844, "p_pareto": 0.293, "tie": 0.0}, "GPT-6.3 Astra|max": {"quality": 1346.579692252006, "expected": 1331.3493376432127, "sae": 15.230354608795084, "sd": 21.307069334419275, "ci_lo": -29.84911578065723, "ci_hi": 52.56923485053518, "p_pareto": 0.3071, "tie": 0.0}, "GPT-6.3 Astra|xhigh": {"quality": 1333.2143206578407, "expected": 1310.0706671937303, "sae": 23.143653464109775, "sd": 26.0360628914871, "ci_lo": -30.592111807146605, "ci_hi": 72.35107002919985, "p_pareto": 0.481, "tie": 0.0}, "GPT-6.3 Astra|high": {"quality": 1313.5052633598382, "expected": 1301.0800076840817, "sae": 12.4252556757596, "sd": 24.803354434014153, "ci_lo": -39.31532853192174, "ci_hi": 59.58751929660753, "p_pareto": 0.5072, "tie": 0.0}, "GPT-6.3 Astra|medium": {"quality": 1267.2674667422345, "expected": 1283.6863539384226, "sae": -16.418887196176186, "sd": 18.006740497812842, "ci_lo": -54.55828531143915, "ci_hi": 15.279925863771352, "p_pareto": 0.2826, "tie": 0.0}}}, "sub100": {"n_draws": 10000, "mean_weights": [0.9508, 0.0245, 0.0248], "mean_n_pareto": 8.5, "mean_rmse": 20.7, "grid_x": [0.0045, 0.00474, 0.004993, 0.005259, 0.00554, 0.005836, 0.006147, 0.006475, 0.006821, 0.007184, 0.007568, 0.007972, 0.008397, 0.008845, 0.009317, 0.009814, 0.010338, 0.010889, 0.01147, 0.012082, 0.012727, 0.013406, 0.014121, 0.014875, 0.015668, 0.016504, 0.017385, 0.018313, 0.01929, 0.020319, 0.021403, 0.022545, 0.023748, 0.025015, 0.02635, 0.027756, 0.029237, 0.030797, 0.03244, 0.034171, 0.035994, 0.037915, 0.039938, 0.042069, 0.044313, 0.046678, 0.049168, 0.051792, 0.054555, 0.057466, 0.060532, 0.063762, 0.067164, 0.070748, 0.074523, 0.078499, 0.082688, 0.0871, 0.091747, 0.096642, 0.101799, 0.107231, 0.112952, 0.118979, 0.125327, 0.132014, 0.139058, 0.146478, 0.154293, 0.162526, 0.171198, 0.180332, 0.189954, 0.20009, 0.210766, 0.222012, 0.233858, 0.246335, 0.259479, 0.273324, 0.287908, 0.30327, 0.319451, 0.336496, 0.35445, 0.373363, 0.393284, 0.414269, 0.436373, 0.459656, 0.484182, 0.510016, 0.537229, 0.565894, 0.596088, 0.627894, 0.661396, 0.696686, 0.733859, 0.773016, 0.814261, 0.857708, 0.903472, 0.951679, 1.002457, 1.055945, 1.112287, 1.171635, 1.23415, 1.3], "curve_mean": [1224.12, 1226.33, 1228.55, 1230.77, 1232.98, 1235.2, 1237.42, 1239.63, 1241.85, 1244.07, 1246.29, 1248.5, 1250.72, 1252.94, 1255.16, 1257.38, 1259.59, 1261.81, 1264.03, 1266.25, 1268.47, 1270.69, 1272.91, 1275.13, 1277.35, 1279.57, 1281.79, 1284.01, 1286.23, 1288.45, 1290.67, 1292.89, 1295.11, 1297.33, 1299.55, 1301.77, 1303.99, 1306.21, 1308.43, 1310.65, 1312.88, 1315.1, 1317.32, 1319.54, 1321.77, 1323.99, 1326.21, 1328.43, 1330.66, 1332.88, 1335.1, 1337.33, 1339.55, 1341.77, 1344.0, 1346.22, 1348.45, 1350.67, 1352.89, 1355.12, 1357.34, 1359.57, 1361.79, 1364.02, 1366.24, 1368.47, 1370.7, 1372.92, 1375.15, 1377.37, 1379.6, 1381.83, 1384.05, 1386.28, 1388.51, 1390.73, 1392.96, 1395.19, 1397.41, 1399.64, 1401.87, 1404.1, 1406.32, 1408.55, 1410.78, 1413.01, 1415.24, 1417.47, 1419.69, 1421.92, 1424.15, 1426.38, 1428.61, 1430.84, 1433.07, 1435.3, 1437.53, 1439.76, 1441.99, 1444.22, 1446.45, 1448.68, 1450.91, 1453.14, 1455.37, 1457.6, 1459.83, 1462.06, 1464.29, 1466.52], "curve_sd": [28.73, 28.3, 27.87, 27.45, 27.02, 26.6, 26.18, 25.76, 25.35, 24.93, 24.52, 24.12, 23.71, 23.31, 22.92, 22.52, 22.13, 21.75, 21.37, 20.99, 20.62, 20.25, 19.88, 19.53, 19.18, 18.83, 18.49, 18.16, 17.84, 17.52, 17.21, 16.91, 16.62, 16.33, 16.06, 15.8, 15.55, 15.31, 15.08, 14.86, 14.66, 14.47, 14.3, 14.14, 13.99, 13.86, 13.75, 13.65, 13.58, 13.51, 13.47, 13.44, 13.44, 13.45, 13.47, 13.52, 13.58, 13.66, 13.76, 13.87, 14.01, 14.15, 14.32, 14.49, 14.69, 14.89, 15.11, 15.34, 15.59, 15.85, 16.12, 16.39, 16.68, 16.98, 17.29, 17.61, 17.93, 18.27, 18.61, 18.96, 19.31, 19.67, 20.04, 20.42, 20.79, 21.18, 21.57, 21.96, 22.36, 22.76, 23.17, 23.58, 24.0, 24.42, 24.84, 25.26, 25.69, 26.12, 26.56, 27.0, 27.44, 27.88, 28.32, 28.77, 29.22, 29.67, 30.12, 30.58, 31.03, 31.49], "rows": {"Claude Fable 5.2|max": {"quality": 1432.7040817972293, "expected": 1450.4291256233546, "sae": -17.72504382612825, "sd": 22.279711292296835, "ci_lo": -74.00141282249457, "ci_hi": 12.121514052868251, "p_pareto": 0.8023, "tie": 0.0}, "Claude Fable 5.2|xhigh": {"quality": 1413.313602608892, "expected": 1427.3743887390665, "sae": -14.060786130175064, "sd": 17.985148371695466, "ci_lo": -57.208503286525904, "ci_hi": 11.377694693987408, "p_pareto": 0.7505, "tie": 0.0}, "Claude Fable 5.2|high": {"quality": 1395.2346082772024, "expected": 1407.9627426098934, "sae": -12.728134332690361, "sd": 18.936128095469048, "ci_lo": -57.04788481643125, "ci_hi": 16.581232759505284, "p_pareto": 0.6861, "tie": 0.0}, "Claude Fable 5.2|medium": {"quality": 1375.756322883372, "expected": 1373.7233279135185, "sae": 2.0329949698515715, "sd": 22.199982490594582, "ci_lo": -47.08739283294622, "ci_hi": 41.01295756224437, "p_pareto": 0.5689, "tie": 0.0}, "Claude Fable 5.2|low": {"quality": 1361.1091171921455, "expected": 1365.6410239906422, "sae": -4.5319067985009065, "sd": 24.64052803520309, "ci_lo": -57.57388887927071, "ci_hi": 40.484844948185966, "p_pareto": 0.5312, "tie": 0.0}, "Claude Opus 5.5|max": {"quality": 1351.0081074877123, "expected": 1370.3827743342438, "sae": -19.374666846537206, "sd": 19.438171713865234, "ci_lo": -61.280148623073664, "ci_hi": 13.969795849220125, "p_pareto": 0.2287, "tie": 0.0}, "Claude Opus 5.5|xhigh": {"quality": 1323.9370409671988, "expected": 1346.455060045869, "sae": -22.51801907866986, "sd": 24.109303006072995, "ci_lo": -72.26879827570639, "ci_hi": 22.16884289033506, "p_pareto": 0.2149, "tie": 0.0}, "Claude Opus 5.5|high": {"quality": 1283.83841348671, "expected": 1320.062197402363, "sae": -36.22378391564989, "sd": 15.816643344482074, "ci_lo": -69.42319972320107, "ci_hi": -7.162976883080312, "p_pareto": 0.0139, "tie": 0.0}, "Claude Opus 5.5|medium": {"quality": 1270.7500730321647, "expected": 1306.4532634044529, "sae": -35.70319037228802, "sd": 25.954083472342973, "ci_lo": -88.91160887653501, "ci_hi": 11.196288653986159, "p_pareto": 0.1908, "tie": 0.0}, "Gemini 4 Neon|xhigh": {"quality": 1331.222511627891, "expected": 1355.5854149210181, "sae": -24.362903293129015, "sd": 17.245847044580138, "ci_lo": -60.17345384523731, "ci_hi": 6.467639293736908, "p_pareto": 0.1133, "tie": 0.0}, "Gemini 4 Neon|high": {"quality": 1314.2973173150485, "expected": 1334.0514954681732, "sae": -19.754178153128557, "sd": 26.317674517759066, "ci_lo": -73.65152016155162, "ci_hi": 27.98767281386015, "p_pareto": 0.2497, "tie": 0.0}, "Gemini 4 Neon|medium": {"quality": 1277.9225544300202, "expected": 1307.346355486346, "sae": -29.423801056331502, "sd": 28.333132574975277, "ci_lo": -89.33141957152591, "ci_hi": 18.976162054971553, "p_pareto": 0.2466, "tie": 0.0}, "Gemini 4 Neon|low": {"quality": 1207.724938080338, "expected": 1276.9577905755007, "sae": -69.2328524951564, "sd": 36.1094168425139, "ci_lo": -148.26125808237748, "ci_hi": -7.662941561106326, "p_pareto": 0.4321, "tie": 0.0}, "Gemini 4 Carbon|high": {"quality": 1309.94104186312, "expected": 1396.6973702661235, "sae": -86.75632840300156, "sd": 19.055482127572976, "ci_lo": -130.9542034724916, "ci_hi": -56.291253889465054, "p_pareto": 0.0, "tie": 0.0}, "Gemini 4 Carbon|medium": {"quality": 1302.7713905998694, "expected": 1390.1825374549767, "sae": -87.41114685510705, "sd": 28.099954459412164, "ci_lo": -146.56670164157927, "ci_hi": -34.941144493924675, "p_pareto": 0.0011, "tie": 0.0}, "Gemini 4 Carbon|low": {"quality": 1294.159212062616, "expected": 1393.7512958430716, "sae": -99.59208378044748, "sd": 28.50861126016772, "ci_lo": -159.2383233655479, "ci_hi": -47.87153740590435, "p_pareto": 0.0002, "tie": 0.0}, "Claude Sonnet 5.5|max": {"quality": 1279.6100330859251, "expected": 1361.2021971889114, "sae": -81.59216410298043, "sd": 22.447538098349238, "ci_lo": -127.13990343851577, "ci_hi": -39.19386071699314, "p_pareto": 0.0001, "tie": 0.0}, "Claude Sonnet 5.5|xhigh": {"quality": 1256.351039455011, "expected": 1328.4119637212937, "sae": -72.06092426628534, "sd": 26.252163129548432, "ci_lo": -123.71806924763129, "ci_hi": -21.44755275546569, "p_pareto": 0.0023, "tie": 0.0}, "Claude Sonnet 5.5|high": {"quality": 1216.7806872346575, "expected": 1295.1155558303803, "sae": -78.33486859572224, "sd": 21.04138345374297, "ci_lo": -121.43735195350429, "ci_hi": -38.74659136312863, "p_pareto": 0.0023, "tie": 0.0}, "Gemini 4 Hydrogen|xhigh": {"quality": 1266.8387330855708, "expected": 1333.1673198810945, "sae": -66.32858679552317, "sd": 16.0341398700621, "ci_lo": -98.39646597793138, "ci_hi": -36.556725538165644, "p_pareto": 0.0, "tie": 0.0}, "Gemini 4 Hydrogen|high": {"quality": 1244.1476689769595, "expected": 1312.6056668090673, "sae": -68.45799783210391, "sd": 27.511287548983752, "ci_lo": -122.64686721998461, "ci_hi": -14.588213139623225, "p_pareto": 0.0169, "tie": 0.0}, "GPT-6.1 Sol|max": {"quality": 1236.6238180071584, "expected": 1330.3203030462366, "sae": -93.69648503907605, "sd": 15.493047233267996, "ci_lo": -124.98146991855576, "ci_hi": -65.11922319075327, "p_pareto": 0.0, "tie": 0.0}, "GPT-6.1 Sol|xhigh": {"quality": 1233.0900914654217, "expected": 1313.097743856252, "sae": -80.00765239082949, "sd": 24.654374886162074, "ci_lo": -128.85690225984058, "ci_hi": -31.817620367019913, "p_pareto": 0.0045, "tie": 0.0}, "GPT-6.1 Sol|high": {"quality": 1220.088401471075, "expected": 1304.575263167075, "sae": -84.48686169599785, "sd": 24.877968029244176, "ci_lo": -133.4536066517036, "ci_hi": -35.76020240940791, "p_pareto": 0.0055, "tie": 0.0}, "GPT-6.1 Sol|medium": {"quality": 1195.034001540852, "expected": 1288.159736714847, "sae": -93.12573517399368, "sd": 18.596441020396636, "ci_lo": -130.90338323312193, "ci_hi": -58.89538157024078, "p_pareto": 0.0, "tie": 0.0}, "GPT-6.1 Terra|max": {"quality": 1234.630107847578, "expected": 1321.9404873879641, "sae": -87.31037954038793, "sd": 15.49783636590049, "ci_lo": -118.59934041264749, "ci_hi": -58.593194508763105, "p_pareto": 0.0, "tie": 0.0}, "GPT-6.1 Terra|xhigh": {"quality": 1200.0569552591764, "expected": 1285.5107787574743, "sae": -85.45382349829784, "sd": 26.332211234836834, "ci_lo": -136.5312962158353, "ci_hi": -34.108478146029, "p_pareto": 0.0349, "tie": 0.0}, "GPT-6.3 Astra|persistent": {"quality": 1348.0163280620022, "expected": 1390.993274596513, "sae": -42.976946534508016, "sd": 29.069794174460412, "ci_lo": -106.6326431456674, "ci_hi": 5.866231261518302, "p_pareto": 0.1358, "tie": 0.0}, "GPT-6.3 Astra|max": {"quality": 1346.579692252006, "expected": 1347.2942262183915, "sae": -0.7145339663823813, "sd": 19.26618867917294, "ci_lo": -41.25949208573386, "ci_hi": 34.59771478413305, "p_pareto": 0.586, "tie": 0.0}, "GPT-6.3 Astra|xhigh": {"quality": 1333.2143206578407, "expected": 1315.487849980718, "sae": 17.726470677122236, "sd": 20.56443265312421, "ci_lo": -23.77718194654114, "ci_hi": 60.312149409785015, "p_pareto": 0.7887, "tie": 0.0}, "GPT-6.3 Astra|high": {"quality": 1313.5052633598382, "expected": 1302.035954003359, "sae": 11.469309356482709, "sd": 19.02553483759732, "ci_lo": -24.348102902321454, "ci_hi": 50.799861890799235, "p_pareto": 0.9148, "tie": 0.0}, "GPT-6.3 Astra|medium": {"quality": 1267.2674667422345, "expected": 1275.914041077931, "sae": -8.646574335698435, "sd": 16.706044780660175, "ci_lo": -40.52104853916387, "ci_hi": 23.61785087582843, "p_pareto": 0.9836, "tie": 0.0}}}, "sub200": {"n_draws": 10000, "mean_weights": [0.9236, 0.0382, 0.0382], "mean_n_pareto": 9.5, "mean_rmse": 22.9, "grid_x": [0.0045, 0.00474, 0.004993, 0.005259, 0.00554, 0.005836, 0.006147, 0.006475, 0.006821, 0.007184, 0.007568, 0.007972, 0.008397, 0.008845, 0.009317, 0.009814, 0.010338, 0.010889, 0.01147, 0.012082, 0.012727, 0.013406, 0.014121, 0.014875, 0.015668, 0.016504, 0.017385, 0.018313, 0.01929, 0.020319, 0.021403, 0.022545, 0.023748, 0.025015, 0.02635, 0.027756, 0.029237, 0.030797, 0.03244, 0.034171, 0.035994, 0.037915, 0.039938, 0.042069, 0.044313, 0.046678, 0.049168, 0.051792, 0.054555, 0.057466, 0.060532, 0.063762, 0.067164, 0.070748, 0.074523, 0.078499, 0.082688, 0.0871, 0.091747, 0.096642, 0.101799, 0.107231, 0.112952, 0.118979, 0.125327, 0.132014, 0.139058, 0.146478, 0.154293, 0.162526, 0.171198, 0.180332, 0.189954, 0.20009, 0.210766, 0.222012, 0.233858, 0.246335, 0.259479, 0.273324, 0.287908, 0.30327, 0.319451, 0.336496, 0.35445, 0.373363, 0.393284, 0.414269, 0.436373, 0.459656, 0.484182, 0.510016, 0.537229, 0.565894, 0.596088, 0.627894, 0.661396, 0.696686, 0.733859, 0.773016, 0.814261, 0.857708, 0.903472, 0.951679, 1.002457, 1.055945, 1.112287, 1.171635, 1.23415, 1.3], "curve_mean": [1222.42, 1224.69, 1226.97, 1229.25, 1231.52, 1233.8, 1236.08, 1238.35, 1240.63, 1242.91, 1245.19, 1247.46, 1249.74, 1252.02, 1254.29, 1256.57, 1258.85, 1261.13, 1263.4, 1265.68, 1267.96, 1270.24, 1272.52, 1274.79, 1277.07, 1279.35, 1281.63, 1283.91, 1286.18, 1288.46, 1290.74, 1293.02, 1295.3, 1297.58, 1299.85, 1302.13, 1304.41, 1306.69, 1308.97, 1311.25, 1313.53, 1315.81, 1318.09, 1320.36, 1322.64, 1324.92, 1327.2, 1329.48, 1331.76, 1334.04, 1336.32, 1338.6, 1340.88, 1343.16, 1345.44, 1347.72, 1350.0, 1352.28, 1354.56, 1356.84, 1359.12, 1361.4, 1363.68, 1365.96, 1368.24, 1370.52, 1372.8, 1375.08, 1377.36, 1379.64, 1381.92, 1384.21, 1386.49, 1388.77, 1391.05, 1393.33, 1395.61, 1397.89, 1400.17, 1402.45, 1404.73, 1407.02, 1409.3, 1411.58, 1413.86, 1416.14, 1418.42, 1420.7, 1422.99, 1425.27, 1427.55, 1429.83, 1432.11, 1434.4, 1436.68, 1438.96, 1441.24, 1443.52, 1445.81, 1448.09, 1450.37, 1452.65, 1454.93, 1457.22, 1459.5, 1461.78, 1464.06, 1466.35, 1468.63, 1470.91], "curve_sd": [23.99, 23.64, 23.28, 22.93, 22.59, 22.24, 21.9, 21.56, 21.23, 20.89, 20.56, 20.24, 19.92, 19.6, 19.28, 18.97, 18.67, 18.37, 18.07, 17.78, 17.49, 17.21, 16.94, 16.67, 16.41, 16.16, 15.91, 15.67, 15.44, 15.22, 15.0, 14.8, 14.6, 14.42, 14.24, 14.08, 13.92, 13.78, 13.65, 13.53, 13.42, 13.33, 13.25, 13.18, 13.13, 13.09, 13.06, 13.05, 13.05, 13.07, 13.1, 13.14, 13.2, 13.27, 13.35, 13.45, 13.56, 13.68, 13.81, 13.96, 14.12, 14.29, 14.47, 14.66, 14.86, 15.07, 15.29, 15.52, 15.75, 16.0, 16.25, 16.51, 16.78, 17.05, 17.33, 17.62, 17.91, 18.21, 18.52, 18.83, 19.14, 19.46, 19.78, 20.11, 20.44, 20.78, 21.12, 21.46, 21.8, 22.15, 22.51, 22.86, 23.22, 23.58, 23.95, 24.31, 24.68, 25.05, 25.42, 25.8, 26.18, 26.56, 26.94, 27.32, 27.7, 28.09, 28.48, 28.87, 29.26, 29.65], "rows": {"Claude Fable 5.2|max": {"quality": 1432.7040817972293, "expected": 1454.4466378680163, "sae": -21.742556070778296, "sd": 21.437383153861788, "ci_lo": -74.96266238928462, "ci_hi": 8.26663524746861, "p_pareto": 0.8023, "tie": 0.0}, "Claude Fable 5.2|xhigh": {"quality": 1413.313602608892, "expected": 1430.8998598489077, "sae": -17.58625724001304, "sd": 18.697462033344777, "ci_lo": -63.69851652097102, "ci_hi": 8.555608700465612, "p_pareto": 0.7505, "tie": 0.0}, "Claude Fable 5.2|high": {"quality": 1395.2346082772024, "expected": 1411.0634162454528, "sae": -15.82880796824875, "sd": 19.602724489215607, "ci_lo": -62.63754661298822, "ci_hi": 13.455326973690395, "p_pareto": 0.6861, "tie": 0.0}, "Claude Fable 5.2|medium": {"quality": 1375.756322883372, "expected": 1376.0608781692342, "sae": -0.30455528586664293, "sd": 21.533164571486324, "ci_lo": -48.24157831798253, "ci_hi": 37.267912498841234, "p_pareto": 0.5673, "tie": 0.0}, "Claude Fable 5.2|low": {"quality": 1361.1091171921455, "expected": 1367.8010247534155, "sae": -6.691907561270983, "sd": 23.573308869789436, "ci_lo": -57.69491318526332, "ci_hi": 35.800830513923295, "p_pareto": 0.5272, "tie": 0.0}, "Claude Opus 5.5|max": {"quality": 1351.0081074877123, "expected": 1371.4971992029734, "sae": -20.489091715255416, "sd": 19.69948244313592, "ci_lo": -63.111186676596745, "ci_hi": 12.733892164968136, "p_pareto": 0.2429, "tie": 0.0}, "Claude Opus 5.5|xhigh": {"quality": 1323.9370409671988, "expected": 1346.9685695751807, "sae": -23.0315286079847, "sd": 24.33529133422419, "ci_lo": -73.9400355262438, "ci_hi": 22.617875096679313, "p_pareto": 0.1657, "tie": 0.0}, "Claude Opus 5.5|high": {"quality": 1283.83841348671, "expected": 1319.9137715598629, "sae": -36.07535807315289, "sd": 14.752295669360741, "ci_lo": -67.5106152536374, "ci_hi": -9.567932464481496, "p_pareto": 0.003, "tie": 0.0}, "Claude Opus 5.5|medium": {"quality": 1270.7500730321647, "expected": 1306.0169188170278, "sae": -35.26684578485955, "sd": 23.636713712370707, "ci_lo": -82.28673437494548, "ci_hi": 9.477268676806514, "p_pareto": 0.0922, "tie": 0.0}, "Gemini 4 Neon|xhigh": {"quality": 1331.222511627891, "expected": 1326.9182717023605, "sae": 4.304239925523376, "sd": 13.985481149906638, "ci_lo": -24.727231833832874, "ci_hi": 29.99814564942722, "p_pareto": 0.355, "tie": 0.0}, "Gemini 4 Neon|high": {"quality": 1314.2973173150485, "expected": 1305.1879127279701, "sae": 9.10940458707955, "sd": 19.802603900227616, "ci_lo": -32.41465426330827, "ci_hi": 46.595340809977465, "p_pareto": 0.6156, "tie": 0.0}, "Gemini 4 Neon|medium": {"quality": 1277.9225544300202, "expected": 1277.9011955662681, "sae": 0.02135886374657498, "sd": 17.757367992224463, "ci_lo": -38.989001502467524, "ci_hi": 31.640104840182158, "p_pareto": 0.7627, "tie": 0.0}, "Gemini 4 Neon|low": {"quality": 1207.724938080338, "expected": 1246.966046924464, "sae": -39.241108844134374, "sd": 21.040795515892302, "ci_lo": -83.36227431360201, "ci_hi": -1.2342814243389981, "p_pareto": 0.9995, "tie": 0.0}, "Gemini 4 Carbon|high": {"quality": 1309.94104186312, "expected": 1369.0248220649137, "sae": -59.083780201792926, "sd": 15.58747459651135, "ci_lo": -94.20187570057523, "ci_hi": -33.04408148714377, "p_pareto": 0.0, "tie": 0.0}, "Gemini 4 Carbon|medium": {"quality": 1302.7713905998694, "expected": 1362.3819059227826, "sae": -59.610515322917955, "sd": 26.123350414632817, "ci_lo": -113.478653901285, "ci_hi": -9.840916466595678, "p_pareto": 0.014, "tie": 0.0}, "Gemini 4 Carbon|low": {"quality": 1294.159212062616, "expected": 1366.0162367574353, "sae": -71.85702469481829, "sd": 26.32978236397903, "ci_lo": -125.81430278876283, "ci_hi": -22.78526703944116, "p_pareto": 0.0048, "tie": 0.0}, "Claude Sonnet 5.5|max": {"quality": 1279.6100330859251, "expected": 1362.4531734808356, "sae": -82.84314039491323, "sd": 22.960685565092557, "ci_lo": -129.2825882392547, "ci_hi": -39.78819475647809, "p_pareto": 0.0001, "tie": 0.0}, "Claude Sonnet 5.5|xhigh": {"quality": 1256.351039455011, "expected": 1328.861180250374, "sae": -72.51014079536517, "sd": 26.32966282112516, "ci_lo": -124.55375161209699, "ci_hi": -21.33021689127184, "p_pareto": 0.001, "tie": 0.0}, "Claude Sonnet 5.5|high": {"quality": 1216.7806872346575, "expected": 1294.686199347186, "sae": -77.90551211252638, "sd": 18.95383267309007, "ci_lo": -116.85960470264506, "ci_hi": -42.241881986785785, "p_pareto": 0.0004, "tie": 0.0}, "Gemini 4 Hydrogen|xhigh": {"quality": 1266.8387330855708, "expected": 1303.9451999160779, "sae": -37.10646683050447, "sd": 16.34513291997783, "ci_lo": -71.63784091607523, "ci_hi": -7.50785539037917, "p_pareto": 0.0349, "tie": 0.0}, "Gemini 4 Hydrogen|high": {"quality": 1244.1476689769595, "expected": 1282.8893626602542, "sae": -38.74169368329482, "sd": 26.82439319426741, "ci_lo": -92.46752882292529, "ci_hi": 11.106268491373761, "p_pareto": 0.1691, "tie": 0.0}, "GPT-6.1 Sol|max": {"quality": 1236.6238180071584, "expected": 1330.2264310824469, "sae": -93.60261307528589, "sd": 15.275199383151039, "ci_lo": -125.4697160388643, "ci_hi": -65.94681961411584, "p_pareto": 0.0, "tie": 0.0}, "GPT-6.1 Sol|xhigh": {"quality": 1233.0900914654217, "expected": 1312.558375891502, "sae": -79.46828442608502, "sd": 24.835318569745652, "ci_lo": -128.87678648272473, "ci_hi": -31.79201633782659, "p_pareto": 0.0016, "tie": 0.0}, "GPT-6.1 Sol|high": {"quality": 1220.088401471075, "expected": 1303.8310985918476, "sae": -83.74269712077212, "sd": 24.033682940338398, "ci_lo": -132.16215958290752, "ci_hi": -37.52921659127014, "p_pareto": 0.0014, "tie": 0.0}, "GPT-6.1 Sol|medium": {"quality": 1195.034001540852, "expected": 1286.9790110928354, "sae": -91.94500955198181, "sd": 16.203128243153103, "ci_lo": -126.3825577234241, "ci_hi": -61.92816100287028, "p_pareto": 0.0, "tie": 0.0}, "GPT-6.1 Terra|max": {"quality": 1234.630107847578, "expected": 1321.633255109626, "sae": -87.0031472620511, "sd": 15.044196945042797, "ci_lo": -118.38739062947053, "ci_hi": -59.413457665956514, "p_pareto": 0.0, "tie": 0.0}, "GPT-6.1 Terra|xhigh": {"quality": 1200.0569552591764, "expected": 1284.3139971406763, "sae": -84.25704188149878, "sd": 25.15690367559973, "ci_lo": -134.72475650299194, "ci_hi": -35.70610075941814, "p_pareto": 0.0191, "tie": 0.0}, "GPT-6.3 Astra|persistent": {"quality": 1348.0163280620022, "expected": 1393.2200573260109, "sae": -45.203729264004245, "sd": 29.492807766521093, "ci_lo": -109.19845074150733, "ci_hi": 4.732218468228079, "p_pareto": 0.136, "tie": 0.0}, "GPT-6.3 Astra|max": {"quality": 1346.579692252006, "expected": 1348.5707125381505, "sae": -1.9910202861468955, "sd": 21.847603112440343, "ci_lo": -49.319440916038054, "ci_hi": 35.56701874912134, "p_pareto": 0.517, "tie": 0.0}, "GPT-6.3 Astra|xhigh": {"quality": 1333.2143206578407, "expected": 1315.902291233907, "sae": 17.312029423941688, "sd": 25.204334902211208, "ci_lo": -35.68131258340013, "ci_hi": 63.460276240597196, "p_pareto": 0.6336, "tie": 0.0}, "GPT-6.3 Astra|high": {"quality": 1313.5052633598382, "expected": 1302.0991472552903, "sae": 11.406116104550017, "sd": 23.888517316391763, "ci_lo": -40.044232214735715, "ci_hi": 55.363725834582, "p_pareto": 0.6892, "tie": 0.0}, "GPT-6.3 Astra|medium": {"quality": 1267.2674667422345, "expected": 1275.3531778092706, "sae": -8.085711067029166, "sd": 17.322574455848155, "ci_lo": -48.190977670340935, "ci_hi": 22.18116910889233, "p_pareto": 0.7176, "tie": 0.0}}}}};
+    const RAW_DATA = [{"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "max", "api_cost": 10.99, "score": 1433.0, "cost_source": "Observed", "source": "Observed"}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "xhigh", "api_cost": 6.438180764604127, "score": 1414.3091151788772, "cost_source": "Extrapolated", "source": "Extrapolated"}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "high", "api_cost": 4.102125302095907, "score": 1396.9023369485185, "cost_source": "Extrapolated", "source": "Extrapolated"}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "medium", "api_cost": 1.8425807575076463, "score": 1377.640738087056, "cost_source": "Extrapolated", "source": "Extrapolated"}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "low", "api_cost": 1.5282165154230962, "score": 1363.80092260882, "cost_source": "Extrapolated", "source": "Extrapolated"}, {"model": "Claude Opus 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "max", "api_cost": 7.91, "score": 1361.0, "cost_source": "Observed", "source": "Observed"}, {"model": "Claude Opus 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "xhigh", "api_cost": 4.521831583281001, "score": 1331.6583072100314, "cost_source": "Interpolated", "source": "Interpolated"}, {"model": "Claude Opus 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "high", "api_cost": 2.44, "score": 1281.0, "cost_source": "Observed", "source": "Observed"}, {"model": "Claude Opus 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "medium", "api_cost": 1.7768598987121702, "score": 1258.3141168964999, "cost_source": "Extrapolated", "source": "Extrapolated"}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "xhigh", "api_cost": 2.55, "score": 1331.0, "cost_source": "Observed", "source": "Observed"}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "high", "api_cost": 1.5477162616410691, "score": 1314.3066143200658, "cost_source": "Extrapolated", "source": "Extrapolated"}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "medium", "api_cost": 0.830724582537976, "score": 1278.9223438190088, "cost_source": "Extrapolated", "source": "Extrapolated"}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "low", "api_cost": 0.40957218138338747, "score": 1210.5793374883383, "cost_source": "Extrapolated", "source": "Extrapolated"}, {"model": "Gemini 4 Carbon", "provider": "Google", "pgrp": "Google", "family": "gemini_carbon", "effort": "high", "api_cost": 2.22, "score": 1310.0, "cost_source": "Observed", "source": "Observed"}, {"model": "Gemini 4 Carbon", "provider": "Google", "pgrp": "Google", "family": "gemini_carbon", "effort": "medium", "api_cost": 1.9104701931928916, "score": 1302.8660744957547, "cost_source": "Extrapolated", "source": "Extrapolated"}, {"model": "Gemini 4 Carbon", "provider": "Google", "pgrp": "Google", "family": "gemini_carbon", "effort": "low", "api_cost": 2.069715632761592, "score": 1294.59072091083, "cost_source": "Extrapolated", "source": "Extrapolated"}, {"model": "Claude Sonnet 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "max", "api_cost": 4.69, "score": 1277.0, "cost_source": "Observed", "source": "Observed"}, {"model": "Claude Sonnet 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "xhigh", "api_cost": 2.182171280561645, "score": 1254.7757847533633, "cost_source": "Interpolated", "source": "Interpolated"}, {"model": "Claude Sonnet 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "high", "api_cost": 1.0, "score": 1218.0, "cost_source": "Observed", "source": "Observed"}, {"model": "Gemini 4 Hydrogen", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "xhigh", "api_cost": 1.51, "score": 1267.0, "cost_source": "Observed", "source": "Observed"}, {"model": "Gemini 4 Hydrogen", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "high", "api_cost": 0.9324671884539933, "score": 1244.7421524267545, "cost_source": "Extrapolated", "source": "Extrapolated"}, {"model": "GPT-6.1 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "max", "api_cost": 1.18, "score": 1234.0, "cost_source": "Observed", "source": "Observed"}, {"model": "GPT-6.1 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "xhigh", "api_cost": 0.789565768069969, "score": 1225.807142857143, "cost_source": "Interpolated", "source": "Interpolated"}, {"model": "GPT-6.1 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "high", "api_cost": 0.6476515972063848, "score": 1218.054761904762, "cost_source": "Interpolated", "source": "Interpolated"}, {"model": "GPT-6.1 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "medium", "api_cost": 0.44, "score": 1197.0, "cost_source": "Observed", "source": "Observed"}, {"model": "GPT-6.1 Terra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "max", "api_cost": 0.97, "score": 1236.0, "cost_source": "Observed", "source": "Observed"}, {"model": "GPT-6.1 Terra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "xhigh", "api_cost": 0.41384553382840256, "score": 1202.0995670995671, "cost_source": "Interpolated", "source": "Interpolated"}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "persistent", "api_cost": 11.743349844239189, "score": 1339.5113438045375, "cost_source": "Extrapolated", "source": "Interpolated"}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "max", "api_cost": 4.25, "score": 1340.0, "cost_source": "Observed", "source": "Observed"}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "xhigh", "api_cost": 2.016078683331562, "score": 1327.0506108202444, "cost_source": "Interpolated", "source": "Interpolated"}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "high", "api_cost": 1.471300408571041, "score": 1310.5584642233857, "cost_source": "Interpolated", "source": "Interpolated"}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "medium", "api_cost": 0.8, "score": 1270.0, "cost_source": "Observed", "source": "Observed"}];
     const COLORS = { Anthropic: "#D95F02", Google: "#1B78D0", OpenAI: "#1B9E77", Other: "#7570B3" };
-    const TIER_PRESETS = {
-      sub20:  { claude_opus: 58.9, claude_fable: 1.0,  claude_sonnet: 41.9, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 9.3,  openai_astra63: 22.5 },
-      sub100: { claude_opus: 57.3, claude_fable: 12.3, claude_sonnet: 42.1, gemini_std: 26.1, gemini_carbon: 8.7,  openai_std: 21.8, openai_astra63: 52.8 },
-      sub200: { claude_opus: 58.6, claude_fable: 12.3, claude_sonnet: 42.7, gemini_std: 52.2, gemini_carbon: 17.4, openai_std: 22.4, openai_astra63: 53.1 },
-    };
-    const SLIDER_KEYS = ["claude_opus", "claude_fable", "claude_sonnet", "gemini_std", "gemini_carbon", "openai_std", "openai_astra63"];
+    const TIER_PRESETS = {"sub20": {"claude_fable": 1.0, "claude_opus": 58.9, "gemini_std": 26.1, "gemini_carbon": 8.7, "claude_sonnet": 41.9, "openai_std": 9.3, "openai_astra63": 22.5}, "sub100": {"claude_fable": 12.3, "claude_opus": 57.3, "gemini_std": 26.1, "gemini_carbon": 8.7, "claude_sonnet": 42.1, "openai_std": 21.8, "openai_astra63": 52.8}, "sub200": {"claude_fable": 12.3, "claude_opus": 58.6, "gemini_std": 52.2, "gemini_carbon": 17.4, "claude_sonnet": 42.7, "openai_std": 22.4, "openai_astra63": 53.1}};
+    const SLIDER_KEYS = Object.keys(TIER_PRESETS.sub100);
     const N_OBS_API = 13;
     const N_OBS_SUB = 13;
 
@@ -427,18 +421,15 @@
       effort: "desc",
       eff_cost: "asc",
       score: "desc",
-      quality: "desc",
       expected: "desc",
       sae: "desc",
-      ci_lo: "desc",
       source: "desc",
-      p_pareto: "desc",
-      tie: "desc",
+      cost_source: "desc",
+      pareto: "desc",
     };
 
     let currentMode = "api";
     let currentRows = [];
-    let currentIsMI = true;
     let sortKey = "rank";
     let sortDir = "asc";
 
@@ -458,24 +449,6 @@
           document.getElementById("val_" + k).textContent = v.toFixed(1) + "x";
         }
       });
-    }
-
-    function isDefaultPreset(obsOnly, activeProvs, subs, effortMode, slopeMult) {
-      if (obsOnly) return false;
-      if (Math.abs(slopeMult - 1.0) > 0.005) return false;
-      const reqProvs = currentMode.startsWith("sub")
-        ? ["Anthropic", "Google", "OpenAI"]
-        : ["Anthropic", "Google", "OpenAI", "Other"];
-      for (const p of reqProvs) {
-        if (!activeProvs.has(p)) return false;
-      }
-      if (TIER_PRESETS[currentMode]) {
-        const preset = TIER_PRESETS[currentMode];
-        for (const k of SLIDER_KEYS) {
-          if (Math.abs(subs[k] - preset[k]) > 0.05) return false;
-        }
-      }
-      return Boolean(MI_PRESETS[effortMode][currentMode]);
     }
 
     function aiccGauss(rss, n, kReg) {
@@ -537,38 +510,27 @@
     }
 
     function fitAkaikeFrontier(paretoRows) {
-      // Exact Akaike-weighted (AICc) convex combination of strictly increasing,
+      // Akaike-weighted (AICc) convex combination of strictly increasing,
       // strictly concave families (matching frontier.py):
       // Semi-Log (k=2), Box-Cox Power Law (k=3, p in [0.0, 0.25]), Shifted Log (k=3)
       const xs = paretoRows.map(r => r.eff_cost);
       const lxs = xs.map(x => Math.log(x));
       const ys = paretoRows.map(r => r.score);
       const n = ys.length;
-      const yMean = ys.reduce((a, b) => a + b, 0) / n;
-      const tss = ys.reduce((s, y) => s + (y - yMean) ** 2, 0) || 1;
 
+
+      if (n === 1) return { predict: () => ys[0] };
       const slOls = olsFromFeature(lxs, ys);
       const semiCand = {
-        name: "Semi-Log",
         aicc: aiccGauss(slOls.rss, n, 2),
         predict: c => slOls.a + slOls.b * Math.log(c),
       };
-      if (n <= 5) {
-        const rss = ys.reduce((s, y, i) => s + (y - semiCand.predict(xs[i])) ** 2, 0);
-        return {
-          weights: [1, 0, 0],
-          r2: 1 - rss / tss,
-          rmse: Math.sqrt(rss / n),
-          summary: "Semi-Log 100%",
-          predict: semiCand.predict,
-        };
-      }
+      if (n <= 5) return semiCand;
 
       const bcFeat = (c, p) => Math.abs(p) < 1e-5 ? Math.log(c) : (Math.pow(c, p) - 1) / p;
       const pOpt = minimize1D(p => olsFromFeature(xs.map(x => bcFeat(x, p)), ys).rss, 0.0, 0.25, 150);
       const bcOls = olsFromFeature(xs.map(x => bcFeat(x, pOpt)), ys);
       const bcCand = {
-        name: pOpt < -0.005 ? "Sat. Power" : "Power Law",
         aicc: aiccGauss(bcOls.rss, n, 3),
         predict: c => bcOls.a + bcOls.b * bcFeat(c, pOpt),
       };
@@ -583,7 +545,6 @@
       const sOpt = Math.exp(lsOpt);
       const shOls = olsFromFeature(xs.map(x => Math.log(x + sOpt)), ys);
       const shCand = {
-        name: "Shifted Log",
         aicc: aiccGauss(shOls.rss, n, 3),
         predict: c => shOls.a + shOls.b * Math.log(c + sOpt),
       };
@@ -596,21 +557,11 @@
       const weights = rawW.map(w => w / sumW);
 
       const predict = c => weights[0] * semiCand.predict(c) + weights[1] * bcCand.predict(c) + weights[2] * shCand.predict(c);
-      const rss = ys.reduce((s, y, i) => s + (y - predict(xs[i])) ** 2, 0);
-      return {
-        weights,
-        r2: 1 - rss / tss,
-        rmse: Math.sqrt(rss / n),
-        summary: `SL ${(weights[0]*100).toFixed(0)}% / BC ${(weights[1]*100).toFixed(0)}% / ShL ${(weights[2]*100).toFixed(0)}%`,
-        predict,
-      };
+      return { predict };
     }
 
     function recompute() {
       const obsOnly = document.getElementById("obsOnly").checked;
-      const showSE = document.getElementById("showSE").checked;
-      const effortMode = document.getElementById("effortMode").value;
-      const slopeMult = parseFloat(document.getElementById("slopeMult").value);
       const activeProvs = new Set(
         Array.from(document.querySelectorAll(".prov-chk:checked")).map(c => c.value)
       );
@@ -618,47 +569,28 @@
       document.getElementById("obsOnlyLabel").textContent = `Observed Only (n=${isSub ? N_OBS_SUB : N_OBS_API})`;
       document.getElementById("otherProvWrap").classList.toggle("hidden", isSub || !RAW_DATA.some(r => r.pgrp === "Other"));
       const subs = getSliderSubs();
-      const useMI = isDefaultPreset(obsOnly, activeProvs, subs, effortMode, slopeMult);
-      currentIsMI = useMI;
-      document.getElementById("effortMode").disabled = !useMI;
-      document.getElementById("orderNote").textContent = !useMI
-        ? "Custom view uses point estimates only. Reset to restore simulations and effort ordering."
-        : effortMode === "ordered"
-          ? "Within each model, Low ≤ Medium ≤ High ≤ xHigh ≤ Max. A cheaper tie wins. Persistent and non-reasoning are separate. All 10,000 simulations include Arena measurement uncertainty."
-          : "The same 10,000 simulations allow quality to fall at higher effort. Costs and Arena measurement uncertainty are unchanged.";
-
       let rows = RAW_DATA.filter(r => {
-        if (obsOnly && r.source !== "Observed") return false;
+        if (obsOnly && (r.source !== "Observed" || r.cost_source !== "Observed")) return false;
         if (!activeProvs.has(r.pgrp)) return false;
         if (isSub && r.pgrp === "Other") return false;
         return true;
       }).map(r => {
-        let eff_cost = r.api_cost;
-        let mult = 1.0;
-        if (isSub) {
-          mult = subs[r.family] || 1.0;
-          eff_cost = r.api_cost / mult;
-        }
-        const baseScore = r.score;
-        let adjScore = baseScore;
-        if (r.source === "Extrapolated") {
-          adjScore = r.anchor_score + slopeMult * (baseScore - r.anchor_score);
-        }
-        return { ...r, score: adjScore, eff_cost, mult };
+        const mult = isSub ? subs[r.family] : 1;
+        return { ...r, eff_cost: r.api_cost / mult, mult };
       });
 
       if (rows.length === 0) {
         currentRows = [];
         document.getElementById("kpiTopModel").textContent = "—";
         document.getElementById("kpiTopSub").textContent = "Select at least one provider";
-        document.getElementById("kpiFit").textContent = "—";
-        document.getElementById("kpiFitSub").textContent = "No configurations displayed";
+        document.getElementById("kpiScore").textContent = "—";
+        document.getElementById("kpiScoreSub").textContent = "No configurations displayed";
         document.getElementById("kpiPareto").textContent = "0 configs";
         document.getElementById("kpiCountSub").textContent = "out of 0 displayed";
         document.getElementById("kpiProv").textContent = "—";
         document.getElementById("kpiProvSub").textContent = "—";
         Plotly.newPlot("chart", [], {
-          xaxis: { type: "log", title: isSub ? "Effective Subscription Cost per Arena Benchmark (USD, log scale)" : "API Arena Cost (USD, log scale)", gridcolor: "#e2e8f0", tickprefix: "$" },
+          xaxis: { type: "log", title: isSub ? "Subscription cost per task (USD, log scale)" : "API cost per task (USD, log scale)", gridcolor: "#e2e8f0", tickprefix: "$" },
           yaxis: { title: "Arena Score (Elo)", gridcolor: "#e2e8f0", range: [1180, 1467] },
           margin: { l: 64, r: 24, t: 20, b: 56 },
           paper_bgcolor: "#ffffff",
@@ -668,82 +600,24 @@
         return;
       }
 
-      // Point-estimate Pareto frontier (for dashed reference line and custom views)
-      const sortedCost = [...rows].sort((a, b) => a.eff_cost - b.eff_cost || b.score - a.score);
-      let bestScore = -Infinity;
-      const paretoSet = new Set();
-      for (const r of sortedCost) {
-        if (r.score > bestScore) {
-          paretoSet.add(r.model + "|" + r.effort);
-          bestScore = r.score;
-        }
-      }
-      rows.forEach(r => r.pareto = paretoSet.has(r.model + "|" + r.effort));
-      const paretoRows = rows.filter(r => r.pareto).sort((a, b) => a.eff_cost - b.eff_cost);
-
-      let curveBundle = null;
-      if (useMI) {
-        const preset = MI_PRESETS[effortMode][currentMode];
-        rows.forEach(r => {
-          const m = preset.rows[r.model + "|" + r.effort];
-          r.quality = m.quality;
-          r.expected = m.expected;
-          r.sae = m.sae;
-          r.sae_sd = m.sd;
-          r.ci_lo = m.ci_lo;
-          r.ci_hi = m.ci_hi;
-          r.p_pareto = m.p_pareto;
-          r.tie = m.tie;
-        });
-        const w = preset.mean_weights;
-        curveBundle = {
-          isMI: true,
-          gridX: preset.grid_x,
-          gridY: preset.curve_mean,
-          gridUp: preset.curve_mean.map((y, i) => y + preset.curve_sd[i]),
-          gridDn: preset.curve_mean.map((y, i) => y - preset.curve_sd[i]),
-          bandName: `Frontier ±1 SD (M=${preset.n_draws.toLocaleString()})`,
-          lineName: `Mean frontier (SL ${(w[0]*100).toFixed(0)}% / BC ${(w[1]*100).toFixed(0)}% / ShL ${(w[2]*100).toFixed(0)}%)`,
-          kpiTitle: `Simulations (n=${preset.n_draws.toLocaleString()})`,
-          kpiSub: `SL ${(w[0]*100).toFixed(0)}% / BC ${(w[1]*100).toFixed(0)}% / ShL ${(w[2]*100).toFixed(0)}% • RMSE ±${preset.mean_rmse.toFixed(1)} Elo`,
-          paretoVal: `${preset.mean_n_pareto.toFixed(1)} avg`,
-          paretoSub: `${paretoRows.length} point Pareto out of ${rows.length}`,
-        };
-      } else {
-        const fit = fitAkaikeFrontier(paretoRows.length >= 3 ? paretoRows : rows);
-        rows.forEach(r => {
-          r.expected = fit.predict(r.eff_cost);
-          r.sae = r.score - r.expected;
-          r.sae_sd = null;
-          r.ci_lo = null;
-          r.ci_hi = null;
-          r.p_pareto = r.pareto ? 1.0 : 0.0;
-        });
-        const minC = Math.min(...rows.map(r => r.eff_cost)) * 0.8;
-        const maxC = Math.max(...rows.map(r => r.eff_cost)) * 1.25;
-        const gridX = [], gridY = [], gridUp = [], gridDn = [];
-        for (let i = 0; i <= 110; i++) {
-          const c = Math.exp(Math.log(minC) + (i / 110) * (Math.log(maxC) - Math.log(minC)));
-          const y = fit.predict(c);
-          gridX.push(c);
-          gridY.push(y);
-          gridUp.push(y + fit.rmse);
-          gridDn.push(y - fit.rmse);
-        }
-        curveBundle = {
-          isMI: false,
-          gridX,
-          gridY,
-          gridUp,
-          gridDn,
-          bandName: `±1 Frontier RMSE (±${fit.rmse.toFixed(0)} Elo)`,
-          lineName: `Live AICc-Avg (${fit.summary})`,
-          kpiTitle: `Live AICc-Avg (R² = ${fit.r2.toFixed(4)})`,
-          kpiSub: `${fit.summary} • RMSE ±${fit.rmse.toFixed(1)} Elo`,
-          paretoVal: `${paretoRows.length} configs`,
-          paretoSub: `out of ${rows.length} displayed`,
-        };
-      }
+      // Only the efficient set determines the fitted curve, including in filtered views.
+      rows.forEach(r => {
+        r.pareto = !rows.some(t =>
+          (t.eff_cost < r.eff_cost && t.score >= r.score) ||
+          (t.eff_cost === r.eff_cost && t.score > r.score)
+        );
+      });
+      const efficient = rows.filter(r => r.pareto).sort((a, b) => a.eff_cost - b.eff_cost);
+      const paretoRows = efficient.filter((r, i) => !i || r.eff_cost !== efficient[i-1].eff_cost);
+      const fit = fitAkaikeFrontier(paretoRows);
+      rows.forEach(r => {
+        r.expected = fit.predict(r.eff_cost);
+        r.sae = r.score - r.expected;
+      });
+      const minC = Math.min(...rows.map(r => r.eff_cost)) * 0.8;
+      const maxC = Math.max(...rows.map(r => r.eff_cost)) * 1.25;
+      const gridX = Array.from({length: 111}, (_, i) => minC * (maxC / minC) ** (i / 110));
+      const gridY = gridX.map(fit.predict);
 
       rows.sort((a, b) => b.sae - a.sae);
       rows.forEach((r, idx) => r.rank = idx + 1);
@@ -752,12 +626,12 @@
       if (rows.length > 0) {
         const top = rows[0];
         document.getElementById("kpiTopModel").textContent = `${top.model} (${top.effort})`;
-        const ciStr = useMI ? ` (±${top.sae_sd.toFixed(1)} SD)` : "";
-        document.getElementById("kpiTopSub").textContent = `${top.sae >= 0 ? "+" : ""}${top.sae.toFixed(1)}${ciStr} Elo vs. frontier • Score ${fmtScore(top.score, top.source)}`;
-        document.getElementById("kpiFit").textContent = curveBundle.kpiTitle;
-        document.getElementById("kpiFitSub").textContent = curveBundle.kpiSub;
-        document.getElementById("kpiPareto").textContent = curveBundle.paretoVal;
-        document.getElementById("kpiCountSub").textContent = curveBundle.paretoSub;
+        document.getElementById("kpiTopSub").textContent = `${fmtSigned(top.sae)} Elo vs. frontier • ${top.source}`;
+        const best = paretoRows[paretoRows.length - 1];
+        document.getElementById("kpiScore").textContent = `${fmtScore(best.score, best.source)} Elo`;
+        document.getElementById("kpiScoreSub").textContent = `${best.model} (${best.effort}) • ${best.source}`;
+        document.getElementById("kpiPareto").textContent = `${efficient.length} of ${rows.length}`;
+        document.getElementById("kpiCountSub").textContent = `${efficient.filter(r => r.source === "Observed").length} measured scores on the frontier`;
 
         const provMap = {};
         rows.forEach(r => {
@@ -771,13 +645,12 @@
         document.getElementById("kpiProvSub").textContent = `Mean ${provBest[1] >= 0 ? "+" : ""}${provBest[1].toFixed(1)} Elo vs. frontier`;
       }
 
-      renderPlot(rows, paretoRows, curveBundle, showSE, isSub);
+      renderPlot(rows, paretoRows, gridX, gridY, isSub);
       renderTable();
     }
 
-    function fmtCost(c) {
-      if (c < 0.01) return "$" + c.toFixed(4);
-      if (c < 0.1) return "$" + c.toFixed(4);
+    function fmtCost(c, sub = currentMode.startsWith("sub")) {
+      if (sub || c < 0.1) return "$" + c.toFixed(4);
       return "$" + c.toFixed(2);
     }
 
@@ -785,24 +658,14 @@
       return src === "Observed" ? String(Math.round(s)) : s.toFixed(1);
     }
 
-    function renderPlot(rows, paretoRows, curveBundle, showSE, isSub) {
+    function renderPlot(rows, paretoRows, gridX, gridY, isSub) {
       const traces = [
         {
-          x: [...curveBundle.gridX, ...[...curveBundle.gridX].reverse()],
-          y: [...curveBundle.gridUp, ...[...curveBundle.gridDn].reverse()],
-          fill: "toself",
-          fillcolor: "rgba(203, 213, 225, 0.38)",
-          line: { color: "transparent" },
-          name: curveBundle.bandName,
-          hoverinfo: "skip",
-          type: "scatter",
-        },
-        {
-          x: curveBundle.gridX,
-          y: curveBundle.gridY,
+          x: gridX,
+          y: gridY,
           mode: "lines",
           line: { color: "#1E293B", width: 2.5 },
-          name: curveBundle.lineName,
+          name: "Fitted frontier",
           hoverinfo: "skip",
         },
         {
@@ -810,7 +673,7 @@
           y: paretoRows.map(r => r.score),
           mode: "lines",
           line: { color: "#0F766E", width: 1.6, dash: "dash" },
-          name: `Point Pareto (${paretoRows.length})`,
+          name: `Pareto frontier (${paretoRows.length})`,
           hoverinfo: "skip",
         },
       ];
@@ -832,51 +695,23 @@
             },
             text: sub.map(r =>
               `<b>${r.model} (${r.effort})</b><br>` +
-              `Provider: ${r.provider} | ${r.source}` +
-              (r.interval ? `<br>Arena 95% CI ${r.interval[0]}–${r.interval[1]}`
-                          : ` (±${r.se.toFixed(1)} Elo, ±${(r.cost_lse * 100).toFixed(0)}% cost SE)`) + "<br>" +
-              (curveBundle.isMI ? `Mean quality ${r.quality.toFixed(1)} Elo<br>` : "") +
+              `Score ${r.source.toLowerCase()} • API cost ${r.cost_source.toLowerCase()}<br>` +
               `Arena Score: <b>${fmtScore(r.score, r.source)}</b> (Expected: ${r.expected.toFixed(1)})<br>` +
               `Elo vs. Frontier: <b>${r.sae >= 0 ? "+" : ""}${r.sae.toFixed(1)}</b>` +
-              (r.sae_sd !== null ? ` ± ${r.sae_sd.toFixed(1)} SD (95% range: [${r.ci_lo >= 0 ? "+" : ""}${r.ci_lo.toFixed(1)}, ${r.ci_hi >= 0 ? "+" : ""}${r.ci_hi.toFixed(1)}])` : "") +
               ` • Rank #${r.rank}<br>` +
               `Effective Cost: <b>${fmtCost(r.eff_cost)}</b>` +
-              (isSub ? ` (API ${fmtCost(r.api_cost)} / ${r.mult.toFixed(1)}x)` : "") +
-              (curveBundle.isMI
-                ? `<br>Cheaper tie: ${(r.tie * 100).toFixed(1)}% • P(Pareto): <b>${(r.p_pareto * 100).toFixed(1)}%</b>`
-                : (r.pareto ? "<br><b>★ Point Pareto Frontier</b>" : ""))
+              (isSub ? ` (API ${fmtCost(r.api_cost, false)} / ${r.mult.toFixed(1)}x)` : "") +
+              (r.pareto ? "<br><b>★ Pareto efficient</b>" : "")
             ),
             hoverinfo: "text",
           };
-          if (showSE) {
-            trace.error_y = {
-              type: "data",
-              array: sub.map(r => r.se),
-              visible: true,
-              color: COLORS[pgrp],
-              thickness: 1.1,
-              width: 3,
-              opacity: 0.5,
-            };
-            if (!isObs) trace.error_x = {
-              type: "data",
-              symmetric: false,
-              array: sub.map(r => r.eff_cost * (Math.exp(r.cost_lse) - 1)),
-              arrayminus: sub.map(r => r.eff_cost * (1 - Math.exp(-r.cost_lse))),
-              visible: true,
-              color: COLORS[pgrp],
-              thickness: 1.0,
-              width: 2.5,
-              opacity: 0.42,
-            };
-          }
           traces.push(trace);
         }
       }
 
       const xTitle = isSub
-        ? "Effective Subscription Cost per Arena Benchmark (USD, log scale)"
-        : "API Arena Cost (USD, log scale)";
+        ? "Subscription cost per task (USD, log scale)"
+        : "API cost per task (USD, log scale)";
 
       Plotly.newPlot("chart", traces, {
         xaxis: { type: "log", title: xTitle, gridcolor: "#e2e8f0", tickprefix: "$" },
@@ -925,27 +760,21 @@
         case "score":
           cmp = a.score - b.score;
           break;
-        case "quality":
-          cmp = (a.quality ?? a.score) - (b.quality ?? b.score);
-          break;
         case "expected":
           cmp = a.expected - b.expected;
           break;
         case "sae":
           cmp = a.sae - b.sae;
           break;
-        case "ci_lo":
-          cmp = (a.ci_lo ?? a.sae) - (b.ci_lo ?? b.sae);
-          break;
         case "source":
           cmp = sourceRank(a.source) - sourceRank(b.source);
           if (cmp === 0) cmp = a.source.localeCompare(b.source, undefined, { sensitivity: "base" });
           break;
-        case "tie":
-          cmp = (a.tie ?? 0) - (b.tie ?? 0);
+        case "cost_source":
+          cmp = sourceRank(a.cost_source) - sourceRank(b.cost_source);
           break;
-        case "p_pareto":
-          cmp = a.p_pareto - b.p_pareto;
+        case "pareto":
+          cmp = Number(a.pareto) - Number(b.pareto);
           break;
       }
 
@@ -954,6 +783,8 @@
     }
 
     function updateSortHeaders() {
+      document.getElementById("phoneSort").value = sortKey;
+      document.getElementById("reverseSort").textContent = sortDir === "asc" ? "↑" : "↓";
       document.querySelectorAll("th.sortable").forEach(th => {
         const key = th.dataset.sort;
         const isActive = key === sortKey;
@@ -981,38 +812,25 @@
     function renderTable() {
       updateSortHeaders();
       const q = document.getElementById("searchBox").value.trim().toLowerCase();
-      const filtered = q
-        ? currentRows.filter(r =>
-            r.model.toLowerCase().includes(q) ||
-            r.provider.toLowerCase().includes(q) ||
-            r.effort.toLowerCase().includes(q)
-          )
-        : currentRows;
+      const onlyPareto = document.getElementById("paretoOnly").checked;
+      const words = q.split(/\s+/);
+      const filtered = currentRows.filter(r => {
+        const text = [r.model, r.provider, r.effort].join(" ").toLowerCase();
+        return (!onlyPareto || r.pareto) && words.every(w => text.includes(w));
+      });
 
       const sorted = [...filtered].sort(compareRows);
       const meta = document.getElementById("tableMeta");
-      const modeTag = currentIsMI ? "10,000 simulations" : "Live Akaike-averaged frontier (custom view)";
-      if (meta) {
-        meta.textContent = q
-          ? `Showing ${sorted.length} of ${currentRows.length} configs • ${modeTag} • Click any column header to sort`
-          : `${currentRows.length} configs • ${modeTag} • Click any column header to sort`;
-      }
+      meta.textContent = `Showing ${sorted.length} of ${currentRows.length} settings`;
 
       if (!sorted.length) {
         document.getElementById("tableBody").innerHTML =
-          '<tr><td colspan="13" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching configurations</td></tr>';
+          '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching configurations</td></tr>';
         return;
       }
 
       document.getElementById("tableBody").innerHTML = sorted.map(r => {
-        const ciCell = r.ci_lo !== null
-          ? `[${fmtSigned(r.ci_lo)}, ${fmtSigned(r.ci_hi)}]`
-          : '<span class="muted">—</span>';
-        const parCell = currentIsMI
-          ? (r.p_pareto >= 0.5
-              ? `<span class="badge b-par">${(r.p_pareto * 100).toFixed(1)}%</span>`
-              : `<span class="muted">${(r.p_pareto * 100).toFixed(1)}%</span>`)
-          : (r.pareto ? '<span class="badge b-par">Pareto</span>' : "");
+        const parCell = r.pareto ? '<span class="badge b-par">Yes</span>' : '<span class="muted">No</span>';
         return `
           <tr>
             <td class="num">${r.rank}</td>
@@ -1020,13 +838,11 @@
             <td>${r.effort}</td>
             <td class="num">${fmtCost(r.eff_cost)}</td>
             <td class="num ${r.sae >= 0 ? "pos" : "neg"}">${fmtSigned(r.sae)}</td>
-            <td class="num">${parCell}</td>
-            <td class="num">${currentIsMI ? (100 * r.tie).toFixed(1) + "%" : "—"}</td>
+            <td>${parCell}</td>
             <td class="num">${fmtScore(r.score, r.source)}</td>
-            <td class="num">${currentIsMI ? r.quality.toFixed(1) : "—"}</td>
             <td class="num">${r.expected.toFixed(1)}</td>
-            <td class="num">${ciCell}</td>
             <td><span class="badge ${r.source === "Observed" ? "b-obs" : "b-est"}">${r.source}</span></td>
+            <td>${r.cost_source}</td>
             <td>${r.provider}</td>
           </tr>
         `;
@@ -1053,15 +869,14 @@
     });
 
     document.getElementById("obsOnly").addEventListener("change", recompute);
-    document.getElementById("showSE").addEventListener("change", recompute);
-    document.getElementById("effortMode").addEventListener("change", recompute);
-    document.getElementById("slopeMult").addEventListener("input", e => {
-      document.getElementById("val_slopeMult").textContent = parseFloat(e.target.value).toFixed(2) + "x";
-      recompute();
-    });
+    document.getElementById("paretoOnly").addEventListener("change", renderTable);
     document.querySelectorAll(".prov-chk").forEach(chk => chk.addEventListener("change", recompute));
     document.getElementById("searchBox").addEventListener("input", renderTable);
+    const phoneSort = document.getElementById("phoneSort");
+    phoneSort.addEventListener("change", () => toggleSort(phoneSort.value));
+    document.getElementById("reverseSort").addEventListener("click", () => toggleSort(sortKey));
     document.querySelectorAll("th.sortable").forEach(th => {
+      phoneSort.add(new Option(th.textContent.trim(), th.dataset.sort));
       th.addEventListener("click", () => toggleSort(th.dataset.sort));
       th.addEventListener("keydown", e => {
         if (e.key === "Enter" || e.key === " ") {
@@ -1073,10 +888,7 @@
 
     document.getElementById("resetBtn").addEventListener("click", () => {
       document.getElementById("obsOnly").checked = false;
-      document.getElementById("showSE").checked = false;
-      document.getElementById("effortMode").value = "ordered";
-      document.getElementById("slopeMult").value = 1.0;
-      document.getElementById("val_slopeMult").textContent = "1.00x";
+      document.getElementById("paretoOnly").checked = false;
       document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
       document.getElementById("searchBox").value = "";
       sortKey = "rank";

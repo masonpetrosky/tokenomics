@@ -1,105 +1,131 @@
-"""Regression checks for effort ordering, source integrity, and simulation accounting."""
+"""Regression checks for score inputs, holdouts and point-estimate value rankings."""
 
+import itertools
 import unittest
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import isotonic_regression
 
 import analyze as api
+from analyze_subscriptions import SUBSIDY_PATH, TIERS, fit_tier, match_subsidy
 from frontier import compute_pareto_mask
-from quality import STANDARD_EFFORT, _isotonic, attach_intervals, order_quality
 
 
-class QualityTests(unittest.TestCase):
+def efficient(cost, score):
+    """Independent pairwise dominance check."""
+    return np.array(
+        [
+            not any((c < x and s >= y) or (c <= x and s > y) for c, s in zip(cost, score))
+            for x, y in zip(cost, score)
+        ]
+    )
+
+
+class PointEstimates(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.raw = api.load_merged_dataset()
         cls.df, cls.model = api.fit_imputation_model(cls.raw, verbose=False)
-        cls.free, cls.costs = api.generate_mi_draws(cls.model, 1000, ordered=False)
-        cls.draws, cls.paired_costs = api.generate_mi_draws(cls.model, 1000)
+        cls.cohort, cls.cutoff = api.active_cohort(cls.df)
+        cls.ranked, cls.fit = api.rank_settings(cls.cohort)
 
-    def test_score_input(self):
+    def test_only_two_score_inputs(self):
         expected = (self.raw.Analytical_Quality_Elo + self.raw.Presentation_Elo) / 2
-        np.testing.assert_allclose(self.model.quality.features, expected)
-        seen = self.raw["Arena Score"].notna()
-        np.testing.assert_array_equal(self.df.loc[seen, "Arena Score"], self.raw.loc[seen, "Arena Score"])
-        np.testing.assert_array_equal(self.raw["Arena Score"], self.model.quality.reports)
-        self.assertTrue(self.raw.loc[~seen, "Arena_SE"].isna().all())
-        self.assertTrue((self.raw.loc[seen, "Arena_SE"] > 0).all())
-        self.assertTrue((self.draws[:, seen].std(axis=0) > 0).all())
-        np.testing.assert_allclose(self.costs[:, seen], np.broadcast_to(
-            self.raw.loc[seen, "Arena Cost"], self.costs[:, seen].shape))
+        np.testing.assert_allclose(self.df.Pairwise_Elo_Avg, expected)
+        self.assertEqual(
+            set(self.raw),
+            {
+                "Model",
+                "Effort",
+                "Arena Cost",
+                "Arena Score",
+                "AA Cost",
+                "Analytical_Quality_Elo",
+                "Presentation_Elo",
+            },
+        )
+        self.assertAlmostEqual(self.model.beta_score, 0.2854, places=4)
+        self.assertAlmostEqual(self.model.beta_cost, 0.9188, places=4)
 
-    def test_interval_mismatch_is_fatal(self):
-        inputs = self.raw[["Model", "Effort", "Arena Score"]]
-        ci = pd.read_csv(api.INTERVAL_PATH)
+    def test_preserve_reports(self):
+        for col, label in [("Arena Score", "Source"), ("Arena Cost", "Cost Source")]:
+            measured = self.raw[col].notna()
+            np.testing.assert_array_equal(self.df.loc[measured, col], self.raw.loc[measured, col])
+            np.testing.assert_array_equal(self.df[label].eq("Observed"), measured)
+            self.assertTrue(np.isfinite(self.df[col]).all())
+        self.assertTrue((self.df["Arena Cost"] > 0).all())
+
+    def test_anchor_selection(self):
+        x, y = np.array([20, 10]), np.array([1600, 1500])
+        self.assertEqual(api._estimate(15, x, y, 3), (1550, "Interpolated"))
+        self.assertEqual(api._estimate(7, x, y, 3), (1491, "Extrapolated"))
+        self.assertEqual(api._estimate(27, x, y, 3), (1621, "Extrapolated"))
         with self.assertRaises(ValueError):
-            attach_intervals(inputs, ci.iloc[1:])
-        ci.loc[0, "Reported"] += 1
-        with self.assertRaises(ValueError):
-            attach_intervals(inputs, ci)
+            api._estimate(np.nan, x, y, 3)
+        entry = self.df.set_index(["Model", "Effort"]).loc[("GPT-6.3 Astra", "persistent")]
+        self.assertEqual(entry.Source, "Interpolated")
+        self.assertEqual(entry["Cost Source"], "Extrapolated")
 
-    def test_all_ladders_and_special_efforts(self):
-        # Derive ladders independently. Include superseded and below-cutoff rows.
-        standard = self.df.Effort.isin(STANDARD_EFFORT)
-        for _, rows in self.df[standard].groupby("Model"):
-            ids = rows.Effort.map(STANDARD_EFFORT.index).sort_values().index
-            self.assertTrue((np.diff(self.draws[:, ids], axis=1) >= 0).all())
-        np.testing.assert_array_equal(self.draws[:, ~standard], self.free[:, ~standard])
-        np.testing.assert_array_equal(self.costs, self.paired_costs)
-        np.testing.assert_array_equal(self.draws, order_quality(self.free, self.model.quality))
-        np.testing.assert_array_equal(self.draws, order_quality(self.draws, self.model.quality))
-
-    def test_projection_matches_scipy(self):
-        rng = np.random.default_rng(5)
-        for n in range(1, 6):
-            values = rng.normal(size=(70, n))
-            expected = np.stack([isotonic_regression(row).x for row in values])
-            np.testing.assert_allclose(_isotonic(values), expected)
-
-    def test_measured_anchors_take_priority(self):
-        ids = next(ids for ids in self.model.quality.ordered
-                   if len(ids) == 5 and np.isfinite(self.model.quality.reports[ids]).tolist()
-                   == [False, False, True, False, True])
-        x = self.free[:2].copy()
-        x[:, ids] = [[1200, 1100, 1250, 1500, 1300], [1400, 1600, 1300, 1000, 1200]]
-        actual = order_quality(x, self.model.quality)
-        np.testing.assert_array_equal(actual[:, ids],
-                                      [[1150, 1150, 1250, 1300, 1300], [1250] * 5])
-
-    def test_cheaper_tie_wins(self):
-        np.testing.assert_array_equal(compute_pareto_mask([2, 1, 3], [10, 10, 11]),
-                                      [False, True, True])
-        fable = self.df[self.df.Model == "Claude Fable 5.2"]
-        high, xhigh = [fable.index[fable.Effort == level][0] for level in ("high", "xhigh")]
-        self.assertTrue((self.free[:, high] > self.free[:, xhigh]).any())
-        self.assertTrue((self.draws[:, high] == self.draws[:, xhigh]).any())
-        self.assertTrue((self.draws[:, high] < self.draws[:, xhigh]).any())
-
-    def test_rank_accounting_and_dominance(self):
-        cohort = np.flatnonzero(api.compute_cohort_mask(self.df, 1192.2))
-        scores = self.draws[:50, cohort]
-        costs = self.costs[:50, cohort]
-        fit = api.evaluate_mi_frontier(scores, costs, np.geomspace(0.25, 16, 10))
-        np.testing.assert_allclose(fit.mi_expected + fit.mi_sae, scores.mean(axis=0))
-        c1, c2 = costs[:, :, None], costs[:, None, :]
-        s1, s2 = scores[:, :, None], scores[:, None, :]
-        dominated = ((c1 < c2) & (s1 >= s2)) | ((c1 <= c2) & (s1 > s2))
-        tied = ((c1 < c2) & (s1 == s2)).any(axis=1)
-        np.testing.assert_allclose(fit.p_cheaper_tie, tied.mean(axis=0))
-        np.testing.assert_allclose(fit.p_pareto, (~dominated.any(axis=1)).mean(axis=0))
-
-    def test_holdout_ignores_hidden_score(self):
-        cv = api.run_imputation_loocv(self.raw)
+    def test_held_out_score_does_not_enter_prediction(self):
+        holdouts = api.run_imputation_loocv(self.raw)
+        self.assertAlmostEqual(float(np.sqrt((holdouts.Error**2).mean())), 24.43, places=2)
+        row = holdouts.iloc[0]
         altered = self.raw.copy()
-        row = cv.iloc[0]
-        mask = (altered.Model == row.Model) & (altered.Effort == row.Effort)
-        altered.loc[mask, "Arena Score"] += 20
-        altered.loc[mask, "Arena_SE"] += 10
+        altered.loc[(altered.Model == row.Model) & (altered.Effort == row.Effort), "Arena Score"] += 10
         changed = api.run_imputation_loocv(altered).iloc[0]
-        for label in ["Point", "Ordered", "Unconstrained"]:
-            self.assertEqual(row[label], changed[label])
+        self.assertEqual(changed.Prediction, row.Prediction)
+        self.assertAlmostEqual(changed.Error, row.Error - 10)
+
+    def test_direct_same_model_estimates(self):
+        # The measured snapshot has increasing standard effort scores. Check
+        # the original inputs separately so future reversals remain visible.
+        steps = ["low", "medium", "high", "xhigh", "max"]
+        fable = self.df[self.df.Model.eq("Claude Fable 5.2")].set_index("Effort").loc[steps]
+        self.assertEqual(fable.Pairwise_Elo_Avg.tolist(), [1604, 1652.5, 1720, 1781, 1846.5])
+        for level in steps[:-1]:
+            expected = 1433 + self.model.beta_score * (fable.Pairwise_Elo_Avg[level] - 1846.5)
+            self.assertAlmostEqual(fable.loc[level, "Arena Score"], expected)
+        self.assertTrue(self.ranked[self.ranked.Model.eq("Claude Fable 5.2")].Pareto.all())
+
+    def test_membership_under_ties(self):
+        # Identical points share membership. Either strictly cheaper or
+        # strictly better suffices if the other dimension is equal.
+        cost = np.array([2, 1, 3, 2, 1, 3])
+        score = np.array([10, 10, 12, 9, 10, 11])
+        for order in itertools.permutations(range(len(cost))):
+            c, y = cost[list(order)], score[list(order)]
+            np.testing.assert_array_equal(compute_pareto_mask(c, y), efficient(c, y))
+
+    def test_api_ranking(self):
+        r = self.ranked
+        self.assertAlmostEqual(self.cutoff, 1192.176, places=3)
+        self.assertFalse(r.Model.isin(api.SUPERSEDED_MODELS).any())
+        self.assertEqual((len(r), r.Pareto.sum()), (32, 11))
+        np.testing.assert_array_equal(r.Pareto, efficient(r["Arena Cost"], r["Arena Score"]))
+        expected = self.fit.predict(r["Arena Cost"].to_numpy())
+        np.testing.assert_allclose(r["Expected Score"], expected)
+        np.testing.assert_allclose(r["Score Above Expected"], r["Arena Score"] - expected)
+        self.assertTrue(r["Score Above Expected"].is_monotonic_decreasing)
+        self.assertEqual(list(r.Effort.head(2)), ["low", "medium"])
+        self.assertAlmostEqual(r.iloc[0]["Score Above Expected"], 48.76, places=2)
+        self.assertAlmostEqual(r.iloc[1]["Score Above Expected"], 48.59, places=2)
+
+    def test_all_subscription_tiers(self):
+        rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
+        df = self.ranked.copy()
+        df["API_Rank_3P"] = df.Rank
+        for tier in TIERS:
+            ranked, fit = fit_tier(df, rules, tier)
+            multipliers = [match_subsidy(m, rules)[f"Sub_Mult_{tier}"] for m in ranked.Model]
+            np.testing.assert_allclose(ranked.Sub_Cost, ranked["Arena Cost"] / multipliers)
+            np.testing.assert_array_equal(
+                ranked.Sub_Pareto, efficient(ranked.Sub_Cost, ranked["Arena Score"])
+            )
+            np.testing.assert_allclose(
+                ranked.Sub_SAE, ranked["Arena Score"] - fit.predict(ranked.Sub_Cost.to_numpy())
+            )
+            self.assertTrue(ranked.Sub_SAE.is_monotonic_decreasing)
+            self.assertEqual(ranked.Model.iloc[0], "Claude Opus 5.5" if tier == 20 else "GPT-6.3 Astra")
 
 
 if __name__ == "__main__":

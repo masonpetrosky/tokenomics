@@ -17,8 +17,8 @@ strict monotonicity and strict concavity everywhere while avoiding brittle hard
 switching when delta-AICc < 2.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 import numpy as np
 from scipy.optimize import minimize_scalar
@@ -62,14 +62,16 @@ class AkaikeFrontier:
 
 
 def compute_pareto_mask(costs: np.ndarray, scores: np.ndarray) -> np.ndarray:
-    """Return boolean mask of non-dominated (cost, score) rows (no cheaper row scores higher)."""
+    """Keep identical efficient points. A cheaper equal score or higher same-price score wins."""
     c_arr = np.asarray(costs, dtype=float)
     s_arr = np.asarray(scores, dtype=float)
     order = np.lexsort((-s_arr, c_arr))
     mask = np.zeros(len(c_arr), dtype=bool)
     best_score = -np.inf
+    best_cost = np.inf
     for idx in order:
-        if s_arr[idx] > best_score:
+        if s_arr[idx] > best_score or (s_arr[idx] == best_score and c_arr[idx] == best_cost):
+            best_cost = c_arr[idx]
             mask[idx] = True
             best_score = s_arr[idx]
     return mask
