@@ -4,8 +4,7 @@ Tokenomics (Subscription-Adjusted): Individual Model Arena Score vs. Effective S
 Applies empirically measured SemiAnalysis per-model subscription subsidy multipliers
 across three consumer tier baselines ($20/mo, $100/mo, and $200/mo) to all frontier-class
 Anthropic, OpenAI, and Google configurations meeting the dynamic >=20% win-rate cutoff
-using full floating-point precision and the exact same M = 1,000 correlated Rubin
-Multiple Imputation draws as analyze.py.
+using the same underlying quality and cost draws as analyze.py.
 Each draw fits an Akaike-weighted (AICc) monotone-concave frontier across Semi-Log,
 Box-Cox Power Law, and Shifted Log.
 
@@ -26,8 +25,7 @@ from openpyxl.utils import get_column_letter
 import pandas as pd
 
 from analyze import (
-    MI_DRAWS,
-    MI_SEED,
+    effort_sensitivity,
     MIFrontierResult,
     SUPERSEDED_MODELS,
     compute_cohort_mask,
@@ -37,6 +35,7 @@ from analyze import (
     generate_mi_draws,
     load_merged_dataset,
 )
+from quality import order_quality
 from frontier import AkaikeFrontier, compute_pareto_mask, fit_akaike_frontier
 
 warnings.filterwarnings("ignore")
@@ -84,12 +83,15 @@ def fit_tier_mi(
         cost_divisors=mults,
     )
 
+    df["Mean Quality"] = mi_res.mean_quality
+    df["Quality SD"] = mi_res.sd_quality
     df["Sub_Expected_Score"] = mi_res.mi_expected
     df["Sub_SAE"] = mi_res.mi_sae
     df["Sub_SAE_SD"] = mi_res.sae_sd
     df["Sub_CI_Low"] = mi_res.ci_lo
     df["Sub_CI_High"] = mi_res.ci_hi
     df["Sub_P_Pareto"] = mi_res.p_pareto
+    df["P_Cheaper_Tie"] = mi_res.p_cheaper_tie
 
     ranked = df.sort_values("Sub_SAE", ascending=False).reset_index(drop=True)
     ranked["Sub_Rank"] = ranked.index + 1
@@ -117,7 +119,7 @@ def save_main_chart(
         mi_res.curve_mean + mi_res.curve_sd,
         color="#CBD5E1",
         alpha=0.45,
-        label=f"MI Frontier ±1 SD Band (M={mi_res.n_draws:,})",
+        label=f"Frontier ±1 SD ({mi_res.n_draws:,} draws)",
     )
     ax1.plot(
         mi_res.x_grid,
@@ -125,7 +127,7 @@ def save_main_chart(
         color="#1E293B",
         linewidth=2.2,
         label=(
-            f"MI AICc-Avg Frontier\n"
+            f"Mean fitted frontier\n"
             f"(SL {w[0]*100:.0f}% / BC {w[1]*100:.0f}% / ShL {w[2]*100:.0f}%)"
         ),
     )
@@ -213,7 +215,7 @@ def save_main_chart(
     )
     ax1.set_ylabel("Arena Score (Elo)", fontsize=11, fontweight="bold")
     ax1.set_title(
-        f"Subscription Score vs. Cost (≥{elo_cutoff:.1f} Elo / ≥20% Win Rate): Rubin MI (n = {len(df)}, M = {mi_res.n_draws:,})",
+        f"Subscription score vs. cost • Ordered effort • ≥{elo_cutoff:.1f} Elo • {len(df)} settings • {mi_res.n_draws:,} draws",
         fontsize=10.8,
         fontweight="bold",
         pad=10,
@@ -259,9 +261,9 @@ def save_main_chart(
     ax2.set_yticks(y_pos)
     ax2.set_yticklabels(labels, fontsize=8.0)
     ax2.set_xlim(x_left, x_right)
-    ax2.set_xlabel("MI Mean Elo Above / Below Frontier (±1 SD)", fontsize=10.5, fontweight="bold")
+    ax2.set_xlabel("Mean Elo Above / Below Frontier (±1 SD)", fontsize=10.5, fontweight="bold")
     ax2.set_title(
-        "Top 15 & Bottom 10 Relative to Frontier\n([Nx] = Subsidy Multiplier; bars ±1 MI SD)",
+        "Top 15 & Bottom 10 Relative to Frontier\n([Nx] = Subsidy Multiplier • bars ±1 SD)",
         fontsize=11.6,
         fontweight="bold",
         pad=10,
@@ -320,7 +322,7 @@ def save_tier_comparison_chart(
         x_lo = min(-26.0, float((vals - sds).min()) - 22.0)
         x_hi = max(float((vals + sds).max()) + 18.0, 56.0)
         ax.set_xlim(x_lo, x_hi)
-        ax.set_xlabel("MI Mean Elo vs. Tier Frontier (±1 SD)", fontsize=9.6, fontweight="bold")
+        ax.set_xlabel("Mean Elo vs. Tier Frontier (±1 SD)", fontsize=9.6, fontweight="bold")
         ax.set_title(
             f"{tier_name} Tier (SL {w[0]*100:.0f}% / BC {w[1]*100:.0f}% / ShL {w[2]*100:.0f}%)\n({plan_subtitles[tier_name]})",
             fontsize=10.0,
@@ -335,7 +337,7 @@ def save_tier_comparison_chart(
     ]
     fig.legend(handles=handles, loc="lower center", ncol=3, fontsize=9.5, frameon=True, bbox_to_anchor=(0.5, -0.02))
     fig.suptitle(
-        "Subscription Tier Sensitivity: Top 10 Models by Rubin MI Elo vs. Akaike Frontier (±1 SD)",
+        "Top 10 settings by mean Elo above the fitted frontier at each subscription tier (±1 SD)",
         fontsize=12.8,
         fontweight="bold",
         y=1.02,
@@ -357,12 +359,19 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
         "Sub_Mult_200": '0.0"x"',
         "Sub_Cost": "$#,##0.0000",
         "Arena Score": "0.0",
+        "Mean Quality": "0.0",
+        "Quality SD": "0.0",
+        "Ordered_P": "0.0%",
+        "Unconstrained_P": "0.0%",
+        "Ordered_SAE": "+0.0;-0.0;0.0",
+        "Unconstrained_SAE": "+0.0;-0.0;0.0",
         "Sub_Expected_Score": "0.0",
         "Sub_SAE": "+0.0;-0.0;0.0",
         "Sub_SAE_SD": "0.0",
         "Sub_CI_Low": "+0.0;-0.0;0.0",
         "Sub_CI_High": "+0.0;-0.0;0.0",
         "Sub_P_Pareto": "0.0%",
+        "P_Cheaper_Tie": "0.0%",
         "SAE_20": "+0.0;-0.0;0.0",
         "SAE_100": "+0.0;-0.0;0.0",
         "SAE_200": "+0.0;-0.0;0.0",
@@ -372,6 +381,11 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
         "Sub_Max_SAE": "+0.0;-0.0;0.0",
     }
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        writer.book.calculation.calcMode = "autoNoTable"
+        writer.book.calculation.iterate = True
+        writer.book.calculation.iterateCount = 100
+        writer.book.calculation.iterateDelta = 0.001
+        writer.book.calculation.fullCalcOnLoad = True
         for sheet_name, frame in sheets.items():
             frame.to_excel(writer, sheet_name=sheet_name, index=False)
             ws = writer.sheets[sheet_name]
@@ -405,7 +419,8 @@ def main() -> None:
 
     df_raw = load_merged_dataset()
     df_all, imp_model = fit_imputation_model(df_raw, verbose=False)
-    score_draws, cost_draws = generate_mi_draws(imp_model, n_draws=MI_DRAWS, seed=MI_SEED)
+    raw_draws, cost_draws = generate_mi_draws(imp_model, ordered=False)
+    score_draws = order_quality(raw_draws, imp_model.quality)
 
     api_df = pd.read_excel(API_RANKING_PATH, sheet_name="Ranking")
     sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
@@ -433,6 +448,14 @@ def main() -> None:
     r20, mi20, pt20, n20 = fit_tier_mi(df_sub, sub_indices, score_draws, cost_draws, sub_rules, "Sub_Mult_20")
     r100, mi100, pt100, n100 = fit_tier_mi(df_sub, sub_indices, score_draws, cost_draws, sub_rules, "Sub_Mult_100")
     r200, mi200, pt200, n200 = fit_tier_mi(df_sub, sub_indices, score_draws, cost_draws, sub_rules, "Sub_Mult_200")
+
+    comparisons = []
+    for tier, result in [(20, mi20), (100, mi100), (200, mi200)]:
+        _, control, _, _ = fit_tier_mi(df_sub, sub_indices, raw_draws, cost_draws,
+                                       sub_rules, f"Sub_Mult_{tier}")
+        table = effort_sensitivity(df_sub, result, control)
+        table.insert(0, "Tier", f"${tier}/mo")
+        comparisons.append(table)
 
     for label, mi, pt, n_par, r_df in [
         ("$20/mo", mi20, pt20, n20, r20),
@@ -497,19 +520,21 @@ def main() -> None:
         "Subsidy_Multiplier",
         "Sub_Cost",
         "Arena Score",
+        "Arena_CI_Low",
+        "Arena_CI_High",
+        "Mean Quality",
+        "Quality SD",
         "Sub_Expected_Score",
         "Sub_SAE",
         "Sub_SAE_SD",
         "Sub_CI_Low",
         "Sub_CI_High",
         "Sub_P_Pareto",
+        "P_Cheaper_Tie",
         "Source",
         "Sub_Pareto",
     ]
     out_df = r100[out_cols].copy()
-    for col in ["Sub_Expected_Score", "Sub_SAE", "Sub_SAE_SD", "Sub_CI_Low", "Sub_CI_High"]:
-        out_df[col] = out_df[col].round(1)
-    out_df["Sub_P_Pareto"] = out_df["Sub_P_Pareto"].round(4)
     pareto_out = out_df[out_df["Sub_Pareto"]].sort_values("Sub_Cost").reset_index(drop=True)
 
     active_prefixes = {match_subsidy(m, sub_rules)["Model_Prefix"] for m in df_sub["Model"].unique()}
@@ -524,6 +549,7 @@ def main() -> None:
             "Tier Comparison": tier_comp,
             "Provider Summary": prov_sum,
             "Subsidy Multipliers": active_sub_rules,
+            "Effort Sensitivity": pd.concat(comparisons, ignore_index=True),
         },
     )
 

@@ -1,12 +1,4 @@
-"""
-Build self-contained interactive Plotly dashboard at docs/index.html for GitHub Pages.
-
-Embeds the full-precision dataset (no premature rounding) alongside exact M = 1,000
-Rubin Multiple Imputation summaries for all 4 preset modes (API, Sub $20/mo,
-Sub $100/mo, Sub $200/mo), plus a live client-side Akaike-weighted (AICc)
-monotone-concave frontier engine with exact parity to frontier.py for custom filters
-and slider exploration.
-"""
+"""Embed paired simulation summaries in the interactive value dashboard."""
 
 import json
 from pathlib import Path
@@ -15,7 +7,6 @@ import pandas as pd
 
 from analyze import (
     MI_DRAWS,
-    MI_SEED,
     MIN_WIN_RATE,
     SUPERSEDED_MODELS,
     compute_cohort_mask,
@@ -25,6 +16,7 @@ from analyze import (
     generate_mi_draws,
     load_merged_dataset,
 )
+from quality import order_quality
 from analyze_subscriptions import SUBSIDY_PATH, match_subsidy
 
 ROOT = Path(__file__).resolve().parent
@@ -72,12 +64,14 @@ def build_mi_preset_payload(
     for local_i, global_i in enumerate(row_indices):
         key = f"{df['Model'].iloc[global_i]}|{df['Effort'].iloc[global_i]}"
         rows_map[key] = {
-            "expected": round(float(mi.mi_expected[local_i]), 1),
-            "sae": round(float(mi.mi_sae[local_i]), 1),
-            "sd": round(float(mi.sae_sd[local_i]), 1),
-            "ci_lo": round(float(mi.ci_lo[local_i]), 1),
-            "ci_hi": round(float(mi.ci_hi[local_i]), 1),
-            "p_pareto": round(float(mi.p_pareto[local_i]), 3),
+            "quality": float(mi.mean_quality[local_i]),
+            "expected": float(mi.mi_expected[local_i]),
+            "sae": float(mi.mi_sae[local_i]),
+            "sd": float(mi.sae_sd[local_i]),
+            "ci_lo": float(mi.ci_lo[local_i]),
+            "ci_hi": float(mi.ci_hi[local_i]),
+            "p_pareto": float(mi.p_pareto[local_i]),
+            "tie": float(mi.p_cheaper_tie[local_i]),
         }
     return {
         "n_draws": mi.n_draws,
@@ -95,7 +89,8 @@ def main() -> None:
     OUT_HTML.parent.mkdir(parents=True, exist_ok=True)
     df_raw = load_merged_dataset()
     df_all, imp_model = fit_imputation_model(df_raw, verbose=False)
-    score_draws, cost_draws = generate_mi_draws(imp_model, n_draws=MI_DRAWS, seed=MI_SEED)
+    raw_draws, cost_draws = generate_mi_draws(imp_model, ordered=False)
+    ordered_draws = order_quality(raw_draws, imp_model.quality)
     sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
 
     # Restrict dashboard cohort to active (non-superseded) models with >= 20% win rate vs. #1
@@ -122,19 +117,17 @@ def main() -> None:
                 "pgrp": prov if prov in ("Anthropic", "Google", "OpenAI") else "Other",
                 "family": classify_family(model, prov),
                 "effort": str(r["Effort"]),
-                "api_cost": round(float(r["Arena Cost"]), 6),
-                "score": round(float(r["Arena Score"]), 2),
-                "score_aq": round(float(r["Arena Score (AQ Only)"]), 2),
-                "score_pres": round(float(r["Arena Score (Pres Only)"]), 2),
-                "score_aa": round(float(r["Arena Score (AA Only)"]), 2),
-                "anchor_score": round(float(r["Anchor_Score"]), 2),
+                "api_cost": float(r["Arena Cost"]),
+                "score": float(r["Arena Score"]),
+                "interval": ([int(r["Arena_CI_Low"]), int(r["Arena_CI_High"])]
+                             if r["Source"] == "Observed" else None),
+                "anchor_score": float(r["Anchor_Score"]),
                 "se": round(float(r["Score_SE"]), 1),
                 "cost_lse": round(float(r["Cost_Log_SE"]), 4),
                 "source": str(r["Source"]),
             }
         )
 
-    # Precompute exact M = 1,000 Rubin MI summaries for all 4 default preset modes
     sub20_divs = np.array(
         [float(match_subsidy(df_all["Model"].iloc[i], sub_rules)["Sub_Mult_20"]) for i in sub_idx],
         dtype=float,
@@ -148,23 +141,25 @@ def main() -> None:
         dtype=float,
     )
 
-    mi_presets = {
-        "api": build_mi_preset_payload(
-            df_all, score_draws, cost_draws, all_idx, np.ones(len(all_idx)), np.geomspace(0.25, 16.0, 110)
-        ),
-        "sub20": build_mi_preset_payload(
-            df_all, score_draws, cost_draws, sub_idx, sub20_divs, np.geomspace(0.012, 13.0, 110)
-        ),
-        "sub100": build_mi_preset_payload(
-            df_all, score_draws, cost_draws, sub_idx, sub100_divs, np.geomspace(0.0045, 1.3, 110)
-        ),
-        "sub200": build_mi_preset_payload(
-            df_all, score_draws, cost_draws, sub_idx, sub200_divs, np.geomspace(0.0045, 1.3, 110)
-        ),
-    }
+    mi_presets = {}
+    for mode, score_draws in [("ordered", ordered_draws), ("free", raw_draws)]:
+        mi_presets[mode] = {
+            "api": build_mi_preset_payload(
+                df_all, score_draws, cost_draws, all_idx, np.ones(len(all_idx)), np.geomspace(0.25, 16.0, 110)
+            ),
+            "sub20": build_mi_preset_payload(
+                df_all, score_draws, cost_draws, sub_idx, sub20_divs, np.geomspace(0.012, 13.0, 110)
+            ),
+            "sub100": build_mi_preset_payload(
+                df_all, score_draws, cost_draws, sub_idx, sub100_divs, np.geomspace(0.0045, 1.3, 110)
+            ),
+            "sub200": build_mi_preset_payload(
+                df_all, score_draws, cost_draws, sub_idx, sub200_divs, np.geomspace(0.0045, 1.3, 110)
+            ),
+        }
 
-    data_json = json.dumps(records)
-    mi_json = json.dumps(mi_presets)
+    data_json = json.dumps(records, allow_nan=False)
+    mi_json = json.dumps(mi_presets, allow_nan=False)
     n_total = len(records)
     n_obs = sum(1 for r in records if r["source"] == "Observed")
     n_obs_sub = sum(1 for r in records if r["source"] == "Observed" and r["pgrp"] != "Other")
@@ -296,7 +291,7 @@ def main() -> None:
       font-weight: 600;
       color: #334155;
     }}
-    .imp-slider input[type="range"] {{ width: 150px; accent-color: var(--accent); }}
+    .imp-slider input[type="range"] {{ width: clamp(90px, 24vw, 150px); accent-color: var(--accent); }}
     .sliders-grid {{
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -349,6 +344,14 @@ def main() -> None:
       border-radius: 8px;
       font-size: 0.86rem;
       min-width: 240px;
+    }}
+    #orderNote {{ margin-top: .65rem; line-height: 1.5; }}
+    @media (max-width: 620px) {{
+      main {{ padding: 0 .7rem; }}
+      .card {{ padding: .8rem; }}
+      .imp-slider, .imp-bar label {{ flex-wrap: wrap; }}
+      .table-head input {{ width: 100%; min-width: 0; }}
+      .table-wrap th, .table-wrap td {{ padding: .5rem .35rem; }}
     }}
     .table-wrap {{ overflow-x: auto; max-height: 520px; overflow-y: auto; }}
     table {{ width: 100%; border-collapse: collapse; font-size: 0.84rem; }}
@@ -416,7 +419,7 @@ def main() -> None:
     <div class="wrap">
       <div>
         <h1>Tokenomics: Interactive LLM Value Explorer</h1>
-        <p>Arena Score vs. Cost across {n_total} active frontier-class configs (≥{elo_cutoff:.1f} Elo / ≥{MIN_WIN_RATE*100:.0f}% win rate vs. #1 at {top_score:.0f}, superseded generations excluded) — 50/50 AA-Briefcase Analytical Quality + Presentation Elo FE, Student-t Rubin MI (M={MI_DRAWS:,}), and Akaike-averaged frontiers</p>
+        <p>{n_total} settings at ≥{elo_cutoff:.1f} Elo (≥{MIN_WIN_RATE*100:.0f}% win rate vs. the leader). Estimates use 50% Briefcase Analytical Quality Elo and 50% Presentation Elo.</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -447,12 +450,10 @@ def main() -> None:
 
       <div class="imp-bar">
         <label style="display:inline-flex;align-items:center;gap:0.45rem;font-weight:600;color:#334155;">
-          Score Imputer:
-          <select id="imputerMode">
-            <option value="pw" selected>50/50 Briefcase Pairwise Elo: Analytical Quality + Presentation (Default MI)</option>
-            <option value="aq">Analytical Quality Elo Only</option>
-            <option value="pres">Presentation Elo Only</option>
-            <option value="aa">Full AA Intelligence Index Only</option>
+          Effort order
+          <select id="effortMode">
+            <option value="ordered" selected>Ordered, ties allowed</option>
+            <option value="free">Unconstrained</option>
           </select>
         </label>
         <div class="imp-slider" title="Scales the extrapolated within-model effort slope relative to the fitted FE estimate (1.00x = empirical FE)">
@@ -462,6 +463,7 @@ def main() -> None:
         </div>
       </div>
 
+      <div class="table-sub" id="orderNote" aria-live="polite"></div>
       <div id="subControls" class="sliders-grid hidden">
         <div class="slider-item">
           <label>Claude Opus 5.5 <span id="val_claude_opus">57.3x</span></label>
@@ -529,21 +531,24 @@ def main() -> None:
         </div>
         <input type="text" id="searchBox" placeholder="Filter by model, provider, or effort..." />
       </div>
+      <p class="table-sub">Arena Score shows the reported or estimated point value. In simulations, value equals mean quality minus the mean fitted frontier at that setting’s cost. The 95% range covers simulated value. Cheaper tie counts simulations in which another setting matches this quality for less. Hover on a measured point for its Arena interval.</p>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th class="num sortable" data-sort="rank" tabindex="0" aria-sort="ascending">Rank<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="model" tabindex="0" aria-sort="none">Model<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="sortable" data-sort="provider" tabindex="0" aria-sort="none">Provider<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="effort" tabindex="0" aria-sort="none">Effort<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="eff_cost" tabindex="0" aria-sort="none">Effective Cost<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Arena Score<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="expected" tabindex="0" aria-sort="none">Frontier Expected<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="sae" tabindex="0" aria-sort="none">Elo vs. Frontier<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="ci_lo" tabindex="0" aria-sort="none">95% MI CI<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="sortable" data-sort="source" tabindex="0" aria-sort="none">Source<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="p_pareto" tabindex="0" aria-sort="none">P(Pareto)<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="tie" tabindex="0" aria-sort="none" title="Share of simulations with an equally good, cheaper alternative">Cheaper tie<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Arena Score<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="quality" tabindex="0" aria-sort="none">Mean quality<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="expected" tabindex="0" aria-sort="none">Frontier Expected<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="ci_lo" tabindex="0" aria-sort="none">95% range<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="source" tabindex="0" aria-sort="none">Source<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="provider" tabindex="0" aria-sort="none">Provider<span class="sort-ind" aria-hidden="true"></span></th>
             </tr>
           </thead>
           <tbody id="tableBody"></tbody>
@@ -587,11 +592,13 @@ def main() -> None:
       effort: "desc",
       eff_cost: "asc",
       score: "desc",
+      quality: "desc",
       expected: "desc",
       sae: "desc",
       ci_lo: "desc",
       source: "desc",
       p_pareto: "desc",
+      tie: "desc",
     }};
 
     let currentMode = "api";
@@ -618,9 +625,9 @@ def main() -> None:
       }});
     }}
 
-    function isDefaultPreset(obsOnly, activeProvs, subs, impMode, slopeMult) {{
+    function isDefaultPreset(obsOnly, activeProvs, subs, effortMode, slopeMult) {{
       if (obsOnly) return false;
-      if (impMode !== "pw" || Math.abs(slopeMult - 1.0) > 0.005) return false;
+      if (Math.abs(slopeMult - 1.0) > 0.005) return false;
       const reqProvs = currentMode.startsWith("sub")
         ? ["Anthropic", "Google", "OpenAI"]
         : ["Anthropic", "Google", "OpenAI", "Other"];
@@ -633,7 +640,7 @@ def main() -> None:
           if (Math.abs(subs[k] - preset[k]) > 0.05) return false;
         }}
       }}
-      return Boolean(MI_PRESETS[currentMode]);
+      return Boolean(MI_PRESETS[effortMode][currentMode]);
     }}
 
     function aiccGauss(rss, n, kReg) {{
@@ -767,7 +774,7 @@ def main() -> None:
     function recompute() {{
       const obsOnly = document.getElementById("obsOnly").checked;
       const showSE = document.getElementById("showSE").checked;
-      const impMode = document.getElementById("imputerMode").value;
+      const effortMode = document.getElementById("effortMode").value;
       const slopeMult = parseFloat(document.getElementById("slopeMult").value);
       const activeProvs = new Set(
         Array.from(document.querySelectorAll(".prov-chk:checked")).map(c => c.value)
@@ -776,8 +783,14 @@ def main() -> None:
       document.getElementById("obsOnlyLabel").textContent = `Observed Only (n=${{isSub ? N_OBS_SUB : N_OBS_API}})`;
       document.getElementById("otherProvWrap").classList.toggle("hidden", isSub || !RAW_DATA.some(r => r.pgrp === "Other"));
       const subs = getSliderSubs();
-      const useMI = isDefaultPreset(obsOnly, activeProvs, subs, impMode, slopeMult);
+      const useMI = isDefaultPreset(obsOnly, activeProvs, subs, effortMode, slopeMult);
       currentIsMI = useMI;
+      document.getElementById("effortMode").disabled = !useMI;
+      document.getElementById("orderNote").textContent = !useMI
+        ? "Custom view uses point estimates only. Reset to restore simulations and effort ordering."
+        : effortMode === "ordered"
+          ? "Across {MI_DRAWS:,} simulations, quality can rise or tie from Low through Max within each model. A cheaper tie wins. Arena scores have measurement uncertainty."
+          : "The same {MI_DRAWS:,} simulations allow quality to fall at higher effort. Costs and Arena measurement uncertainty are unchanged.";
 
       let rows = RAW_DATA.filter(r => {{
         if (obsOnly && r.source !== "Observed") return false;
@@ -791,10 +804,7 @@ def main() -> None:
           mult = subs[r.family] || 1.0;
           eff_cost = r.api_cost / mult;
         }}
-        let baseScore = r.score;
-        if (impMode === "aq") baseScore = r.score_aq;
-        else if (impMode === "pres") baseScore = r.score_pres;
-        else if (impMode === "aa") baseScore = r.score_aa;
+        const baseScore = r.score;
         let adjScore = baseScore;
         if (r.source === "Extrapolated") {{
           adjScore = r.anchor_score + slopeMult * (baseScore - r.anchor_score);
@@ -838,15 +848,17 @@ def main() -> None:
 
       let curveBundle = null;
       if (useMI) {{
-        const preset = MI_PRESETS[currentMode];
+        const preset = MI_PRESETS[effortMode][currentMode];
         rows.forEach(r => {{
           const m = preset.rows[r.model + "|" + r.effort];
+          r.quality = m.quality;
           r.expected = m.expected;
           r.sae = m.sae;
           r.sae_sd = m.sd;
           r.ci_lo = m.ci_lo;
           r.ci_hi = m.ci_hi;
           r.p_pareto = m.p_pareto;
+          r.tie = m.tie;
         }});
         const w = preset.mean_weights;
         curveBundle = {{
@@ -855,9 +867,9 @@ def main() -> None:
           gridY: preset.curve_mean,
           gridUp: preset.curve_mean.map((y, i) => y + preset.curve_sd[i]),
           gridDn: preset.curve_mean.map((y, i) => y - preset.curve_sd[i]),
-          bandName: `MI Frontier ±1 SD (M=${{preset.n_draws.toLocaleString()}})`,
-          lineName: `MI AICc-Avg (SL ${{(w[0]*100).toFixed(0)}}% / BC ${{(w[1]*100).toFixed(0)}}% / ShL ${{(w[2]*100).toFixed(0)}}%)`,
-          kpiTitle: `Rubin MI (M=${{preset.n_draws.toLocaleString()}})`,
+          bandName: `Frontier ±1 SD (M=${{preset.n_draws.toLocaleString()}})`,
+          lineName: `Mean frontier (SL ${{(w[0]*100).toFixed(0)}}% / BC ${{(w[1]*100).toFixed(0)}}% / ShL ${{(w[2]*100).toFixed(0)}}%)`,
+          kpiTitle: `Simulations (n=${{preset.n_draws.toLocaleString()}})`,
           kpiSub: `SL ${{(w[0]*100).toFixed(0)}}% / BC ${{(w[1]*100).toFixed(0)}}% / ShL ${{(w[2]*100).toFixed(0)}}% • RMSE ±${{preset.mean_rmse.toFixed(1)}} Elo`,
           paretoVal: `${{preset.mean_n_pareto.toFixed(1)}} avg`,
           paretoSub: `${{paretoRows.length}} point Pareto out of ${{rows.length}}`,
@@ -986,20 +998,22 @@ def main() -> None:
             text: sub.map(r =>
               `<b>${{r.model}} (${{r.effort}})</b><br>` +
               `Provider: ${{r.provider}} | ${{r.source}}` +
-              (r.se > 0 ? ` (±${{r.se.toFixed(1)}} Elo, ±${{(r.cost_lse * 100).toFixed(0)}}% cost SE)` : "") + `<br>` +
+              (r.interval ? `<br>Arena 95% CI ${{r.interval[0]}}–${{r.interval[1]}}`
+                          : ` (±${{r.se.toFixed(1)}} Elo, ±${{(r.cost_lse * 100).toFixed(0)}}% cost SE)`) + "<br>" +
+              (curveBundle.isMI ? `Mean quality ${{r.quality.toFixed(1)}} Elo<br>` : "") +
               `Arena Score: <b>${{fmtScore(r.score, r.source)}}</b> (Expected: ${{r.expected.toFixed(1)}})<br>` +
               `Elo vs. Frontier: <b>${{r.sae >= 0 ? "+" : ""}}${{r.sae.toFixed(1)}}</b>` +
-              (r.sae_sd !== null ? ` ± ${{r.sae_sd.toFixed(1)}} SD (95% CI: [${{r.ci_lo >= 0 ? "+" : ""}}${{r.ci_lo.toFixed(1)}}, ${{r.ci_hi >= 0 ? "+" : ""}}${{r.ci_hi.toFixed(1)}}])` : "") +
+              (r.sae_sd !== null ? ` ± ${{r.sae_sd.toFixed(1)}} SD (95% range: [${{r.ci_lo >= 0 ? "+" : ""}}${{r.ci_lo.toFixed(1)}}, ${{r.ci_hi >= 0 ? "+" : ""}}${{r.ci_hi.toFixed(1)}}])` : "") +
               ` • Rank #${{r.rank}}<br>` +
               `Effective Cost: <b>${{fmtCost(r.eff_cost)}}</b>` +
               (isSub ? ` (API ${{fmtCost(r.api_cost)}} / ${{r.mult.toFixed(1)}}x)` : "") +
               (curveBundle.isMI
-                ? `<br>P(Pareto): <b>${{(r.p_pareto * 100).toFixed(1)}}%</b>`
+                ? `<br>Cheaper tie: ${{(r.tie * 100).toFixed(1)}}% • P(Pareto): <b>${{(r.p_pareto * 100).toFixed(1)}}%</b>`
                 : (r.pareto ? "<br><b>★ Point Pareto Frontier</b>" : ""))
             ),
             hoverinfo: "text",
           }};
-          if (showSE && !isObs) {{
+          if (showSE) {{
             trace.error_y = {{
               type: "data",
               array: sub.map(r => r.se),
@@ -1009,7 +1023,7 @@ def main() -> None:
               width: 3,
               opacity: 0.5,
             }};
-            trace.error_x = {{
+            if (!isObs) trace.error_x = {{
               type: "data",
               symmetric: false,
               array: sub.map(r => r.eff_cost * (Math.exp(r.cost_lse) - 1)),
@@ -1076,6 +1090,9 @@ def main() -> None:
         case "score":
           cmp = a.score - b.score;
           break;
+        case "quality":
+          cmp = (a.quality ?? a.score) - (b.quality ?? b.score);
+          break;
         case "expected":
           cmp = a.expected - b.expected;
           break;
@@ -1088,6 +1105,9 @@ def main() -> None:
         case "source":
           cmp = sourceRank(a.source) - sourceRank(b.source);
           if (cmp === 0) cmp = a.source.localeCompare(b.source, undefined, {{ sensitivity: "base" }});
+          break;
+        case "tie":
+          cmp = (a.tie ?? 0) - (b.tie ?? 0);
           break;
         case "p_pareto":
           cmp = a.p_pareto - b.p_pareto;
@@ -1136,7 +1156,7 @@ def main() -> None:
 
       const sorted = [...filtered].sort(compareRows);
       const meta = document.getElementById("tableMeta");
-      const modeTag = currentIsMI ? "Rubin MI (M={MI_DRAWS:,}) exact parity" : "Live Akaike-averaged frontier (custom view)";
+      const modeTag = currentIsMI ? "{MI_DRAWS:,} simulations" : "Live Akaike-averaged frontier (custom view)";
       if (meta) {{
         meta.textContent = q
           ? `Showing ${{sorted.length}} of ${{currentRows.length}} configs • ${{modeTag}} • Click any column header to sort`
@@ -1145,7 +1165,7 @@ def main() -> None:
 
       if (!sorted.length) {{
         document.getElementById("tableBody").innerHTML =
-          '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching configurations</td></tr>';
+          '<tr><td colspan="13" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching configurations</td></tr>';
         return;
       }}
 
@@ -1162,15 +1182,17 @@ def main() -> None:
           <tr>
             <td class="num">${{r.rank}}</td>
             <td><b>${{r.model}}</b></td>
-            <td>${{r.provider}}</td>
             <td>${{r.effort}}</td>
             <td class="num">${{fmtCost(r.eff_cost)}}</td>
-            <td class="num">${{fmtScore(r.score, r.source)}}</td>
-            <td class="num">${{r.expected.toFixed(1)}}</td>
             <td class="num ${{r.sae >= 0 ? "pos" : "neg"}}">${{fmtSigned(r.sae)}}</td>
+            <td class="num">${{parCell}}</td>
+            <td class="num">${{currentIsMI ? (100 * r.tie).toFixed(1) + "%" : "—"}}</td>
+            <td class="num">${{fmtScore(r.score, r.source)}}</td>
+            <td class="num">${{currentIsMI ? r.quality.toFixed(1) : "—"}}</td>
+            <td class="num">${{r.expected.toFixed(1)}}</td>
             <td class="num">${{ciCell}}</td>
             <td><span class="badge ${{r.source === "Observed" ? "b-obs" : "b-est"}}">${{r.source}}</span></td>
-            <td class="num">${{parCell}}</td>
+            <td>${{r.provider}}</td>
           </tr>
         `;
       }}).join("");
@@ -1197,7 +1219,7 @@ def main() -> None:
 
     document.getElementById("obsOnly").addEventListener("change", recompute);
     document.getElementById("showSE").addEventListener("change", recompute);
-    document.getElementById("imputerMode").addEventListener("change", recompute);
+    document.getElementById("effortMode").addEventListener("change", recompute);
     document.getElementById("slopeMult").addEventListener("input", e => {{
       document.getElementById("val_slopeMult").textContent = parseFloat(e.target.value).toFixed(2) + "x";
       recompute();
@@ -1217,7 +1239,7 @@ def main() -> None:
     document.getElementById("resetBtn").addEventListener("click", () => {{
       document.getElementById("obsOnly").checked = false;
       document.getElementById("showSE").checked = false;
-      document.getElementById("imputerMode").value = "pw";
+      document.getElementById("effortMode").value = "ordered";
       document.getElementById("slopeMult").value = 1.0;
       document.getElementById("val_slopeMult").textContent = "1.00x";
       document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
@@ -1238,7 +1260,7 @@ def main() -> None:
 </html>
 """
     OUT_HTML.write_text(html, encoding="utf-8")
-    print(f"Wrote {OUT_HTML.relative_to(ROOT)} ({len(records)} configs + {len(mi_presets)} MI presets embedded)")
+    print(f"Wrote {OUT_HTML.relative_to(ROOT)} ({len(records)} configs + {sum(map(len, mi_presets.values()))} simulation presets embedded)")
 
 
 if __name__ == "__main__":
