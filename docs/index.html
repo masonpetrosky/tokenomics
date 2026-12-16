@@ -161,11 +161,6 @@
     @media (max-width: 620px) {
       main { padding: 0 .7rem; }
       .card { padding: .8rem; }
-      .table-head input[type=search], .table-filters { width: 100%; min-width: 0; }
-      .table-filters { gap: .6rem; }
-      .table-wrap td { font-size: .78rem; }
-      .table-wrap th { font-size: .76rem; }
-      .table-wrap th, .table-wrap td { padding: .5rem .35rem; }
     }
     .table-wrap { overflow-x: auto; max-height: 520px; overflow-y: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
@@ -226,36 +221,115 @@
     .b-obs { background: #e0f2fe; color: #075985; }
     .b-est { background: #f1f5f9; color: #475569; }
     .hidden { display: none !important; }
-    .phone-sort { display: none; }
+    .phone-sort, .phone-list, .ranking-info, .pareto-star { display: none; }
     @media (max-width: 720px) {
-      .table-wrap { max-height: none; overflow: visible; }
-      .phone-sort { display: flex; align-items: center; gap: .5rem; margin-bottom: .7rem; font-size: .84rem; }
-      .phone-sort select, .phone-sort button { border: 1px solid #cbd5e1; border-radius: .4rem; background: white; padding: .45rem; color: var(--text); }
-      .phone-sort select { flex: 1; }
-      .phone-sort button { width: 2.6rem; }
-      .table-wrap thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-      .table-wrap table, .table-wrap tbody { display: block; }
-      .table-wrap tr { display: grid; grid-template-columns: 1.7rem minmax(0,1fr) auto auto;
-                        align-items: baseline; gap: .35rem .5rem; padding: .85rem 0; border-top: 1px solid var(--border); }
-      .table-wrap td { padding: 0; border: none; font-size: .79rem; white-space: normal; }
-      .table-wrap td:nth-child(1) { grid-area: 1 / 1; color: var(--muted); text-align: left; }
-      .table-wrap td:nth-child(2) { grid-area: 1 / 2 / 2 / 4; font-size: .93rem; }
-      .table-wrap td:nth-child(3) { grid-area: 2 / 2; font-weight: 600; }
-      .table-wrap td:nth-child(4) { grid-area: 2 / 3; }
-      .table-wrap td:nth-child(5) { grid-area: 1 / 4; font-size: .92rem; }
-      .table-wrap td:nth-child(5)::after { content: " Elo"; font-size: .7rem; }
-      .table-wrap td:nth-child(6) { grid-area: 3 / 4; text-align: right; }
-      .table-wrap td:nth-child(6)::before { content: "Pareto "; color: var(--muted); }
-      .table-wrap td:nth-child(7) { grid-area: 2 / 4; }
-      .table-wrap td:nth-child(7)::after { content: " Elo"; }
-      .table-wrap td:nth-child(8) { grid-area: 3 / 2 / 4 / 4; text-align: left; color: var(--muted); }
-      .table-wrap td:nth-child(8)::before { content: "Fitted Elo "; }
-      .table-wrap td:nth-child(9) { grid-area: 4 / 2 / 5 / 4; }
-      .table-wrap td:nth-child(9)::before { content: "Score "; color: var(--muted); }
-      .table-wrap td:nth-child(10) { grid-area: 5 / 2 / 6 / 4; color: var(--muted); }
-      .table-wrap td:nth-child(10)::before { content: "API cost "; }
-      .table-wrap td:nth-child(11) { grid-area: 4 / 4; text-align: right; color: var(--muted); }
-      .table-wrap td[colspan] { grid-column: 1 / -1; }
+      .ranking-panel {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        grid-template-areas: "title title" "help help" "search search" "filter sort" "list list";
+        padding: .85rem 1rem 0;
+      }
+      .ranking-panel .table-wrap { display: none; }
+      .ranking-panel .table-head, .ranking-panel .table-filters { display: contents; }
+      .ranking-title { grid-area: title; display: flex; align-items: center; gap: .65rem; }
+      #tableMeta { margin: 0; font-size: .82rem; font-variant-numeric: tabular-nums; }
+      #tableMeta span { display: none; }
+      .ranking-info, #reverseSort {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        margin-right: -.7rem;
+        background: none;
+        border: 0;
+        color: #475569;
+        cursor: pointer;
+      }
+      .ranking-info { margin-left: auto; }
+      .ranking-info[aria-expanded="true"] { color: var(--accent); }
+      #rankingHelp { grid-area: help; margin: .2rem 0 .75rem; color: #475569; }
+      .ranking-panel:has(.ranking-info[aria-expanded="false"]) #rankingHelp { display: none; }
+      #searchBox {
+        grid-area: search;
+        width: 100%;
+        min-width: 0;
+        margin: .45rem 0 .15rem;
+        min-height: 44px;
+        font: inherit;
+        font-size: 1rem;
+        background: var(--bg);
+        color: var(--text);
+        border-color: var(--border);
+      }
+      #searchBox::placeholder { color: var(--muted); }
+      .table-filters label, .phone-sort {
+        display: flex;
+        align-items: center;
+        color: #475569;
+        font-size: .86rem;
+        min-height: 48px;
+      }
+      .table-filters label { grid-area: filter; justify-self: start; gap: .3rem; cursor: pointer; }
+      #paretoOnly { width: 1rem; height: 1rem; margin: 0 .15rem 0 0; accent-color: var(--accent); }
+      .pareto-star { display: inline-block; color: var(--accent); width: .86rem; height: .86rem; }
+      .phone-sort { grid-area: sort; }
+      #phoneSort {
+        font: inherit;
+        max-width: 38vw;
+        min-height: 44px;
+        color: var(--text);
+        font-weight: 600;
+        border: 0;
+        background: transparent;
+        cursor: pointer;
+        text-align-last: right;
+      }
+      #reverseSort[data-direction="desc"] svg { transform: rotate(180deg); }
+      .phone-list { display: block; grid-area: list; min-width: 0; font-variant-numeric: tabular-nums; }
+      .phone-list details { border-top: 1px solid var(--border); }
+      .phone-list summary {
+        display: grid;
+        grid-template-columns: 1.2rem minmax(0, 1fr) auto 1rem;
+        grid-template-areas: "rank model value arrow" "rank meta meta arrow";
+        gap: .28rem .62rem;
+        align-items: baseline;
+        cursor: pointer;
+        list-style: none;
+        -webkit-tap-highlight-color: rgba(15, 118, 110, .08);
+        padding: 1rem 0;
+        line-height: 1.35;
+      }
+      .phone-list summary::-webkit-details-marker { display: none; }
+      .entry-rank { grid-area: rank; color: var(--muted); font-size: .86rem; }
+      .entry-model { grid-area: model; font-size: 1rem; letter-spacing: -.015em; font-weight: 600; }
+      .entry-model .pareto-star { margin-left: .32rem; vertical-align: -.02rem; }
+      .entry-value { grid-area: value; font-size: 1rem; font-weight: 650; white-space: nowrap; }
+      .entry-value small { font-size: .76rem; font-weight: 500; }
+      .entry-meta { grid-area: meta; font-size: .875rem; color: #526277; }
+      .entry-meta b { font-weight: 500; color: #334155; }
+      .entry-meta i { margin: 0 .45rem; font-style: normal; color: #94a3b8; }
+      .entry-arrow { grid-area: arrow; align-self: center; color: var(--muted); }
+      .phone-list details[open] .entry-arrow { transform: rotate(180deg); }
+      .phone-list dl {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: .45rem .65rem;
+        margin: 0 1.55rem 1rem 1.82rem;
+        font-size: .875rem;
+      }
+      .phone-list dt { color: #526277; }
+      .phone-list dd { margin: 0; text-align: right; font-weight: 500; }
+      .phone-list p { text-align: center; color: var(--muted); padding: 1rem 0; }
+      .ranking-panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 5px; }
+    }
+    @media (max-width: 359px) {
+      .ranking-panel { padding-inline: .75rem; }
+      .phone-list summary { column-gap: .4rem; }
+      .entry-model, .entry-value { font-size: .935rem; }
+      .entry-meta, .phone-list dl { font-size: .82rem; }
+      .entry-meta i { margin: 0 .3rem; }
+      .phone-list dl { margin-inline: 1.6rem 1.3rem; }
     }
   </style>
 </head>
@@ -351,23 +425,37 @@
       <div id="chart"></div>
     </section>
 
-    <section class="card">
+    <section class="card ranking-panel">
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <symbol id="paretoStar" viewBox="0 0 24 24">
+          <path fill="currentColor" d="M12 1.5l3.22 6.82 7.48 1.02-5.47 5.18 1.36 7.38L12 18.3l-6.59 3.6 1.36-7.38L1.3 9.34l7.48-1.02z"/>
+        </symbol>
+      </svg>
       <div class="table-head">
-        <div>
+        <div class="ranking-title">
           <h3 style="margin:0;font-size:1.05rem;">Value ranking</h3>
-          <div class="table-sub" id="tableMeta">Click any column header to sort</div>
+          <div class="table-sub" id="tableMeta" aria-live="polite"></div>
+          <button type="button" class="ranking-info" aria-label="About value and Pareto efficiency" aria-expanded="false" aria-controls="rankingHelp">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.25"/>
+            </svg>
+          </button>
         </div>
         <div class="table-filters">
-          <label><input type="checkbox" id="paretoOnly" /> Pareto only</label>
+          <label><input type="checkbox" id="paretoOnly" /><svg class="pareto-star" aria-hidden="true"><use href="#paretoStar"/></svg>Pareto only</label>
           <input type="search" aria-label="Search settings" id="searchBox" placeholder="Model, provider or effort" />
         </div>
       </div>
-      <p class="table-sub">Value is Arena Elo minus the fitted score at that cost. A setting is Pareto efficient if no alternative costs less for equal or better quality, or scores higher for the same price. Search and the Pareto filter keep the original ranks.</p>
+      <p id="rankingHelp" class="table-sub">Value is Arena Elo minus the fitted score at that cost. A setting is Pareto efficient if no alternative costs less for equal or better quality, or scores higher for the same price. Search and the Pareto filter keep the original ranks.</p>
       <div class="phone-sort">
-        <label for="phoneSort">Sort by</label>
-        <select id="phoneSort"></select>
-        <button type="button" id="reverseSort" aria-label="Reverse sort order"></button>
+        <select id="phoneSort" aria-label="Sort by"></select>
+        <button type="button" id="reverseSort" aria-label="Reverse sort order">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20V4m-6 6 6-6 6 6"/>
+          </svg>
+        </button>
       </div>
+      <div class="phone-list" id="phoneList"></div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -784,7 +872,9 @@
 
     function updateSortHeaders() {
       document.getElementById("phoneSort").value = sortKey;
-      document.getElementById("reverseSort").textContent = sortDir === "asc" ? "↑" : "↓";
+      const reverse = document.getElementById("reverseSort");
+      reverse.dataset.direction = sortDir;
+      reverse.setAttribute("aria-label", sortDir === "asc" ? "Sort descending" : "Sort ascending");
       document.querySelectorAll("th.sortable").forEach(th => {
         const key = th.dataset.sort;
         const isActive = key === sortKey;
@@ -809,6 +899,34 @@
       return (v >= 0 ? "+" : "") + v.toFixed(1);
     }
 
+    function phoneEntry(r) {
+      const effort = r.effort === "xhigh" ? "xHigh" : r.effort.charAt(0).toUpperCase() + r.effort.slice(1);
+      const observed = r.source === "Observed" && r.cost_source === "Observed";
+      const star = r.pareto
+        ? '<svg class="pareto-star" role="img" aria-label="Pareto efficient"><use href="#paretoStar"/></svg>'
+        : "";
+      return `
+        <details>
+          <summary>
+            <span class="entry-rank">${r.rank}</span>
+            <span class="entry-model">${r.model}${star}</span>
+            <span class="entry-value ${r.sae >= 0 ? "pos" : "neg"}">${fmtSigned(r.sae)} <small>Elo</small></span>
+            <span class="entry-meta"><b>${effort}</b><i>·</i>${fmtCost(r.eff_cost)}<i>·</i>${observed ? "Measured" : "Estimated"}</span>
+            <svg class="entry-arrow" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m5 9 7 7 7-7"/>
+            </svg>
+          </summary>
+          <dl>
+            <dt>Arena score</dt><dd>${fmtScore(r.score, r.source)} Elo</dd>
+            <dt>Fitted score</dt><dd>${r.expected.toFixed(1)} Elo</dd>
+            <dt>Pareto efficient</dt><dd>${r.pareto ? "Yes" : "No"}</dd>
+            <dt>Provider</dt><dd>${r.provider}</dd>
+            <dt>Score source</dt><dd>${r.source}</dd>
+            <dt>API cost source</dt><dd>${r.cost_source}</dd>
+          </dl>
+        </details>`;
+    }
+
     function renderTable() {
       updateSortHeaders();
       const q = document.getElementById("searchBox").value.trim().toLowerCase();
@@ -821,7 +939,11 @@
 
       const sorted = [...filtered].sort(compareRows);
       const meta = document.getElementById("tableMeta");
-      meta.textContent = `Showing ${sorted.length} of ${currentRows.length} settings`;
+      meta.innerHTML = `<span>Showing </span>${sorted.length} of ${currentRows.length}<span> settings</span>`;
+
+      document.getElementById("phoneList").innerHTML = sorted.length
+        ? sorted.map(phoneEntry).join("")
+        : "<p>No matching configurations</p>";
 
       if (!sorted.length) {
         document.getElementById("tableBody").innerHTML =
@@ -872,6 +994,10 @@
     document.getElementById("paretoOnly").addEventListener("change", renderTable);
     document.querySelectorAll(".prov-chk").forEach(chk => chk.addEventListener("change", recompute));
     document.getElementById("searchBox").addEventListener("input", renderTable);
+    const info = document.querySelector(".ranking-info");
+    info.addEventListener("click", () => {
+      info.setAttribute("aria-expanded", info.getAttribute("aria-expanded") === "false" ? "true" : "false");
+    });
     const phoneSort = document.getElementById("phoneSort");
     phoneSort.addEventListener("change", () => toggleSort(phoneSort.value));
     document.getElementById("reverseSort").addEventListener("click", () => toggleSort(sortKey));
