@@ -401,9 +401,18 @@ def main() -> None:
       .entry-model .pareto-star {{ margin-left: .32rem; vertical-align: -.02rem; }}
       .entry-value {{ grid-area: value; font-size: 1rem; font-weight: 650; white-space: nowrap; }}
       .entry-value small {{ font-size: .76rem; font-weight: 500; }}
-      .entry-meta {{ grid-area: meta; font-size: .875rem; color: #526277; }}
+      .entry-meta {{
+        grid-area: meta;
+        display: flex;
+        flex-wrap: wrap;
+        gap: .2rem .5rem;
+        font-size: .875rem;
+        color: #526277;
+      }}
       .entry-meta b {{ font-weight: 500; color: #334155; }}
-      .entry-meta i {{ margin: 0 .45rem; font-style: normal; color: #94a3b8; }}
+      .entry-meta i {{ margin: 0 .3rem; font-style: normal; color: #94a3b8; }}
+      .entry-score {{ margin-left: auto; white-space: nowrap; }}
+      .entry-source abbr {{ display: none; text-decoration: none; }}
       .entry-arrow {{ grid-area: arrow; align-self: center; color: var(--muted); }}
       .phone-list details[open] .entry-arrow {{ transform: rotate(180deg); }}
       .phone-list dl {{
@@ -418,12 +427,20 @@ def main() -> None:
       .phone-list p {{ text-align: center; color: var(--muted); padding: 1rem 0; }}
       .ranking-panel :focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 5px; }}
     }}
-    @media (max-width: 359px) {{
+    @media (max-width: 439px) {{
+      .entry-source span {{ display: none; }}
+      .entry-source abbr {{ display: inline; }}
+    }}
+    @media (max-width: 389px) {{
       .ranking-panel {{ padding-inline: .75rem; }}
+      .entry-meta {{ font-size: .82rem; }}
+      .entry-meta i {{ margin: 0 .2rem; }}
+    }}
+    @media (max-width: 359px) {{
       .phone-list summary {{ column-gap: .4rem; }}
       .entry-model, .entry-value {{ font-size: .935rem; }}
-      .entry-meta, .phone-list dl {{ font-size: .82rem; }}
-      .entry-meta i {{ margin: 0 .3rem; }}
+      .entry-source {{ display: none; }}
+      .phone-list dl {{ font-size: .82rem; }}
       .phone-list dl {{ margin-inline: 1.6rem 1.3rem; }}
     }}
   </style>
@@ -970,6 +987,7 @@ def main() -> None:
     function phoneEntry(r) {{
       const effort = r.effort === "xhigh" ? "xHigh" : r.effort.charAt(0).toUpperCase() + r.effort.slice(1);
       const observed = r.source === "Observed" && r.cost_source === "Observed";
+      const source = observed ? "Measured" : "Estimated";
       const star = r.pareto
         ? '<svg class="pareto-star" role="img" aria-label="Pareto efficient"><use href="#paretoStar"/></svg>'
         : "";
@@ -979,13 +997,19 @@ def main() -> None:
             <span class="entry-rank">${{r.rank}}</span>
             <span class="entry-model">${{r.model}}${{star}}</span>
             <span class="entry-value ${{r.sae >= 0 ? "pos" : "neg"}}">${{fmtSigned(r.sae)}} <small>Elo</small></span>
-            <span class="entry-meta"><b>${{effort}}</b><i>·</i>${{fmtCost(r.eff_cost)}}<i>·</i>${{observed ? "Measured" : "Estimated"}}</span>
+            <span class="entry-meta">
+              <span>
+                <b>${{effort}}</b><i>·</i>${{fmtCost(r.eff_cost)}}<span class="entry-source">
+                  <i>·</i><span>${{source}}</span><abbr title="${{source}}">${{observed ? "Obs." : "Est."}}</abbr>
+                </span>
+              </span>
+              <span class="entry-score" title="Arena score (Elo)">Arena <b>${{fmtScore(r.score, r.source)}}</b></span>
+            </span>
             <svg class="entry-arrow" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="m5 9 7 7 7-7"/>
             </svg>
           </summary>
           <dl>
-            <dt>Arena score</dt><dd>${{fmtScore(r.score, r.source)}} Elo</dd>
             <dt>Fitted score</dt><dd>${{r.expected.toFixed(1)}} Elo</dd>
             <dt>Pareto efficient</dt><dd>${{r.pareto ? "Yes" : "No"}}</dd>
             <dt>Provider</dt><dd>${{r.provider}}</dd>
