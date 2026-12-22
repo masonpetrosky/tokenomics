@@ -1,35 +1,41 @@
 """
 Principled Pareto-frontier curve fitting and Akaike (AICc) model averaging.
 
-Evaluates three strictly increasing, strictly concave (in cost C) diminishing-returns
-families via exact 1D-profiled global OLS and combines them using small-sample
-corrected Akaike weights (AICc, counting sigma^2 per Burnham & Anderson 2002):
+Evaluates four strictly increasing families by global least squares and combines
+them using small-sample corrected Akaike weights (AICc, counting sigma^2 per
+Burnham & Anderson 2002):
 
   1. Semi-Log (k_reg = 2):       a + b * ln(C),                 b > 0
   2. Box-Cox Power (k_reg = 3):  a + b * (C^p - 1) / p,         b > 0, p in [0.0, 0.25]
      - p > 0: Power Law          a0 + b0 * C^p
      - p -> 0: Semi-Log limit    a + b * ln(C) (p >= 0 avoids left-tail plunge as C -> 0)
   3. Shifted Log (k_reg = 3):    a + b * ln(C + s),             b > 0, 0 < s <= s_hi
+  4. S-curve (k_reg = 4):        a + b / (1 + (h / C)^g),       b > 0, g in [0.3, 6.0]
+     - rises from a floor a to a ceiling a + b, passing halfway at cost h
 
-Because each component is strictly increasing and strictly concave in C and Akaike
-weights are nonnegative and sum to 1, the Akaike-averaged frontier curve preserves
-strict monotonicity and strict concavity everywhere while avoiding brittle hard
-switching when delta-AICc < 2.
+Benchmark scores level off at both ends, which the first three families cannot do.
+Each family is strictly increasing in C and Akaike weights are nonnegative and sum
+to 1, so the averaged curve is strictly increasing too. Averaging also avoids
+brittle hard switching when delta-AICc < 2.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.optimize import minimize_scalar
+from scipy.optimize import least_squares, minimize_scalar
+from scipy.special import expit
 
 BOXCOX_P_BOUNDS: tuple[float, float] = (0.0, 0.25)
 SHIFTED_LOG_S_MEDIAN_CAP: float = 0.5
+S_CURVE_SLOPE_BOUNDS: tuple[float, float] = (0.3, 6.0)
+# Let the halfway cost fall up to e^3 (about 20 times) outside the observed costs.
+S_CURVE_LOG_COST_MARGIN: float = 3.0
 
 
 @dataclass
 class FrontierFit:
-    kind: str  # "semilog" | "power" | "saturating_power" | "shifted_log"
+    kind: str  # "semilog" | "power" | "saturating_power" | "shifted_log" | "s_curve"
     name: str
     equation: str
     k_reg: int
@@ -45,7 +51,7 @@ class FrontierFit:
 
 @dataclass
 class AkaikeFrontier:
-    """Akaike-weighted convex combination of monotone-concave frontier fits."""
+    """Akaike-weighted convex combination of increasing frontier fits."""
 
     candidates: list[FrontierFit]
     weights: np.ndarray  # aligned with candidates, sums to 1
@@ -175,7 +181,7 @@ def fit_semilog(x: np.ndarray, y: np.ndarray) -> FrontierFit:
     return _make_fit(
         kind="semilog",
         name="Semi-Log",
-        equation=f"{a:.1f} + {b:.1f}·ln(C)",
+        equation=f"{a:.3f} + {b:.3f}·ln(C)",
         k_reg=2,
         params=(a, b),
         y=y,
@@ -226,22 +232,22 @@ def fit_boxcox(
         b0 = b / p_opt
         kind = "power"
         name = "Power Law"
-        eq = f"{a0:.1f} + {b0:.1f}·C^{p_opt:.3f}"
+        eq = f"{a0:.3f} + {b0:.3f}·C^{p_opt:.3f}"
         params = (a0, b0, p_opt)
     elif p_opt < -0.005:
         s_max = a - b / p_opt
         b0 = -b / p_opt
         kind = "saturating_power"
         name = "Saturating Power"
-        eq = f"{s_max:.1f} - {b0:.1f}·C^{p_opt:.3f}"
+        eq = f"{s_max:.3f} - {b0:.3f}·C^{p_opt:.3f}"
         params = (s_max, b0, p_opt)
     else:
         kind = "power"
         name = "Box-Cox Power"
         if abs(p_opt) < 1e-4:
-            eq = f"{a:.1f} + {b:.1f}·ln(C)"
+            eq = f"{a:.3f} + {b:.3f}·ln(C)"
         else:
-            eq = f"{a:.1f} + {b:.1f}·(C^{p_opt:.3f}-1)/{p_opt:.3f}"
+            eq = f"{a:.3f} + {b:.3f}·(C^{p_opt:.3f}-1)/{p_opt:.3f}"
         params = (a, b, p_opt)
 
     return _make_fit(
@@ -286,7 +292,7 @@ def fit_shifted_log(
     return _make_fit(
         kind="shifted_log",
         name="Shifted Log",
-        equation=f"{a:.1f} + {b:.1f}·ln(C + {s_fmt})",
+        equation=f"{a:.3f} + {b:.3f}·ln(C + {s_fmt})",
         k_reg=3,
         params=(a, b, s_opt),
         y=y,
@@ -295,9 +301,47 @@ def fit_shifted_log(
     )
 
 
+def fit_s_curve(x: np.ndarray, y: np.ndarray) -> FrontierFit:
+    """Fit a + b / (1 + (half / C)^slope), a logistic curve in log cost."""
+    lx = np.log(x)
+    lo = (float(lx.min()) - S_CURVE_LOG_COST_MARGIN, S_CURVE_SLOPE_BOUNDS[0])
+    hi = (float(lx.max()) + S_CURVE_LOG_COST_MARGIN, S_CURVE_SLOPE_BOUNDS[1])
+
+    # Floor and height have a closed form, so scan the other two parameters and refine from the best.
+    mids, slopes = (
+        g.ravel() for g in np.meshgrid(np.linspace(lo[0], hi[0], 61), np.linspace(lo[1], hi[1], 61))
+    )
+    k = int(np.argmin(_ols_rss_batch(expit(slopes[:, None] * (lx - mids[:, None])), y)))
+    a, b, _ = _ols_from_feature(expit(slopes[k] * (lx - mids[k])), y)
+    res = least_squares(
+        lambda q: q[0] + q[1] * expit(q[3] * (lx - q[2])) - y,
+        (a, b, mids[k], slopes[k]),
+        bounds=((-np.inf, 0.0, *lo), (np.inf, np.inf, *hi)),
+        xtol=1e-12,
+        ftol=1e-12,
+        gtol=1e-12,
+    )
+    a, b, mid, slope = (float(v) for v in res.x)
+    half = float(np.exp(mid))
+
+    def predict(c: np.ndarray, a_=a, b_=b, mid_=mid, slope_=slope) -> np.ndarray:
+        return a_ + b_ * expit(slope_ * (np.log(np.asarray(c, dtype=float)) - mid_))
+
+    return _make_fit(
+        kind="s_curve",
+        name="S-Curve",
+        equation=f"{a:.3f} + {b:.3f} / (1 + ({half:.4g}/C)^{slope:.3f})",
+        k_reg=4,
+        params=(a, b, half, slope),
+        y=y,
+        y_hat=predict(x),
+        predict=predict,
+    )
+
+
 def fit_akaike_frontier(x: np.ndarray, y: np.ndarray) -> AkaikeFrontier:
     """
-    Fit all three monotone-concave families and combine them via AICc Akaike weights.
+    Fit all four increasing families and combine them via AICc Akaike weights.
 
     Falls back to Semi-Log alone when n <= 5 (where k=4 AICc is undefined).
     """
@@ -308,7 +352,12 @@ def fit_akaike_frontier(x: np.ndarray, y: np.ndarray) -> AkaikeFrontier:
         cands = [c_semi]
         weights = np.array([1.0], dtype=float)
     else:
-        cands = [c_semi, fit_boxcox(x_arr, y_arr), fit_shifted_log(x_arr, y_arr)]
+        cands = [
+            c_semi,
+            fit_boxcox(x_arr, y_arr),
+            fit_shifted_log(x_arr, y_arr),
+            fit_s_curve(x_arr, y_arr),
+        ]
         weights = compute_akaike_weights([c.aicc for c in cands])
 
     best = min(cands, key=lambda c: c.aicc)

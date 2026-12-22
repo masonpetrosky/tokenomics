@@ -1,14 +1,16 @@
-"""Regression checks for score inputs, holdouts and point-estimate value rankings."""
+"""Regression checks for the workbook inputs, the fitted curve and the value rankings."""
 
 import itertools
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 import analyze as api
 from analyze_subscriptions import SUBSIDY_PATH, TIERS, fit_tier, match_subsidy
-from frontier import compute_pareto_mask
+from frontier import compute_pareto_mask, fit_akaike_frontier, fit_s_curve
 
 
 def efficient(cost, score):
@@ -21,71 +23,67 @@ def efficient(cost, score):
     )
 
 
-class PointEstimates(unittest.TestCase):
+class BenchmarkRankings(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.raw = api.load_merged_dataset()
-        cls.df, cls.model = api.fit_imputation_model(cls.raw, verbose=False)
-        cls.cohort, cls.cutoff = api.active_cohort(cls.df)
-        cls.ranked, cls.fit = api.rank_settings(cls.cohort)
+        cls.df = api.load_dataset()
+        cls.ranked, cls.fit = api.rank_settings(cls.df)
+        cls.rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
 
-    def test_only_two_score_inputs(self):
-        expected = (self.raw.Analytical_Quality_Elo + self.raw.Presentation_Elo) / 2
-        np.testing.assert_allclose(self.df.Pairwise_Elo_Avg, expected)
-        self.assertEqual(
-            set(self.raw),
-            {
-                "Model",
-                "Effort",
-                "Arena Cost",
-                "Arena Score",
-                "AA Cost",
-                "Analytical_Quality_Elo",
-                "Presentation_Elo",
-            },
+    def published(self, sheet):
+        """Read the workbook's own results, indexed like the raw sheets."""
+        frame = pd.read_excel(api.DATA_PATH, sheet_name=sheet).dropna(subset="Model")
+        return frame.set_index("Model")[["Score", "Cost"]]
+
+    def test_composite_matches_workbook(self):
+        ours = self.df.set_index(self.df.Model + " (" + self.df.Effort + ")")[["Score", "Cost"]]
+        # Final and Pareto hold pasted values. A mismatch there can mean they need pasting again.
+        for sheet, rows in [("Scores Scaled", ours), ("Final", ours), ("Pareto", ours[self.pareto()])]:
+            with self.subTest(sheet=sheet):
+                theirs = self.published(sheet)
+                self.assertEqual(set(theirs.index), set(rows.index))
+                np.testing.assert_allclose(theirs.loc[rows.index], rows)
+
+    def pareto(self):
+        return compute_pareto_mask(self.df.Cost.to_numpy(), self.df.Score.to_numpy())
+
+    def test_weights_follow_cost(self):
+        scores, costs = api.load_benchmarks()
+        weights = api.benchmark_weights(costs)
+        self.assertAlmostEqual(weights.sum(), 1)
+        np.testing.assert_allclose(weights, costs.sum() / costs.to_numpy().sum())
+        # A setting that is average on every benchmark scores exactly 1.
+        self.assertAlmostEqual(self.df.Score.mean(), 1)
+        self.assertEqual(scores.shape, (51, 9))
+
+    def test_incomplete_workbooks_are_rejected(self):
+        good = pd.DataFrame(
+            {"Model": ["A 1 (low)", "A 1 (high)", "Average"], "X": [1, 2, 1.5], "Y": [3, 4, 3.5]}
         )
-        self.assertAlmostEqual(self.model.beta_score, 0.2854, places=4)
-        self.assertAlmostEqual(self.model.beta_cost, 0.9188, places=4)
+        gap, repeat, reordered, free = (good.copy() for _ in range(4))
+        gap.loc[0, "X"] = np.nan
+        repeat.loc[1, "Model"] = "A 1 (low)"
+        reordered = reordered.iloc[[1, 0, 2]]
+        free.loc[0, "Y"] = 0
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.xlsx"
 
-    def test_preserve_reports(self):
-        for col, label in [("Arena Score", "Source"), ("Arena Cost", "Cost Source")]:
-            measured = self.raw[col].notna()
-            np.testing.assert_array_equal(self.df.loc[measured, col], self.raw.loc[measured, col])
-            np.testing.assert_array_equal(self.df[label].eq("Observed"), measured)
-            self.assertTrue(np.isfinite(self.df[col]).all())
-        self.assertTrue((self.df["Arena Cost"] > 0).all())
+            def load(scores, costs):
+                with pd.ExcelWriter(path) as writer:
+                    scores.to_excel(writer, sheet_name="Score", index=False)
+                    costs.to_excel(writer, sheet_name="Total Cost", index=False)
+                return api.load_dataset(path)
 
-    def test_anchor_selection(self):
-        x, y = np.array([20, 10]), np.array([1600, 1500])
-        self.assertEqual(api._estimate(15, x, y, 3), (1550, "Interpolated"))
-        self.assertEqual(api._estimate(7, x, y, 3), (1491, "Extrapolated"))
-        self.assertEqual(api._estimate(27, x, y, 3), (1621, "Extrapolated"))
-        with self.assertRaises(ValueError):
-            api._estimate(np.nan, x, y, 3)
-        entry = self.df.set_index(["Model", "Effort"]).loc[("GPT-6.3 Astra", "persistent")]
-        self.assertEqual(entry.Source, "Interpolated")
-        self.assertEqual(entry["Cost Source"], "Extrapolated")
-
-    def test_held_out_score_does_not_enter_prediction(self):
-        holdouts = api.run_imputation_loocv(self.raw)
-        self.assertAlmostEqual(float(np.sqrt((holdouts.Error**2).mean())), 24.43, places=2)
-        row = holdouts.iloc[0]
-        altered = self.raw.copy()
-        altered.loc[(altered.Model == row.Model) & (altered.Effort == row.Effort), "Arena Score"] += 10
-        changed = api.run_imputation_loocv(altered).iloc[0]
-        self.assertEqual(changed.Prediction, row.Prediction)
-        self.assertAlmostEqual(changed.Error, row.Error - 10)
-
-    def test_direct_same_model_estimates(self):
-        # The measured snapshot has increasing standard effort scores. Check
-        # the original inputs separately so future reversals remain visible.
-        steps = ["low", "medium", "high", "xhigh", "max"]
-        fable = self.df[self.df.Model.eq("Claude Fable 5.2")].set_index("Effort").loc[steps]
-        self.assertEqual(fable.Pairwise_Elo_Avg.tolist(), [1604, 1652.5, 1720, 1781, 1846.5])
-        for level in steps[:-1]:
-            expected = 1433 + self.model.beta_score * (fable.Pairwise_Elo_Avg[level] - 1846.5)
-            self.assertAlmostEqual(fable.loc[level, "Arena Score"], expected)
-        self.assertTrue(self.ranked[self.ranked.Model.eq("Claude Fable 5.2")].Pareto.all())
+            self.assertEqual(load(good, good).Effort.tolist(), ["low", "high"])
+            for scores, costs in [
+                (gap, good),
+                (good, gap),
+                (repeat, repeat),
+                (good, reordered),
+                (good, free),
+            ]:
+                with self.assertRaises(ValueError):
+                    load(scores, costs)
 
     def test_membership_under_ties(self):
         # Identical points share membership. Either strictly cheaper or
@@ -96,36 +94,46 @@ class PointEstimates(unittest.TestCase):
             c, y = cost[list(order)], score[list(order)]
             np.testing.assert_array_equal(compute_pareto_mask(c, y), efficient(c, y))
 
+    def test_s_curve_recovers_known_shape(self):
+        cost = np.geomspace(5, 8000, 15)
+        score = 0.1 + 1.5 / (1 + (220 / cost) ** 1.2)
+        fit = fit_s_curve(cost, score)
+        np.testing.assert_allclose(fit.params, (0.1, 1.5, 220, 1.2), rtol=1e-4)
+        np.testing.assert_allclose(fit.predict(cost), score, atol=1e-7)
+        # Too few points to support four parameters, so the simplest curve carries the weight.
+        small = fit_akaike_frontier(cost[:6], score[:6])
+        self.assertEqual(small.best.kind, "semilog")
+
     def test_api_ranking(self):
         r = self.ranked
-        self.assertAlmostEqual(self.cutoff, 1192.176, places=3)
-        self.assertFalse(r.Model.isin(api.SUPERSEDED_MODELS).any())
-        self.assertEqual((len(r), r.Pareto.sum()), (32, 11))
-        np.testing.assert_array_equal(r.Pareto, efficient(r["Arena Cost"], r["Arena Score"]))
-        expected = self.fit.predict(r["Arena Cost"].to_numpy())
+        self.assertEqual((len(r), r.Pareto.sum()), (51, 17))
+        np.testing.assert_array_equal(r.Pareto, efficient(r.Cost, r.Score))
+        expected = self.fit.predict(r.Cost.to_numpy())
         np.testing.assert_allclose(r["Expected Score"], expected)
-        np.testing.assert_allclose(r["Score Above Expected"], r["Arena Score"] - expected)
+        np.testing.assert_allclose(r["Score Above Expected"], r.Score - expected)
         self.assertTrue(r["Score Above Expected"].is_monotonic_decreasing)
-        self.assertEqual(list(r.Effort.head(2)), ["low", "medium"])
-        self.assertAlmostEqual(r.iloc[0]["Score Above Expected"], 48.76, places=2)
-        self.assertAlmostEqual(r.iloc[1]["Score Above Expected"], 48.59, places=2)
+        self.assertEqual(r.Model.head(2).tolist(), ["GPT-6.2 Sol"] * 2)
+        self.assertEqual(r.Effort.head(2).tolist(), ["medium", "low"])
+        self.assertAlmostEqual(r["Score Above Expected"].iloc[0], 0.098, places=3)
+        self.assertAlmostEqual(r["Score Above Expected"].iloc[1], 0.081, places=3)
 
     def test_all_subscription_tiers(self):
-        rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
         df = self.ranked.copy()
         df["API_Rank_3P"] = df.Rank
+        leaders = {20: "Claude Sonnet 5.6", 100: "Claude Opus 5.6", 200: "Claude Opus 5.6"}
         for tier in TIERS:
-            ranked, fit = fit_tier(df, rules, tier)
-            multipliers = [match_subsidy(m, rules)[f"Sub_Mult_{tier}"] for m in ranked.Model]
-            np.testing.assert_allclose(ranked.Sub_Cost, ranked["Arena Cost"] / multipliers)
-            np.testing.assert_array_equal(
-                ranked.Sub_Pareto, efficient(ranked.Sub_Cost, ranked["Arena Score"])
-            )
-            np.testing.assert_allclose(
-                ranked.Sub_SAE, ranked["Arena Score"] - fit.predict(ranked.Sub_Cost.to_numpy())
-            )
-            self.assertTrue(ranked.Sub_SAE.is_monotonic_decreasing)
-            self.assertEqual(ranked.Model.iloc[0], "Claude Opus 5.5" if tier == 20 else "GPT-6.3 Astra")
+            with self.subTest(tier=tier):
+                ranked, fit = fit_tier(df, self.rules, tier)
+                multipliers = [match_subsidy(m, self.rules)[f"Sub_Mult_{tier}"] for m in ranked.Model]
+                np.testing.assert_allclose(ranked.Sub_Cost, ranked.Cost / multipliers)
+                np.testing.assert_array_equal(ranked.Sub_Pareto, efficient(ranked.Sub_Cost, ranked.Score))
+                np.testing.assert_allclose(
+                    ranked.Sub_SAE, ranked.Score - fit.predict(ranked.Sub_Cost.to_numpy())
+                )
+                self.assertTrue(ranked.Sub_SAE.is_monotonic_decreasing)
+                self.assertEqual((ranked.Model.iloc[0], ranked.Effort.iloc[0]), (leaders[tier], "low"))
+                grid = np.geomspace(ranked.Sub_Cost.min(), ranked.Sub_Cost.max(), 500)
+                self.assertTrue((np.diff(fit.predict(grid)) > 0).all())
 
 
 if __name__ == "__main__":

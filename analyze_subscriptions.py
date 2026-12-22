@@ -1,14 +1,14 @@
-"""Rank subscription plans on the API point estimates at each tier's effective costs."""
+"""Rank the same scores at each subscription tier's effective costs."""
 
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.ticker import MaxNLocator
 
 from analyze import (
     OUTPUT_DIR,
-    compute_elo_cutoff,
     rank_settings,
     save_chart,
     write_formatted_workbook,
@@ -16,7 +16,7 @@ from analyze import (
 from frontier import AkaikeFrontier
 
 ROOT = Path(__file__).resolve().parent
-API_RANKING_PATH = ROOT / "outputs" / "arena_score_vs_cost_ranking.xlsx"
+API_RANKING_PATH = ROOT / "outputs" / "aa_score_vs_cost_ranking.xlsx"
 SUBSIDY_PATH = ROOT / "data" / "subscription_subsidies.xlsx"
 
 
@@ -34,7 +34,7 @@ def fit_tier(df_sub: pd.DataFrame, rules: pd.DataFrame, tier: int) -> tuple[pd.D
     """Apply each subsidy once, then refit to this tier's efficient settings."""
     df = df_sub.copy()
     df["Subsidy_Multiplier"] = [float(match_subsidy(m, rules)[f"Sub_Mult_{tier}"]) for m in df.Model]
-    df["Sub_Cost"] = df["Arena Cost"] / df.Subsidy_Multiplier
+    df["Sub_Cost"] = df["Cost"] / df.Subsidy_Multiplier
     ranked, fit = rank_settings(df, subscription=True)
     ranked["Rank_Shift_vs_API"] = ranked.API_Rank_3P - ranked.Sub_Rank
     return ranked, fit
@@ -59,54 +59,26 @@ def save_tier_comparison_chart(tier_dfs: dict[str, pd.DataFrame], out_path: Path
         bar_cols = [colors[p] for p in top10["Provider"]]
         vals = top10["Sub_SAE"].values
         labels = [f"{r['Model']} ({r['Effort']}) [{r['Subsidy_Multiplier']:g}x]" for _, r in top10.iterrows()]
-        ax.barh(
-            y_pos,
-            vals,
-            color=bar_cols,
-            height=0.66,
-            alpha=0.88,
-        )
+        bars = ax.barh(y_pos, vals, color=bar_cols, height=0.66, alpha=0.88)
+        ax.bar_label(bars, labels=[f"{v:+.3f}" for v in vals], padding=4, fontsize=8.0, fontweight="bold")
         ax.axvline(0, color="#1E293B", linewidth=1.0)
-        for i, v in enumerate(vals):
-            if v >= 0:
-                ax.text(
-                    v + 0.8,
-                    i,
-                    f"+{v:.1f}",
-                    va="center",
-                    ha="left",
-                    fontsize=8.0,
-                    fontweight="bold",
-                    color="#0F172A",
-                )
-            else:
-                ax.text(
-                    v - 0.8,
-                    i,
-                    f"{v:.1f}",
-                    va="center",
-                    ha="right",
-                    fontsize=8.0,
-                    fontweight="bold",
-                    color="#0F172A",
-                )
         ax.set_yticks(y_pos)
         ax.set_yticklabels(labels, fontsize=8.1)
-        x_lo = min(0, vals.min()) - 6
-        x_hi = vals.max() * 1.18 + 4
-        ax.set_xlim(x_lo, x_hi)
-        ax.set_xlabel("Elo vs. fitted frontier", fontsize=9.6, fontweight="bold")
+        pad = max(np.ptp(np.append(vals, 0)) * 0.26, 0.01)
+        ax.set_xlim(min(0, vals.min()) - (pad if vals.min() < 0 else 0), max(0, vals.max()) + pad)
+        ax.set_xlabel("Score vs. fitted frontier", fontsize=9.6, fontweight="bold")
         ax.set_title(
             f"{tier_name}\n({plan_subtitles[tier_name]})",
             fontsize=10.0,
             fontweight="bold",
             pad=8,
         )
+        ax.xaxis.set_major_locator(MaxNLocator(5))
         ax.grid(True, axis="x", linestyle=":", alpha=0.55)
 
     handles = [plt.Rectangle((0, 0), 1, 1, color=col, alpha=0.9, label=prov) for prov, col in colors.items()]
     fig.legend(
-        handles=handles, loc="lower center", ncol=3, fontsize=9.5, frameon=True, bbox_to_anchor=(0.5, -0.02)
+        handles=handles, loc="lower center", ncol=3, fontsize=9.5, frameon=True, bbox_to_anchor=(0.5, -0.06)
     )
     fig.suptitle(
         "Top 10 settings by value at each subscription tier",
@@ -122,7 +94,6 @@ def save_tier_comparison_chart(tier_dfs: dict[str, pd.DataFrame], out_path: Path
 def main() -> None:
     # The API workbook stores full precision. Only Excel number formats round for display.
     api = pd.read_excel(API_RANKING_PATH, sheet_name="Ranking")
-    cutoff = compute_elo_cutoff(api["Arena Score"].to_numpy())
     df = api.loc[api.Provider.isin(["Anthropic", "OpenAI", "Google"])].copy()
     df["PGrp"] = df.Provider
     df["API_Rank_3P"] = df["Score Above Expected"].rank(method="first", ascending=False).astype(int)
@@ -138,9 +109,7 @@ def main() -> None:
         )
 
     main_tier, main_fit = tiers[100]
-    comparison = main_tier[
-        ["Model", "Effort", "Provider", "Arena Score", "Arena Cost", "Source", "Cost Source"]
-    ]
+    comparison = main_tier[["Model", "Effort", "Provider", "Score", "Cost"]]
     for tier, (ranked, _) in tiers.items():
         fields = ranked[["Model", "Effort", "Sub_Rank", "Sub_SAE", "Sub_Pareto"]].rename(
             columns={"Sub_Rank": f"Rank_{tier}", "Sub_SAE": f"SAE_{tier}", "Sub_Pareto": f"Pareto_{tier}"}
@@ -164,14 +133,12 @@ def main() -> None:
         "Model",
         "Effort",
         "Sub_Cost",
-        "Arena Score",
+        "Score",
         "Sub_Expected_Score",
         "Sub_SAE",
         "Sub_Pareto",
-        "Source",
-        "Cost Source",
         "Provider",
-        "Arena Cost",
+        "Cost",
         "Subsidy_Multiplier",
         "API_Rank_3P",
         "Rank_Shift_vs_API",
@@ -189,9 +156,7 @@ def main() -> None:
             "Subsidy Multipliers": rules[rules.Model_Prefix.isin(prefixes)],
         },
     )
-    save_chart(
-        main_tier, main_fit, OUTPUT_DIR / "subscription_score_vs_cost_ranking.png", cutoff, subscription=True
-    )
+    save_chart(main_tier, main_fit, OUTPUT_DIR / "subscription_score_vs_cost_ranking.png", subscription=True)
     save_tier_comparison_chart(
         {f"${tier}/mo": ranked for tier, (ranked, _) in tiers.items()},
         OUTPUT_DIR / "subscription_tier_comparison.png",
