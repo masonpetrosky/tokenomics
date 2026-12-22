@@ -603,6 +603,18 @@
       return s.length % 2 ? s[mid] : 0.5 * (s[mid - 1] + s[mid]);
     }
 
+    // API prices use this alone. It matches fit_semilog in frontier.py.
+    function fitLogLine(paretoRows) {
+      const ys = paretoRows.map(r => r.score);
+      if (ys.length === 1) return { predict: () => ys[0] };
+      const ols = olsFromFeature(paretoRows.map(r => Math.log(r.eff_cost)), ys);
+      return {
+        aicc: aiccGauss(ols.rss, ys.length, 2),
+        predict: c => ols.a + ols.b * Math.log(c),
+      };
+    }
+
+    // Subscription prices use this average.
     function fitAkaikeFrontier(paretoRows) {
       // Akaike-weighted (AICc) convex combination of strictly increasing families
       // (matching frontier.py): Semi-Log (k=2), Box-Cox Power Law (k=3, p in [0.0, 0.25]),
@@ -612,12 +624,7 @@
       const ys = paretoRows.map(r => r.score);
       const n = ys.length;
 
-      if (n === 1) return { predict: () => ys[0] };
-      const slOls = olsFromFeature(lxs, ys);
-      const semiCand = {
-        aicc: aiccGauss(slOls.rss, n, 2),
-        predict: c => slOls.a + slOls.b * Math.log(c),
-      };
+      const semiCand = fitLogLine(paretoRows);
       if (n <= 5) return semiCand;
 
       const bcFeat = (c, p) => Math.abs(p) < 1e-5 ? Math.log(c) : (Math.pow(c, p) - 1) / p;
@@ -710,7 +717,7 @@
       });
       const efficient = rows.filter(r => r.pareto).sort((a, b) => a.eff_cost - b.eff_cost);
       const paretoRows = efficient.filter((r, i) => !i || r.eff_cost !== efficient[i-1].eff_cost);
-      const fit = fitAkaikeFrontier(paretoRows);
+      const fit = isSub ? fitAkaikeFrontier(paretoRows) : fitLogLine(paretoRows);
       rows.forEach(r => {
         r.expected = fit.predict(r.eff_cost);
         r.sae = r.score - r.expected;

@@ -10,7 +10,7 @@ import pandas as pd
 
 import analyze as api
 from analyze_subscriptions import SUBSIDY_PATH, TIERS, fit_tier, match_subsidy
-from frontier import compute_pareto_mask, fit_akaike_frontier, fit_s_curve
+from frontier import compute_pareto_mask, fit_akaike_frontier, fit_s_curve, fit_semilog
 
 
 def efficient(cost, score):
@@ -108,15 +108,33 @@ class BenchmarkRankings(unittest.TestCase):
         r = self.ranked
         self.assertEqual((len(r), r.Pareto.sum()), (54, 18))
         np.testing.assert_array_equal(r.Pareto, efficient(r.Cost, r.Score))
-        expected = self.fit.predict(r.Cost.to_numpy())
+        # API value is the distance from a straight line in log cost through the efficient settings.
+        slope, start = np.polyfit(np.log(r.Cost[r.Pareto]), r.Score[r.Pareto], 1)
+        expected = start + slope * np.log(r.Cost)
+        np.testing.assert_allclose(self.fit.predict(r.Cost.to_numpy()), expected)
         np.testing.assert_allclose(r["Expected Score"], expected)
         np.testing.assert_allclose(r["Score Above Expected"], r.Score - expected)
         self.assertTrue(r["Score Above Expected"].is_monotonic_decreasing)
         self.assertEqual(r.Model.head(2).tolist(), ["Claude Opus 5.6"] * 2)
         self.assertEqual(r.Effort.head(2).tolist(), ["low", "medium"])
-        self.assertAlmostEqual(r["Score Above Expected"].iloc[0], 0.1135, places=3)
-        self.assertAlmostEqual(r["Score Above Expected"].iloc[1], 0.0936, places=3)
-        self.assertEqual(r[r.Pareto & (r.PGrp == "Muse")].Effort.tolist(), ["high", "xhigh", "max"])
+        self.assertAlmostEqual(r["Score Above Expected"].iloc[0], 0.1208, places=3)
+        self.assertAlmostEqual(r["Score Above Expected"].iloc[1], 0.1005, places=3)
+        self.assertCountEqual(r[r.Pareto & (r.PGrp == "Muse")].Effort, ["high", "xhigh", "max"])
+
+    def test_each_price_uses_the_better_predictor(self):
+        # If new data breaks this, reconsider the curve and update Curve fit in README.md.
+        line, average = (api.unseen_model_error(self.ranked, f) for f in (fit_semilog, fit_akaike_frontier))
+        self.assertLess(line, average)
+        df = self.ranked.assign(API_Rank=self.ranked.Rank)
+        for tier in TIERS:
+            with self.subTest(tier=tier):
+                ranked, fit = fit_tier(df, self.rules, tier)
+                self.assertEqual(len(fit.candidates), 4)
+                line, average = (
+                    api.unseen_model_error(ranked, f, subscription=True)
+                    for f in (fit_semilog, fit_akaike_frontier)
+                )
+                self.assertLess(average, line)
 
     def test_all_subscription_tiers(self):
         df = self.ranked.copy()

@@ -1,5 +1,6 @@
 """Score each setting on the Artificial Analysis benchmarks and rank it against the API frontier."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -12,6 +13,7 @@ from sklearn.model_selection import KFold
 
 from frontier import (
     AkaikeFrontier,
+    FrontierFit,
     compute_aicc,
     compute_pareto_mask,
     fit_akaike_frontier,
@@ -96,9 +98,16 @@ def get_provider(model_name: str) -> str:
     return "Other"
 
 
-def rank_settings(data: pd.DataFrame, *, subscription: bool = False) -> tuple[pd.DataFrame, AkaikeFrontier]:
-    """Use the same unrounded costs and scores for membership, fit and value."""
+def rank_settings(
+    data: pd.DataFrame, *, subscription: bool = False, fit_curve: Callable | None = None
+) -> tuple[pd.DataFrame, FrontierFit | AkaikeFrontier]:
+    """Use the same unrounded costs and scores for membership, fit and value.
+
+    API prices are fitted with a log line and subscription prices with the average of four
+    curves. Each predicts unseen models best at its own prices (see unseen_model_error).
+    """
     df = data.copy()
+    fit_curve = fit_curve or (fit_akaike_frontier if subscription else fit_semilog)
     if subscription:
         cost, pareto, expected, value, rank = (
             "Sub_Cost",
@@ -118,7 +127,7 @@ def rank_settings(data: pd.DataFrame, *, subscription: bool = False) -> tuple[pd
 
     df[pareto] = compute_pareto_mask(df[cost].to_numpy(), df["Score"].to_numpy())
     efficient = df[df[pareto]].sort_values(cost).drop_duplicates([cost, "Score"])
-    fit = fit_akaike_frontier(efficient[cost].to_numpy(), efficient["Score"].to_numpy())
+    fit = fit_curve(efficient[cost].to_numpy(), efficient["Score"].to_numpy())
     df[expected] = fit.predict(df[cost].to_numpy())
     df[value] = df["Score"] - df[expected]
     ranked = df.sort_values(value, ascending=False, kind="stable").reset_index(drop=True)
@@ -126,7 +135,18 @@ def rank_settings(data: pd.DataFrame, *, subscription: bool = False) -> tuple[pd
     return ranked, fit
 
 
-def evaluate_point_frontier_diagnostics(df: pd.DataFrame, akaike_fit: AkaikeFrontier) -> None:
+def unseen_model_error(ranked: pd.DataFrame, fit_curve: Callable, *, subscription: bool = False) -> float:
+    """Remove each efficient model in turn, refit, and return the typical miss on its efficient settings."""
+    cost, pareto = ("Sub_Cost", "Sub_Pareto") if subscription else ("Cost", "Pareto")
+    misses = []
+    for model, held_out in ranked[ranked[pareto]].groupby("Model"):
+        others = ranked[ranked["Model"] != model]
+        _, fit = rank_settings(others, subscription=subscription, fit_curve=fit_curve)
+        misses.extend(held_out["Score"] - fit.predict(held_out[cost].to_numpy()))
+    return float(np.sqrt(np.mean(np.square(misses))))
+
+
+def evaluate_point_frontier_diagnostics(df: pd.DataFrame, fit: FrontierFit) -> None:
     """Compare candidate functional forms on the point-estimate Pareto frontier (unrounded)."""
     pareto_df = df[df["Pareto"]].sort_values("Cost").copy()
     x = pareto_df["Cost"].values
@@ -135,8 +155,9 @@ def evaluate_point_frontier_diagnostics(df: pd.DataFrame, akaike_fit: AkaikeFron
     n = len(y)
     tss = float(np.sum((y - y.mean()) ** 2))
 
+    average = fit_akaike_frontier(x, y)
     diag_rows = []
-    for cand, wt in zip(akaike_fit.candidates, akaike_fit.weights):
+    for cand in average.candidates:
         diag_rows.append(
             {
                 "Model": f"{cand.name}: {cand.equation}",
@@ -147,7 +168,6 @@ def evaluate_point_frontier_diagnostics(df: pd.DataFrame, akaike_fit: AkaikeFron
                 "RMSE": cand.rmse,
                 "MAE": cand.mae,
                 "AICc": cand.aicc,
-                "Akaike_Wt": f"{wt * 100:.1f}%",
             }
         )
 
@@ -170,13 +190,12 @@ def evaluate_point_frontier_diagnostics(df: pd.DataFrame, akaike_fit: AkaikeFron
                 "RMSE": float(np.sqrt(rss / n)),
                 "MAE": float(np.mean(np.abs(y - yh))),
                 "AICc": aicc,
-                "Akaike_Wt": "—",
             }
         )
 
     diag_df = pd.DataFrame(diag_rows).sort_values("AICc").reset_index(drop=True)
 
-    # Leave-One-Out CV RMSE across the increasing candidates + Akaike average
+    # Leave-One-Out CV RMSE across the increasing candidates + their Akaike average
     kf = KFold(n_splits=n)
     cv_err = {
         "Semi-Log": [],
@@ -199,10 +218,20 @@ def evaluate_point_frontier_diagnostics(df: pd.DataFrame, akaike_fit: AkaikeFron
     print("\nLeave-One-Out CV RMSE (Frontier):")
     for k, v in cv_err.items():
         print(f"  {k:12s}: {np.sqrt(np.mean(v)):.4f}")
+    print("\nTypical miss on unseen models, leaving out one whole model at a time:")
+    for k, fit_curve in {
+        "Semi-Log": fit_semilog,
+        "Box-Cox": fit_boxcox,
+        "Shifted-Log": fit_shifted_log,
+        "S-Curve": fit_s_curve,
+        "AICc-Avg": fit_akaike_frontier,
+    }.items():
+        print(f"  {k:12s}: {unseen_model_error(df, fit_curve):.4f}")
     print(
-        f"\nPoint-Estimate {akaike_fit.summary_label} "
-        f"(R2 = {akaike_fit.r2:.4f}, RMSE = {akaike_fit.rmse:.4f})\n"
+        f"\nNot used for API pricing: {average.summary_label} "
+        f"(R2 = {average.r2:.4f}, RMSE = {average.rmse:.4f}, MAE = {average.mae:.4f})"
     )
+    print(f"Used for API pricing: {fit.name}, {fit.equation} (R2 = {fit.r2:.4f}, RMSE = {fit.rmse:.4f})\n")
 
 
 def _label_efficient(ax: plt.Axes, efficient: pd.DataFrame, cost: str, value: str) -> None:
@@ -228,7 +257,9 @@ def _label_efficient(ax: plt.Axes, efficient: pd.DataFrame, cost: str, value: st
         )
 
 
-def save_chart(df: pd.DataFrame, fit: AkaikeFrontier, out_path: Path, *, subscription: bool = False) -> None:
+def save_chart(
+    df: pd.DataFrame, fit: FrontierFit | AkaikeFrontier, out_path: Path, *, subscription: bool = False
+) -> None:
     """Show the same point frontier and ranking used in the workbook."""
     cost = "Sub_Cost" if subscription else "Cost"
     value = "Sub_SAE" if subscription else "Score Above Expected"

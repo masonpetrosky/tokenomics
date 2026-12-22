@@ -17,6 +17,9 @@ Benchmark scores level off at both ends, which the first three families cannot d
 Each family is strictly increasing in C and Akaike weights are nonnegative and sum
 to 1, so the averaged curve is strictly increasing too. Averaging also avoids
 brittle hard switching when delta-AICc < 2.
+
+Subscription tiers use the average. API pricing uses Semi-Log alone, which predicts
+unseen models better at those prices.
 """
 
 from collections.abc import Callable
