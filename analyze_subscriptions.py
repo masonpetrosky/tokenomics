@@ -9,6 +9,7 @@ from matplotlib.ticker import MaxNLocator
 
 from analyze import (
     OUTPUT_DIR,
+    PROVIDER_COLORS,
     rank_settings,
     save_chart,
     write_formatted_workbook,
@@ -36,27 +37,26 @@ def fit_tier(df_sub: pd.DataFrame, rules: pd.DataFrame, tier: int) -> tuple[pd.D
     df["Subsidy_Multiplier"] = [float(match_subsidy(m, rules)[f"Sub_Mult_{tier}"]) for m in df.Model]
     df["Sub_Cost"] = df["Cost"] / df.Subsidy_Multiplier
     ranked, fit = rank_settings(df, subscription=True)
-    ranked["Rank_Shift_vs_API"] = ranked.API_Rank_3P - ranked.Sub_Rank
+    ranked["Rank_Shift_vs_API"] = ranked.API_Rank - ranked.Sub_Rank
     return ranked, fit
 
 
 def save_tier_comparison_chart(tier_dfs: dict[str, pd.DataFrame], out_path: Path) -> None:
     """Compare the top ten settings at each monthly price."""
-    colors = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77"}
     plt.rcParams["font.sans-serif"] = "DejaVu Sans"
     fig, axes = plt.subplots(1, 3, figsize=(18.0, 6.4), sharey=False)
     fig.patch.set_facecolor("white")
 
     plan_subtitles = {
-        "$20/mo": "Claude Pro / AI Pro / Plus",
-        "$100/mo": "Claude Max / Ultra 5x / Pro 100",
-        "$200/mo": "Claude Ultra / Ultra 20x / Pro 200",
+        "$20/mo": "Claude Pro / AI Pro / Plus / Muse High $15",
+        "$100/mo": "Claude Max / Ultra 5x / Pro 100 / Muse Power $50",
+        "$200/mo": "Claude Ultra / Ultra 20x / Pro 200 / Muse Maximum $200",
     }
 
     for ax, (tier_name, df_t) in zip(axes, tier_dfs.items()):
         top10 = df_t.head(10).iloc[::-1]
         y_pos = np.arange(len(top10))
-        bar_cols = [colors[p] for p in top10["Provider"]]
+        bar_cols = [PROVIDER_COLORS[p] for p in top10["Provider"]]
         vals = top10["Sub_SAE"].values
         labels = [f"{r['Model']} ({r['Effort']}) [{r['Subsidy_Multiplier']:g}x]" for _, r in top10.iterrows()]
         bars = ax.barh(y_pos, vals, color=bar_cols, height=0.66, alpha=0.88)
@@ -76,9 +76,16 @@ def save_tier_comparison_chart(tier_dfs: dict[str, pd.DataFrame], out_path: Path
         ax.xaxis.set_major_locator(MaxNLocator(5))
         ax.grid(True, axis="x", linestyle=":", alpha=0.55)
 
-    handles = [plt.Rectangle((0, 0), 1, 1, color=col, alpha=0.9, label=prov) for prov, col in colors.items()]
+    handles = [
+        plt.Rectangle((0, 0), 1, 1, color=col, alpha=0.9, label=prov) for prov, col in PROVIDER_COLORS.items()
+    ]
     fig.legend(
-        handles=handles, loc="lower center", ncol=3, fontsize=9.5, frameon=True, bbox_to_anchor=(0.5, -0.06)
+        handles=handles,
+        loc="lower center",
+        ncol=len(handles),
+        fontsize=9.5,
+        frameon=True,
+        bbox_to_anchor=(0.5, -0.06),
     )
     fig.suptitle(
         "Top 10 settings by value at each subscription tier",
@@ -94,9 +101,9 @@ def save_tier_comparison_chart(tier_dfs: dict[str, pd.DataFrame], out_path: Path
 def main() -> None:
     # The API workbook stores full precision. Only Excel number formats round for display.
     api = pd.read_excel(API_RANKING_PATH, sheet_name="Ranking")
-    df = api.loc[api.Provider.isin(["Anthropic", "OpenAI", "Google"])].copy()
+    df = api.loc[api.Provider.isin(PROVIDER_COLORS)].copy()
     df["PGrp"] = df.Provider
-    df["API_Rank_3P"] = df["Score Above Expected"].rank(method="first", ascending=False).astype(int)
+    df["API_Rank"] = df["Score Above Expected"].rank(method="first", ascending=False).astype(int)
     rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
     tiers = {tier: fit_tier(df, rules, tier) for tier in TIERS}
     for tier, (ranked, fit) in tiers.items():
@@ -140,7 +147,7 @@ def main() -> None:
         "Provider",
         "Cost",
         "Subsidy_Multiplier",
-        "API_Rank_3P",
+        "API_Rank",
         "Rank_Shift_vs_API",
     ]
     prefixes = {match_subsidy(m, rules)["Model_Prefix"] for m in df.Model.unique()}

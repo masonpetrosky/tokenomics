@@ -54,7 +54,7 @@ class BenchmarkRankings(unittest.TestCase):
         np.testing.assert_allclose(weights, costs.sum() / costs.to_numpy().sum())
         # A setting that is average on every benchmark scores exactly 1.
         self.assertAlmostEqual(self.df.Score.mean(), 1)
-        self.assertEqual(scores.shape, (51, 9))
+        self.assertEqual(scores.shape, (54, 9))
 
     def test_incomplete_workbooks_are_rejected(self):
         good = pd.DataFrame(
@@ -106,21 +106,26 @@ class BenchmarkRankings(unittest.TestCase):
 
     def test_api_ranking(self):
         r = self.ranked
-        self.assertEqual((len(r), r.Pareto.sum()), (51, 17))
+        self.assertEqual((len(r), r.Pareto.sum()), (54, 18))
         np.testing.assert_array_equal(r.Pareto, efficient(r.Cost, r.Score))
         expected = self.fit.predict(r.Cost.to_numpy())
         np.testing.assert_allclose(r["Expected Score"], expected)
         np.testing.assert_allclose(r["Score Above Expected"], r.Score - expected)
         self.assertTrue(r["Score Above Expected"].is_monotonic_decreasing)
-        self.assertEqual(r.Model.head(2).tolist(), ["GPT-6.2 Sol"] * 2)
-        self.assertEqual(r.Effort.head(2).tolist(), ["medium", "low"])
-        self.assertAlmostEqual(r["Score Above Expected"].iloc[0], 0.098, places=3)
-        self.assertAlmostEqual(r["Score Above Expected"].iloc[1], 0.081, places=3)
+        self.assertEqual(r.Model.head(2).tolist(), ["Claude Opus 5.6"] * 2)
+        self.assertEqual(r.Effort.head(2).tolist(), ["low", "medium"])
+        self.assertAlmostEqual(r["Score Above Expected"].iloc[0], 0.1135, places=3)
+        self.assertAlmostEqual(r["Score Above Expected"].iloc[1], 0.0936, places=3)
+        self.assertEqual(r[r.Pareto & (r.PGrp == "Muse")].Effort.tolist(), ["high", "xhigh", "max"])
 
     def test_all_subscription_tiers(self):
         df = self.ranked.copy()
-        df["API_Rank_3P"] = df.Rank
-        leaders = {20: "Claude Sonnet 5.6", 100: "Claude Opus 5.6", 200: "Claude Opus 5.6"}
+        df["API_Rank"] = df.Rank
+        leaders = {
+            20: ("Muse Ember 1.1", "high"),
+            100: ("Claude Opus 5.6", "low"),
+            200: ("Claude Opus 5.6", "low"),
+        }
         for tier in TIERS:
             with self.subTest(tier=tier):
                 ranked, fit = fit_tier(df, self.rules, tier)
@@ -131,7 +136,7 @@ class BenchmarkRankings(unittest.TestCase):
                     ranked.Sub_SAE, ranked.Score - fit.predict(ranked.Sub_Cost.to_numpy())
                 )
                 self.assertTrue(ranked.Sub_SAE.is_monotonic_decreasing)
-                self.assertEqual((ranked.Model.iloc[0], ranked.Effort.iloc[0]), (leaders[tier], "low"))
+                self.assertEqual((ranked.Model.iloc[0], ranked.Effort.iloc[0]), leaders[tier])
                 grid = np.geomspace(ranked.Sub_Cost.min(), ranked.Sub_Cost.max(), 500)
                 self.assertTrue((np.diff(fit.predict(grid)) > 0).all())
 

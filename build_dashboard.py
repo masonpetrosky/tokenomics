@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from analyze import load_benchmarks, load_dataset
+from analyze import GROUP_COLORS, PROVIDER_COLORS, load_benchmarks, load_dataset
 from analyze_subscriptions import SUBSIDY_PATH, TIERS, match_subsidy
 
 ROOT = Path(__file__).resolve().parent
@@ -60,7 +60,7 @@ def main() -> None:
             {
                 "model": model,
                 "provider": prov,
-                "pgrp": prov if prov in ("Anthropic", "Google", "OpenAI") else "Other",
+                "pgrp": str(r["PGrp"]),
                 "family": family,
                 "effort": str(r["Effort"]),
                 "api_cost": float(r["Cost"]),
@@ -78,6 +78,10 @@ def main() -> None:
           <input type="range" id="sl_{family}" min="1" max="80" step="0.1" value="{multiple}" />
         </div>""")
     slider_html = "".join(sliders).lstrip("\n")
+    provider_html = "\n".join(
+        f'          <label><input type="checkbox" class="prov-chk" value="{p}" checked /> {p}</label>'
+        for p in PROVIDER_COLORS
+    )
     data_json = json.dumps(records, allow_nan=False)
     tier_json = json.dumps(presets, allow_nan=False)
     n_total = len(records)
@@ -450,9 +454,7 @@ def main() -> None:
           <button class="mode-btn" data-mode="sub200">Sub: $200/mo</button>
         </div>
         <div class="toggles">
-          <label><input type="checkbox" class="prov-chk" value="Anthropic" checked /> Anthropic</label>
-          <label><input type="checkbox" class="prov-chk" value="Google" checked /> Google</label>
-          <label><input type="checkbox" class="prov-chk" value="OpenAI" checked /> OpenAI</label>
+{provider_html}
           <label id="otherProvWrap"><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
           <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
         </div>
@@ -544,7 +546,7 @@ def main() -> None:
 
   <script>
     const RAW_DATA = {data_json};
-    const COLORS = {{ Anthropic: "#D95F02", Google: "#1B78D0", OpenAI: "#1B9E77", Other: "#7570B3" }};
+    const COLORS = {json.dumps(GROUP_COLORS)};
     const TIER_PRESETS = {tier_json};
     const SLIDER_KEYS = Object.keys(TIER_PRESETS.sub100);
 
@@ -828,7 +830,7 @@ def main() -> None:
         }},
       ];
 
-      for (const pgrp of ["Anthropic", "Google", "OpenAI", "Other"]) {{
+      for (const pgrp of Object.keys(COLORS)) {{
         const sub = rows.filter(r => r.pgrp === pgrp);
         if (!sub.length) continue;
         traces.push({{

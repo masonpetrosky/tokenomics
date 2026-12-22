@@ -27,6 +27,15 @@ OUTPUT_DIR = ROOT / "outputs"
 
 SETTING_PATTERN = r"^(?P<Model>.+) \((?P<Effort>[^()]+)\)$"
 
+# Providers with subscription multiples and their own color. All others are grouped as Other.
+PROVIDER_COLORS = {
+    "Anthropic": "#D95F02",
+    "Google": "#1B78D0",
+    "OpenAI": "#1B9E77",
+    "Muse": "#7570B3",
+}
+GROUP_COLORS = {**PROVIDER_COLORS, "Other": "#64748B"}
+
 
 def _read_benchmarks(path: Path, sheet: str) -> pd.DataFrame:
     """Read one raw sheet, leaving out the average and weight rows under the settings."""
@@ -63,7 +72,7 @@ def load_dataset(path: Path = DATA_PATH) -> pd.DataFrame:
     composite = (scores / scores.mean()) @ benchmark_weights(costs)
     df = scores.index.str.extract(SETTING_PATTERN)
     df["Provider"] = df.Model.map(get_provider)
-    df["PGrp"] = df.Provider.where(df.Provider.isin(["Anthropic", "OpenAI", "Google"]), "Other")
+    df["PGrp"] = df.Provider.where(df.Provider.isin(PROVIDER_COLORS), "Other")
     df["Cost"] = costs.sum(axis=1).to_numpy()
     df["Score"] = composite.to_numpy()
     return df
@@ -233,13 +242,6 @@ def save_chart(df: pd.DataFrame, fit: AkaikeFrontier, out_path: Path, *, subscri
     )
     fig.patch.set_facecolor("white")
 
-    colors = {
-        "Anthropic": "#D95F02",
-        "Google": "#1B78D0",
-        "OpenAI": "#1B9E77",
-        "Other": "#7570B3",
-    }
-
     ax1.plot(x_grid, fit.predict(x_grid), color="#1E293B", linewidth=2.2, label="Fitted frontier")
     ax1.plot(
         pareto_df[cost],
@@ -251,7 +253,7 @@ def save_chart(df: pd.DataFrame, fit: AkaikeFrontier, out_path: Path, *, subscri
         label=f"Pareto ({len(pareto_df)} settings)",
     )
 
-    for pgrp, col in colors.items():
+    for pgrp, col in GROUP_COLORS.items():
         group = df[df["PGrp"] == pgrp]
         if group.empty:
             continue
