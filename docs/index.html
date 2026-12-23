@@ -455,29 +455,6 @@
       <div id="chart"></div>
     </section>
 
-    <section class="card">
-      <h3 style="margin:0;font-size:1.05rem;">Best effort for each model</h3>
-      <p class="table-sub" style="margin-bottom:0;">If you’ve already picked a model, this shows which effort gives the best score for its cost. Each row fits a line to that model’s settings alone and shows how far each score sits above or below it, with the best highlighted. Compare numbers within a row, not between models. The value ranking below compares all models at once, so it can favor a different effort. Subscription prices don’t change these numbers, because a plan’s subsidy applies to all of a model’s efforts equally.</p>
-      <div class="effort-wrap">
-        <table>
-          <thead><tr><th>Model</th><th class="num">Low</th><th class="num">Medium</th><th class="num">High</th><th class="num">xHigh</th><th class="num">Max</th></tr></thead>
-          <tbody id="effortBody">
-            <tr data-model="Claude Opus 5.6"><th scope="row">Claude Opus 5.6</th><td class="num">-0.003</td><td class="num">-0.006</td><td class="num"><b class="badge b-par">+0.013</b></td><td class="num">-0.004</td><td class="num">-0.001</td></tr>
-            <tr data-model="GPT-6.2 Sol"><th scope="row">GPT-6.2 Sol</th><td class="num">-0.051</td><td class="num"><b class="badge b-par">+0.055</b></td><td class="num">+0.047</td><td class="num">-0.002</td><td class="num">-0.049</td></tr>
-            <tr data-model="GPT-6.3 Astra"><th scope="row">GPT-6.3 Astra</th><td class="num">-0.116</td><td class="num"><b class="badge b-par">+0.126</b></td><td class="num">+0.063</td><td class="num">+0.011</td><td class="num">-0.084</td></tr>
-            <tr data-model="Muse Ember 1.1"><th scope="row">Muse Ember 1.1</th><td class="num muted">—</td><td class="num muted">—</td><td class="num">-0.001</td><td class="num"><b class="badge b-par">+0.002</b></td><td class="num">-0.001</td></tr>
-            <tr data-model="Claude Sonnet 5.6"><th scope="row">Claude Sonnet 5.6</th><td class="num">-0.053</td><td class="num">+0.002</td><td class="num"><b class="badge b-par">+0.051</b></td><td class="num">+0.048</td><td class="num">-0.048</td></tr>
-            <tr data-model="GPT-6.1 Terra"><th scope="row">GPT-6.1 Terra</th><td class="num">-0.025</td><td class="num">+0.013</td><td class="num"><b class="badge b-par">+0.023</b></td><td class="num">+0.012</td><td class="num">-0.022</td></tr>
-            <tr data-model="Claude Fable 5.2"><th scope="row">Claude Fable 5.2</th><td class="num">-0.044</td><td class="num"><b class="badge b-par">+0.034</b></td><td class="num">+0.022</td><td class="num">+0.005</td><td class="num">-0.017</td></tr>
-            <tr data-model="Gemini 4 Neon"><th scope="row">Gemini 4 Neon</th><td class="num">-0.051</td><td class="num">+0.049</td><td class="num"><b class="badge b-par">+0.059</b></td><td class="num">-0.056</td><td class="num muted">—</td></tr>
-            <tr data-model="Gemini Helium"><th scope="row">Gemini Helium</th><td class="num">-0.013</td><td class="num">+0.006</td><td class="num"><b class="badge b-par">+0.034</b></td><td class="num">-0.027</td><td class="num muted">—</td></tr>
-            <tr data-model="Gemini 4 Carbon"><th scope="row">Gemini 4 Carbon</th><td class="num">-0.058</td><td class="num"><b class="badge b-par">+0.052</b></td><td class="num">+0.005</td><td class="num muted">—</td><td class="num muted">—</td></tr>
-            <tr data-model="Claude Haiku 5.5"><th scope="row">Claude Haiku 5.5</th><td class="num"><b class="badge b-par">+0.018</b></td><td class="num">-0.017</td><td class="num">-0.023</td><td class="num">+0.015</td><td class="num">+0.008</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
     <section class="card ranking-panel">
       <svg width="0" height="0" style="position:absolute" aria-hidden="true">
         <symbol id="paretoStar" viewBox="0 0 24 24">
@@ -525,6 +502,29 @@
             </tr>
           </thead>
           <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3 style="margin:0;font-size:1.05rem;">Best effort for each model</h3>
+      <p class="table-sub" style="margin-bottom:0;">If you’ve already picked a model, this shows which effort gives the best score for its cost. Each row fits a line to that model’s settings alone and shows how far each score sits above or below it, with the best highlighted. Compare numbers within a row, not between models. The value ranking above compares all models at once, so it can favor a different effort. Subscription prices don’t change these numbers, because a plan’s subsidy applies to all of a model’s efforts equally.</p>
+      <div class="effort-wrap">
+        <table>
+          <thead><tr><th>Model</th><th class="num">Low</th><th class="num">Medium</th><th class="num">High</th><th class="num">xHigh</th><th class="num">Max</th></tr></thead>
+          <tbody id="effortBody">
+            <tr data-model="Claude Opus 5.6"><th scope="row">Claude Opus 5.6</th><td class="num">-0.003</td><td class="num">-0.006</td><td class="num"><b class="badge b-par">+0.013</b></td><td class="num">-0.004</td><td class="num">-0.001</td></tr>
+            <tr data-model="GPT-6.2 Sol"><th scope="row">GPT-6.2 Sol</th><td class="num">-0.051</td><td class="num"><b class="badge b-par">+0.055</b></td><td class="num">+0.047</td><td class="num">-0.002</td><td class="num">-0.049</td></tr>
+            <tr data-model="GPT-6.3 Astra"><th scope="row">GPT-6.3 Astra</th><td class="num">-0.116</td><td class="num"><b class="badge b-par">+0.126</b></td><td class="num">+0.063</td><td class="num">+0.011</td><td class="num">-0.084</td></tr>
+            <tr data-model="Muse Ember 1.1"><th scope="row">Muse Ember 1.1</th><td class="num muted">—</td><td class="num muted">—</td><td class="num">-0.001</td><td class="num"><b class="badge b-par">+0.002</b></td><td class="num">-0.001</td></tr>
+            <tr data-model="Claude Sonnet 5.6"><th scope="row">Claude Sonnet 5.6</th><td class="num">-0.053</td><td class="num">+0.002</td><td class="num"><b class="badge b-par">+0.051</b></td><td class="num">+0.048</td><td class="num">-0.048</td></tr>
+            <tr data-model="GPT-6.1 Terra"><th scope="row">GPT-6.1 Terra</th><td class="num">-0.025</td><td class="num">+0.013</td><td class="num"><b class="badge b-par">+0.023</b></td><td class="num">+0.012</td><td class="num">-0.022</td></tr>
+            <tr data-model="Claude Fable 5.2"><th scope="row">Claude Fable 5.2</th><td class="num">-0.044</td><td class="num"><b class="badge b-par">+0.034</b></td><td class="num">+0.022</td><td class="num">+0.005</td><td class="num">-0.017</td></tr>
+            <tr data-model="Gemini 4 Neon"><th scope="row">Gemini 4 Neon</th><td class="num">-0.051</td><td class="num">+0.049</td><td class="num"><b class="badge b-par">+0.059</b></td><td class="num">-0.056</td><td class="num muted">—</td></tr>
+            <tr data-model="Gemini Helium"><th scope="row">Gemini Helium</th><td class="num">-0.013</td><td class="num">+0.006</td><td class="num"><b class="badge b-par">+0.034</b></td><td class="num">-0.027</td><td class="num muted">—</td></tr>
+            <tr data-model="Gemini 4 Carbon"><th scope="row">Gemini 4 Carbon</th><td class="num">-0.058</td><td class="num"><b class="badge b-par">+0.052</b></td><td class="num">+0.005</td><td class="num muted">—</td><td class="num muted">—</td></tr>
+            <tr data-model="Claude Haiku 5.5"><th scope="row">Claude Haiku 5.5</th><td class="num"><b class="badge b-par">+0.018</b></td><td class="num">-0.017</td><td class="num">-0.023</td><td class="num">+0.015</td><td class="num">+0.008</td></tr>
+          </tbody>
         </table>
       </div>
     </section>

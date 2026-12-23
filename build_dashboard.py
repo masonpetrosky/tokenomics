@@ -537,19 +537,6 @@ def main() -> None:
       <div id="chart"></div>
     </section>
 
-    <section class="card">
-      <h3 style="margin:0;font-size:1.05rem;">Best effort for each model</h3>
-      <p class="table-sub" style="margin-bottom:0;">If you’ve already picked a model, this shows which effort gives the best score for its cost. Each row fits a line to that model’s settings alone and shows how far each score sits above or below it, with the best highlighted. Compare numbers within a row, not between models. The value ranking below compares all models at once, so it can favor a different effort. Subscription prices don’t change these numbers, because a plan’s subsidy applies to all of a model’s efforts equally.</p>
-      <div class="effort-wrap">
-        <table>
-          <thead><tr><th>Model</th>{effort_head}</tr></thead>
-          <tbody id="effortBody">
-{effort_rows}
-          </tbody>
-        </table>
-      </div>
-    </section>
-
     <section class="card ranking-panel">
       <svg width="0" height="0" style="position:absolute" aria-hidden="true">
         <symbol id="paretoStar" viewBox="0 0 24 24">
@@ -597,6 +584,19 @@ def main() -> None:
             </tr>
           </thead>
           <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3 style="margin:0;font-size:1.05rem;">Best effort for each model</h3>
+      <p class="table-sub" style="margin-bottom:0;">If you’ve already picked a model, this shows which effort gives the best score for its cost. Each row fits a line to that model’s settings alone and shows how far each score sits above or below it, with the best highlighted. Compare numbers within a row, not between models. The value ranking above compares all models at once, so it can favor a different effort. Subscription prices don’t change these numbers, because a plan’s subsidy applies to all of a model’s efforts equally.</p>
+      <div class="effort-wrap">
+        <table>
+          <thead><tr><th>Model</th>{effort_head}</tr></thead>
+          <tbody id="effortBody">
+{effort_rows}
+          </tbody>
         </table>
       </div>
     </section>

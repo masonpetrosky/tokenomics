@@ -14,30 +14,6 @@ Claude Fable 5.2 Max costs the most at `$23,286.55` and scores 1.415. Opus 5.6 M
 
 ![API scores, costs, Pareto settings and value ranking](outputs/aa_score_vs_cost_ranking.png)
 
-## Which effort is best for each model?
-
-The ranking above compares every setting with every other. If you’ve already picked a model, this table compares only that model’s efforts. It fits a separate line to each model and shows how far each setting scores above or below it. The best effort is in bold.
-
-| Model | Best effort | Low | Medium | High | xHigh | Max | Doubling cost adds |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Claude Opus 5.6 | High | -0.003 | -0.006 | **+0.013** | -0.004 | -0.001 | 0.060 |
-| GPT-6.2 Sol | Medium | -0.051 | **+0.055** | +0.047 | -0.002 | -0.049 | 0.159 |
-| GPT-6.3 Astra | Medium | -0.116 | **+0.126** | +0.063 | +0.011 | -0.084 | 0.151 |
-| Muse Ember 1.1 | xHigh | — | — | -0.001 | **+0.002** | -0.001 | 0.130 |
-| Claude Sonnet 5.6 | High | -0.053 | +0.002 | **+0.051** | +0.048 | -0.048 | 0.094 |
-| GPT-6.1 Terra | High | -0.025 | +0.013 | **+0.023** | +0.012 | -0.022 | 0.143 |
-| Claude Fable 5.2 | Medium | -0.044 | **+0.034** | +0.022 | +0.005 | -0.017 | 0.085 |
-| Gemini 4 Neon | High | -0.051 | +0.049 | **+0.059** | -0.056 | — | 0.171 |
-| Gemini Helium | High | -0.013 | +0.006 | **+0.034** | -0.027 | — | 0.168 |
-| Gemini 4 Carbon | Medium | -0.058 | **+0.052** | +0.005 | — | — | 0.118 |
-| Claude Haiku 5.5 | Low | **+0.018** | -0.017 | -0.023 | +0.015 | +0.008 | 0.108 |
-
-- **Claude Opus 5.6** is best at High, but its efforts are almost equally good value. All five are within 0.014 of the line, so choose by budget. Low leads the overall ranking because doubling the cost of Opus adds only 0.060, compared with 0.129 on the line for all models.
-- **GPT-6.3 Astra** has the clearest winner. Medium scores 1.210 and Low scores 0.760, for 2.6 times the cost.
-- **Six models are close calls**, with first and second within 0.01 of each other: Claude Sonnet 5.6 (High, then xHigh), Claude Haiku 5.5 (Low, then xHigh), Muse Ember 1.1 (xHigh, then High), GPT-6.2 Sol (Medium, then High), Gemini 4 Neon (High, then Medium) and GPT-6.1 Terra (High, then Medium).
-
-Compare values within a row, not between models. They are the same at every [subscription price](SUBSCRIPTIONS.md), because a plan’s subsidy applies to all of a model’s efforts equally.
-
 ## Reading the rankings
 
 - **Score** combines the nine benchmarks. A score of 1.2 is 20% above the average setting. The weights are our own, so scores differ from the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/methodology/intelligence-benchmarking), which uses the same benchmarks.
@@ -131,6 +107,30 @@ Compare values within a row, not between models. They are the same at every [sub
 | OpenAI | 15 | -0.064 | -0.078 | +0.068 |
 | Anthropic | 20 | -0.204 | -0.170 | +0.109 |
 | Google | 11 | -0.356 | -0.365 | -0.212 |
+
+## Which effort is best for each model?
+
+The rankings above compare every setting with every other. If you’ve already picked a model, this table compares only that model’s efforts. It fits a separate line to each model and shows how far each setting scores above or below it. The best effort is in bold.
+
+| Model | Best effort | Low | Medium | High | xHigh | Max | Doubling cost adds |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Claude Opus 5.6 | High | -0.003 | -0.006 | **+0.013** | -0.004 | -0.001 | 0.060 |
+| GPT-6.2 Sol | Medium | -0.051 | **+0.055** | +0.047 | -0.002 | -0.049 | 0.159 |
+| GPT-6.3 Astra | Medium | -0.116 | **+0.126** | +0.063 | +0.011 | -0.084 | 0.151 |
+| Muse Ember 1.1 | xHigh | — | — | -0.001 | **+0.002** | -0.001 | 0.130 |
+| Claude Sonnet 5.6 | High | -0.053 | +0.002 | **+0.051** | +0.048 | -0.048 | 0.094 |
+| GPT-6.1 Terra | High | -0.025 | +0.013 | **+0.023** | +0.012 | -0.022 | 0.143 |
+| Claude Fable 5.2 | Medium | -0.044 | **+0.034** | +0.022 | +0.005 | -0.017 | 0.085 |
+| Gemini 4 Neon | High | -0.051 | +0.049 | **+0.059** | -0.056 | — | 0.171 |
+| Gemini Helium | High | -0.013 | +0.006 | **+0.034** | -0.027 | — | 0.168 |
+| Gemini 4 Carbon | Medium | -0.058 | **+0.052** | +0.005 | — | — | 0.118 |
+| Claude Haiku 5.5 | Low | **+0.018** | -0.017 | -0.023 | +0.015 | +0.008 | 0.108 |
+
+- **Claude Opus 5.6** is best at High, but its efforts are almost equally good value. All five are within 0.014 of the line, so choose by budget. Low leads the overall ranking because doubling the cost of Opus adds only 0.060, compared with 0.129 on the line for all models.
+- **GPT-6.3 Astra** has the clearest winner. Medium scores 1.210 and Low scores 0.760, for 2.6 times the cost.
+- **Six models are close calls**, with first and second within 0.01 of each other: Claude Sonnet 5.6 (High, then xHigh), Claude Haiku 5.5 (Low, then xHigh), Muse Ember 1.1 (xHigh, then High), GPT-6.2 Sol (Medium, then High), Gemini 4 Neon (High, then Medium) and GPT-6.1 Terra (High, then Medium).
+
+Compare values within a row, not between models. They are the same at every [subscription price](SUBSCRIPTIONS.md), because a plan’s subsidy applies to all of a model’s efforts equally.
 
 ## Inputs and method
 
