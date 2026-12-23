@@ -26,7 +26,13 @@ from frontier import (
 
 ROOT = Path(__file__).resolve().parent
 DATA_PATH = ROOT / "data" / "Artificial Analysis Benchmark by Benchmark.xlsx"
+RELEASES_PATH = ROOT / "data" / "model_releases.csv"
 OUTPUT_DIR = ROOT / "outputs"
+
+# Only recent models are ranked. Ages are measured on the date of the newest results in the
+# workbook, not on the day of the build, so rebuilding later from the same data changes nothing.
+RESULTS_DATE = pd.Timestamp("2026-12-22")
+AGE_LIMIT_MONTHS = 3
 
 SETTING_PATTERN = r"^(?P<Model>.+) \((?P<Effort>[^()]+)\)$"
 
@@ -50,13 +56,30 @@ def _read_benchmarks(path: Path, sheet: str) -> pd.DataFrame:
     return raw
 
 
-def load_benchmarks(path: Path = DATA_PATH) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return raw scores and total run costs, both indexed by 'Model (effort)'."""
+def within_age_limit(models: pd.Series, as_of: pd.Timestamp = RESULTS_DATE) -> pd.Series:
+    """Mark the models that were less than AGE_LIMIT_MONTHS old on the given date."""
+    released = pd.read_csv(RELEASES_PATH, index_col="Model", parse_dates=["Released"])["Released"]
+    undated = sorted(set(models) - set(released.index))
+    if undated:
+        raise ValueError(f"{RELEASES_PATH.name} needs a release date for {', '.join(undated)}")
+    return models.map(released) > as_of - pd.DateOffset(months=AGE_LIMIT_MONTHS)
+
+
+def load_benchmarks(
+    path: Path = DATA_PATH, *, include_old: bool = False
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return raw scores and total run costs, both indexed by 'Model (effort)'.
+
+    Models past the age limit are dropped here, before any average or weight is taken from them.
+    """
     scores, costs = _read_benchmarks(path, "Score"), _read_benchmarks(path, "Total Cost")
     if not (scores.index.equals(costs.index) and scores.columns.equals(costs.columns)):
         raise ValueError("Score and Total Cost must list the same settings and benchmarks in the same order")
     if (costs <= 0).any(axis=None):
         raise ValueError("Run costs must be positive")
+    if not include_old:
+        recent = within_age_limit(scores.index.str.extract(SETTING_PATTERN)["Model"]).to_numpy()
+        scores, costs = scores[recent], costs[recent]
     return scores, costs
 
 
@@ -65,13 +88,13 @@ def benchmark_weights(costs: pd.DataFrame) -> pd.Series:
     return costs.mean() / costs.mean().sum()
 
 
-def load_dataset(path: Path = DATA_PATH) -> pd.DataFrame:
+def load_dataset(path: Path = DATA_PATH, *, include_old: bool = False) -> pd.DataFrame:
     """Rebuild the workbook's composite from its raw sheets.
 
     Each score is divided by that benchmark's average across settings, so 1.0 is
     the average setting. Cost is the total for running every benchmark once.
     """
-    scores, costs = load_benchmarks(path)
+    scores, costs = load_benchmarks(path, include_old=include_old)
     composite = (scores / scores.mean()) @ benchmark_weights(costs)
     df = scores.index.str.extract(SETTING_PATTERN)
     df["Provider"] = df.Model.map(get_provider)
@@ -100,16 +123,15 @@ def get_provider(model_name: str) -> str:
 
 
 def rank_settings(
-    data: pd.DataFrame, *, subscription: bool = False, fit_curve: Callable | None = None
+    data: pd.DataFrame, *, subscription: bool = False, fit_curve: Callable = fit_semilog
 ) -> tuple[pd.DataFrame, FrontierFit | AkaikeFrontier]:
     """Use the same unrounded costs and scores for membership, fit and value.
 
-    API prices are fitted with a log line. Subscription prices are fitted with a curve that
-    levels off. Both have two parameters, and each predicts unseen models better than the other
-    at its own prices (see unseen_model_error).
+    Every price uses a log line, which charges the same amount of score for each doubling of cost.
+    A curve that levels off follows subscription prices more closely, but it nearly stops charging
+    for cost at the expensive end (see Curve fit in README.md).
     """
     df = data.copy()
-    fit_curve = fit_curve or (fit_saturating if subscription else fit_semilog)
     if subscription:
         cost, pareto, expected, value, rank = (
             "Sub_Cost",
@@ -162,6 +184,26 @@ def rank_efforts(data: pd.DataFrame) -> pd.DataFrame:
         group["Effort Rank"] = np.arange(1, len(group) + 1)
         groups.append(group)
     return pd.concat(groups, ignore_index=True)
+
+
+def best_value_ranges(ranked: pd.DataFrame, *, subscription: bool = False) -> pd.DataFrame:
+    """Find every setting that can be the best value, and the charges for cost at which it is.
+
+    Charge a fixed amount of score for each doubling of cost, and the best value is the setting with
+    the most score left. No curve is fitted, so this shows whether the leader depends on the line.
+    """
+    cost, pareto = ("Sub_Cost", "Sub_Pareto") if subscription else ("Cost", "Pareto")
+    rows = ranked[ranked[pareto]].sort_values(cost).drop_duplicates([cost, "Score"])
+    doublings, scores = np.log2(rows[cost].to_numpy()), rows["Score"].to_numpy()
+    ranges = []
+    for i, (model, effort) in enumerate(zip(rows["Model"], rows["Effort"])):
+        # It must beat every dearer setting, which needs a high enough charge, and every cheaper one.
+        dearer = (scores[i + 1 :] - scores[i]) / (doublings[i + 1 :] - doublings[i])
+        cheaper = (scores[i] - scores[:i]) / (doublings[i] - doublings[:i])
+        low, high = dearer.max(initial=0.0), cheaper.min(initial=np.inf)
+        if low < high:
+            ranges.append({"Model": model, "Effort": effort, "From": low, "To": high})
+    return pd.DataFrame(ranges)
 
 
 def unseen_model_error(ranked: pd.DataFrame, fit_curve: Callable, *, subscription: bool = False) -> float:
@@ -260,10 +302,10 @@ def evaluate_point_frontier_diagnostics(df: pd.DataFrame, fit: FrontierFit) -> N
     }.items():
         print(f"  {k:12s}: {unseen_model_error(df, fit_curve):.4f}")
     print(
-        f"\nNot used for API pricing: {average.summary_label} "
+        f"\nNot used for ranking: {average.summary_label} "
         f"(R2 = {average.r2:.4f}, RMSE = {average.rmse:.4f}, MAE = {average.mae:.4f})"
     )
-    print(f"Used for API pricing: {fit.name}, {fit.equation} (R2 = {fit.r2:.4f}, RMSE = {fit.rmse:.4f})\n")
+    print(f"Used for ranking: {fit.name}, {fit.equation} (R2 = {fit.r2:.4f}, RMSE = {fit.rmse:.4f})\n")
 
 
 def _label_efficient(ax: plt.Axes, efficient: pd.DataFrame, cost: str, value: str) -> None:
@@ -432,6 +474,8 @@ def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     ranked, fit = rank_settings(load_dataset())
     print(f"{len(ranked)} settings from {ranked.Model.nunique()} models")
+    too_old = sorted(set(load_dataset(include_old=True).Model) - set(ranked.Model))
+    print(f"Left out for being {AGE_LIMIT_MONTHS} months old or more: {', '.join(too_old) or 'none'}")
     evaluate_point_frontier_diagnostics(ranked, fit)
     cols = [
         "Rank",
@@ -446,6 +490,8 @@ def main() -> None:
     ]
     out = ranked[cols]
     print(out.head(10).round(3).to_string(index=False))
+    print(f"\nThe line charges {fit.params[1] * np.log(2):.3f} for each doubling of cost. Best value by charge:")
+    print(best_value_ranges(ranked).round(3).to_string(index=False))
     # Models follow the order of their best setting in the overall ranking.
     efforts = rank_efforts(ranked)[
         [

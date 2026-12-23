@@ -10,6 +10,7 @@ from matplotlib.ticker import MaxNLocator
 from analyze import (
     OUTPUT_DIR,
     PROVIDER_COLORS,
+    best_value_ranges,
     rank_settings,
     save_chart,
     unseen_model_error,
@@ -109,14 +110,16 @@ def main() -> None:
     tiers = {tier: fit_tier(df, rules, tier) for tier in TIERS}
     for tier, (ranked, fit) in tiers.items():
         print(f"${tier}/mo • {ranked.Sub_Pareto.sum()} efficient settings • {fit.name}: {fit.equation}")
-        used, log_line, average = (
+        used, levelling, average = (
             unseen_model_error(ranked, curve, subscription=True)
-            for curve in (fit_saturating, fit_semilog, fit_akaike_frontier)
+            for curve in (fit_semilog, fit_saturating, fit_akaike_frontier)
         )
         print(
             f"Typical miss: {fit.rmse:.4f} on fitted settings, {used:.4f} on unseen models "
-            f"(unseen: Semi-Log {log_line:.4f}, average of four curves {average:.4f})"
+            f"(unseen: Saturating {levelling:.4f}, average of four curves {average:.4f})"
         )
+        print(f"The line charges {fit.params[1] * np.log(2):.3f} for each doubling of cost. Best value by charge:")
+        print(best_value_ranges(ranked, subscription=True).round(3).to_string(index=False))
         print(
             ranked[["Sub_Rank", "Model", "Effort", "Sub_Cost", "Sub_SAE", "Sub_Pareto"]]
             .head(5)

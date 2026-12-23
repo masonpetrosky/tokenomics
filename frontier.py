@@ -1,16 +1,25 @@
 """
 Curves fitted to the Pareto frontier.
 
-Two curves are used for ranking. Each has two parameters, which is about as many as the
-13 to 18 efficient settings can support:
+Rankings use one curve at every price, a straight line in log cost:
 
-  - API prices:           a + b * ln(C)         (Semi-Log)
-  - Subscription prices:  L * C / (C + h)       (Saturating)
-    Starts at zero, passes half of the ceiling L at cost h, and levels off.
+  a + b * ln(C)         (Semi-Log)
 
-An average of four curves is kept only as a comparison. It evaluates four strictly
-increasing families by global least squares and combines them using small-sample
-corrected Akaike weights (AICc, counting sigma^2 per Burnham & Anderson 2002):
+It charges the same amount of score, b * ln(2), for each doubling of cost. It has two
+parameters, which is about as many as 12 to 16 efficient settings from four or five
+models can support.
+
+The other curves are kept only as comparisons. The first levels off:
+
+  L * C / (C + h)       (Saturating)
+
+It starts at zero and passes half of the ceiling L at cost h. It follows subscription
+prices more closely than the line, but it charges almost nothing for cost once it has
+levelled off, so it flatters very expensive settings.
+
+The second is an average of four curves. It evaluates four strictly increasing families
+by global least squares and combines them using small-sample corrected Akaike weights
+(AICc, counting sigma^2 per Burnham & Anderson 2002):
 
   1. Semi-Log (k_reg = 2):       a + b * ln(C),                 b > 0
   2. Box-Cox Power (k_reg = 3):  a + b * (C^p - 1) / p,         b > 0, p in [0.0, 0.25]
@@ -25,8 +34,8 @@ Each family is strictly increasing in C and Akaike weights are nonnegative and s
 to 1, so the averaged curve is strictly increasing too. Averaging also avoids
 brittle hard switching when delta-AICc < 2.
 
-At subscription prices the S-curve takes nearly all of that weight. It follows its own
-points too closely, and its miss on unseen models is about 2 to 3 times its miss on them.
+The S-curve takes nearly all of that weight. It follows its own points too closely, and
+its miss on unseen models is about 2 to 3 times its miss on them.
 """
 
 from collections.abc import Callable

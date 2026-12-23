@@ -7,8 +7,10 @@ import numpy as np
 import pandas as pd
 
 from analyze import (
+    AGE_LIMIT_MONTHS,
     GROUP_COLORS,
     PROVIDER_COLORS,
+    RESULTS_DATE,
     load_benchmarks,
     load_dataset,
     rank_efforts,
@@ -114,6 +116,7 @@ def main() -> None:
     data_json = json.dumps(records, allow_nan=False)
     tier_json = json.dumps(presets, allow_nan=False)
     n_total = len(records)
+    results_date = f"{RESULTS_DATE:%B} {RESULTS_DATE.day}, {RESULTS_DATE.year}"
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -477,7 +480,7 @@ def main() -> None:
     <div class="wrap">
       <div>
         <h1>Tokenomics · Model value explorer</h1>
-        <p>{n_total} settings scored on {n_benchmarks} <a href="https://artificialanalysis.ai/evaluations" target="_blank">Artificial Analysis</a> benchmarks. A score of 1.0 is the average setting. Benchmarks that cost more to run carry more weight, so scores differ from the Artificial Analysis Intelligence Index.</p>
+        <p>{n_total} settings scored on {n_benchmarks} <a href="https://artificialanalysis.ai/evaluations" target="_blank">Artificial Analysis</a> benchmarks, from models less than {AGE_LIMIT_MONTHS} months old on {results_date}. A score of 1.0 is the average setting. Benchmarks that cost more to run carry more weight, so scores differ from the Artificial Analysis Intelligence Index.</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -663,53 +666,13 @@ def main() -> None:
       return {{ a, b, rss }};
     }}
 
-    function minimize1D(fn, lo, hi, steps = 150) {{
-      let bestX = lo, bestVal = Infinity;
-      for (let i = 0; i <= steps; i++) {{
-        const x = lo + (i / steps) * (hi - lo);
-        const v = fn(x);
-        if (v < bestVal) {{ bestVal = v; bestX = x; }}
-      }}
-      const h = (hi - lo) / steps;
-      let a = Math.max(lo, bestX - h), b = Math.min(hi, bestX + h);
-      const phi = (Math.sqrt(5) - 1) / 2;
-      let c = b - phi * (b - a), d = a + phi * (b - a);
-      let fc = fn(c), fd = fn(d);
-      for (let iter = 0; iter < 28; iter++) {{
-        if (fc < fd) {{
-          b = d; d = c; fd = fc; c = b - phi * (b - a); fc = fn(c);
-        }} else {{
-          a = c; c = d; fc = fd; d = a + phi * (b - a); fd = fn(d);
-        }}
-      }}
-      return (a + b) / 2;
-    }}
-
-    // API prices use this alone. It matches fit_semilog in frontier.py.
+    // Every price uses this. It charges the same amount of score for each doubling of cost,
+    // and it matches fit_semilog in frontier.py.
     function fitLogLine(paretoRows) {{
       const ys = paretoRows.map(r => r.score);
       if (ys.length === 1) return {{ predict: () => ys[0] }};
       const ols = olsFromFeature(paretoRows.map(r => Math.log(r.eff_cost)), ys);
       return {{ predict: c => ols.a + ols.b * Math.log(c) }};
-    }}
-
-    // Subscription prices use this. It starts at zero and levels off at a ceiling, passing half
-    // of it at the halfway cost. It matches fit_saturating in frontier.py.
-    function fitSaturating(paretoRows) {{
-      const xs = paretoRows.map(r => r.eff_cost);
-      const ys = paretoRows.map(r => r.score);
-      if (ys.length === 1) return {{ predict: () => ys[0] }};
-      const curve = logHalf => {{
-        const half = Math.exp(logHalf);
-        const zs = xs.map(x => x / (x + half));
-        const ceiling = zs.reduce((sum, z, i) => sum + z * ys[i], 0) / zs.reduce((sum, z) => sum + z * z, 0);
-        return {{
-          rss: zs.reduce((sum, z, i) => sum + (ys[i] - ceiling * z) ** 2, 0),
-          predict: c => ceiling * c / (c + half),
-        }};
-      }};
-      const best = minimize1D(m => curve(m).rss, Math.log(Math.min(...xs)) - 3, Math.log(Math.max(...xs)) + 3);
-      return {{ predict: curve(best).predict }};
     }}
 
     function recompute() {{
@@ -754,7 +717,7 @@ def main() -> None:
         return;
       }}
 
-      // Only the efficient set determines the fitted curve, including in filtered views.
+      // Only the efficient set determines the fitted line, including in filtered views.
       rows.forEach(r => {{
         r.pareto = !rows.some(t =>
           (t.eff_cost < r.eff_cost && t.score >= r.score) ||
@@ -763,7 +726,7 @@ def main() -> None:
       }});
       const efficient = rows.filter(r => r.pareto).sort((a, b) => a.eff_cost - b.eff_cost);
       const paretoRows = efficient.filter((r, i) => !i || r.eff_cost !== efficient[i-1].eff_cost);
-      const fit = isSub ? fitSaturating(paretoRows) : fitLogLine(paretoRows);
+      const fit = fitLogLine(paretoRows);
       rows.forEach(r => {{
         r.expected = fit.predict(r.eff_cost);
         r.sae = r.score - r.expected;
@@ -780,7 +743,7 @@ def main() -> None:
       if (rows.length > 0) {{
         const top = rows[0];
         document.getElementById("kpiTopModel").textContent = `${{top.model}} (${{top.effort}})`;
-        document.getElementById("kpiTopSub").textContent = `${{fmtSigned(top.sae)}} vs. fitted curve • ${{fmtCost(top.eff_cost)}}`;
+        document.getElementById("kpiTopSub").textContent = `${{fmtSigned(top.sae)}} vs. fitted line • ${{fmtCost(top.eff_cost)}}`;
         const best = paretoRows[paretoRows.length - 1];
         document.getElementById("kpiScore").textContent = best.score.toFixed(3);
         document.getElementById("kpiScoreSub").textContent = `${{best.model}} (${{best.effort}}) • ${{fmtCost(best.eff_cost)}}`;
@@ -796,7 +759,7 @@ def main() -> None:
           .map(([p, arr]) => [p, arr.reduce((a, b) => a + b, 0) / arr.length])
           .sort((a, b) => b[1] - a[1])[0];
         document.getElementById("kpiProv").textContent = provBest[0];
-        document.getElementById("kpiProvSub").textContent = `Mean ${{fmtSigned(provBest[1])}} vs. fitted curve`;
+        document.getElementById("kpiProvSub").textContent = `Mean ${{fmtSigned(provBest[1])}} vs. fitted line`;
       }}
 
       renderPlot(rows, paretoRows, gridX, gridY, isSub);
@@ -814,8 +777,6 @@ def main() -> None:
     }}
 
     function renderPlot(rows, paretoRows, gridX, gridY, isSub) {{
-      // The fitted curve can end above the highest score.
-      const yTop = Math.max({y_max:g}, Math.max(...gridY) + 0.05);
       const traces = [
         {{
           x: gridX,
@@ -857,9 +818,10 @@ def main() -> None:
         }});
       }}
 
+      // Fit the scale to the scores. The line can run off the top at high costs.
       Plotly.newPlot("chart", traces, {{
         xaxis: {{ type: "log", title: costTitle(isSub), gridcolor: "#e2e8f0", tickprefix: "$" }},
-        yaxis: {{ title: "Score (1.0 = average setting)", gridcolor: "#e2e8f0", range: [{y_min:g}, yTop] }},
+        yaxis: {{ title: "Score (1.0 = average setting)", gridcolor: "#e2e8f0", range: [{y_min:g}, {y_max:g}] }},
         margin: {{ l: 64, r: 24, t: 20, b: 56 }},
         legend: {{ orientation: "h", y: -0.18, x: 0, font: {{ size: 11 }} }},
         hovermode: "closest",
