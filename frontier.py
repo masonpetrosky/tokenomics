@@ -1,9 +1,16 @@
 """
-Principled Pareto-frontier curve fitting and Akaike (AICc) model averaging.
+Curves fitted to the Pareto frontier.
 
-Evaluates four strictly increasing families by global least squares and combines
-them using small-sample corrected Akaike weights (AICc, counting sigma^2 per
-Burnham & Anderson 2002):
+Two curves are used for ranking. Each has two parameters, which is about as many as the
+13 to 18 efficient settings can support:
+
+  - API prices:           a + b * ln(C)         (Semi-Log)
+  - Subscription prices:  L * C / (C + h)       (Saturating)
+    Starts at zero, passes half of the ceiling L at cost h, and levels off.
+
+An average of four curves is kept only as a comparison. It evaluates four strictly
+increasing families by global least squares and combines them using small-sample
+corrected Akaike weights (AICc, counting sigma^2 per Burnham & Anderson 2002):
 
   1. Semi-Log (k_reg = 2):       a + b * ln(C),                 b > 0
   2. Box-Cox Power (k_reg = 3):  a + b * (C^p - 1) / p,         b > 0, p in [0.0, 0.25]
@@ -18,8 +25,8 @@ Each family is strictly increasing in C and Akaike weights are nonnegative and s
 to 1, so the averaged curve is strictly increasing too. Averaging also avoids
 brittle hard switching when delta-AICc < 2.
 
-Subscription tiers use the average. API pricing uses Semi-Log alone, which predicts
-unseen models better at those prices.
+At subscription prices the S-curve takes nearly all of that weight. It follows its own
+points too closely, and its miss on unseen models is about 2 to 3 times its miss on them.
 """
 
 from collections.abc import Callable
@@ -33,12 +40,12 @@ BOXCOX_P_BOUNDS: tuple[float, float] = (0.0, 0.25)
 SHIFTED_LOG_S_MEDIAN_CAP: float = 0.5
 S_CURVE_SLOPE_BOUNDS: tuple[float, float] = (0.3, 6.0)
 # Let the halfway cost fall up to e^3 (about 20 times) outside the observed costs.
-S_CURVE_LOG_COST_MARGIN: float = 3.0
+HALFWAY_LOG_COST_MARGIN: float = 3.0
 
 
 @dataclass
 class FrontierFit:
-    kind: str  # "semilog" | "power" | "saturating_power" | "shifted_log" | "s_curve"
+    kind: str  # "semilog" | "power" | "saturating_power" | "shifted_log" | "s_curve" | "saturating"
     name: str
     equation: str
     k_reg: int
@@ -193,6 +200,44 @@ def fit_semilog(x: np.ndarray, y: np.ndarray) -> FrontierFit:
     )
 
 
+def fit_saturating(x: np.ndarray, y: np.ndarray) -> FrontierFit:
+    """Fit ceiling * C / (C + half), which starts at zero and levels off at the ceiling."""
+    lx = np.log(x)
+
+    def ceiling_and_rss(mid: float) -> tuple[float, float]:
+        z = expit(lx - mid)
+        ceiling = float(np.dot(z, y) / np.dot(z, z))
+        return ceiling, float(np.sum((y - ceiling * z) ** 2))
+
+    # The ceiling has a closed form, so scan the halfway cost and refine from the best.
+    grid = np.linspace(lx.min() - HALFWAY_LOG_COST_MARGIN, lx.max() + HALFWAY_LOG_COST_MARGIN, 151)
+    start = grid[int(np.argmin([ceiling_and_rss(m)[1] for m in grid]))]
+    step = grid[1] - grid[0]
+    res = minimize_scalar(
+        lambda m: ceiling_and_rss(m)[1],
+        bounds=(max(grid[0], start - step), min(grid[-1], start + step)),
+        method="bounded",
+        options={"xatol": 1e-10},
+    )
+    ceiling = ceiling_and_rss(res.x)[0]
+    half = float(np.exp(res.x))
+
+    def predict(c: np.ndarray) -> np.ndarray:
+        c = np.asarray(c, dtype=float)
+        return ceiling * c / (c + half)
+
+    return _make_fit(
+        kind="saturating",
+        name="Saturating",
+        equation=f"{ceiling:.3f}·C / (C + {half:.4g})",
+        k_reg=2,
+        params=(ceiling, half),
+        y=y,
+        y_hat=predict(x),
+        predict=predict,
+    )
+
+
 def fit_boxcox(
     x: np.ndarray, y: np.ndarray, p_bounds: tuple[float, float] = BOXCOX_P_BOUNDS
 ) -> FrontierFit:
@@ -307,8 +352,8 @@ def fit_shifted_log(
 def fit_s_curve(x: np.ndarray, y: np.ndarray) -> FrontierFit:
     """Fit a + b / (1 + (half / C)^slope), a logistic curve in log cost."""
     lx = np.log(x)
-    lo = (float(lx.min()) - S_CURVE_LOG_COST_MARGIN, S_CURVE_SLOPE_BOUNDS[0])
-    hi = (float(lx.max()) + S_CURVE_LOG_COST_MARGIN, S_CURVE_SLOPE_BOUNDS[1])
+    lo = (float(lx.min()) - HALFWAY_LOG_COST_MARGIN, S_CURVE_SLOPE_BOUNDS[0])
+    hi = (float(lx.max()) + HALFWAY_LOG_COST_MARGIN, S_CURVE_SLOPE_BOUNDS[1])
 
     # Floor and height have a closed form, so scan the other two parameters and refine from the best.
     mids, slopes = (

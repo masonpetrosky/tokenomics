@@ -19,6 +19,7 @@ from frontier import (
     fit_akaike_frontier,
     fit_boxcox,
     fit_s_curve,
+    fit_saturating,
     fit_semilog,
     fit_shifted_log,
 )
@@ -103,11 +104,12 @@ def rank_settings(
 ) -> tuple[pd.DataFrame, FrontierFit | AkaikeFrontier]:
     """Use the same unrounded costs and scores for membership, fit and value.
 
-    API prices are fitted with a log line and subscription prices with the average of four
-    curves. Each predicts unseen models best at its own prices (see unseen_model_error).
+    API prices are fitted with a log line. Subscription prices are fitted with a curve that
+    levels off. Both have two parameters, and each predicts unseen models better than the other
+    at its own prices (see unseen_model_error).
     """
     df = data.copy()
-    fit_curve = fit_curve or (fit_akaike_frontier if subscription else fit_semilog)
+    fit_curve = fit_curve or (fit_saturating if subscription else fit_semilog)
     if subscription:
         cost, pareto, expected, value, rank = (
             "Sub_Cost",
@@ -184,7 +186,7 @@ def evaluate_point_frontier_diagnostics(df: pd.DataFrame, fit: FrontierFit) -> N
 
     average = fit_akaike_frontier(x, y)
     diag_rows = []
-    for cand in average.candidates:
+    for cand in [*average.candidates, fit_saturating(x, y)]:
         diag_rows.append(
             {
                 "Model": f"{cand.name}: {cand.equation}",
@@ -229,6 +231,7 @@ def evaluate_point_frontier_diagnostics(df: pd.DataFrame, fit: FrontierFit) -> N
         "Box-Cox": [],
         "Shifted-Log": [],
         "S-Curve": [],
+        "Saturating": [],
         "AICc-Avg": [],
         "Log-Quad": [],
     }
@@ -237,6 +240,7 @@ def evaluate_point_frontier_diagnostics(df: pd.DataFrame, fit: FrontierFit) -> N
         cv_err["Box-Cox"].extend((y[te] - fit_boxcox(x[tr], y[tr]).predict(x[te])) ** 2)
         cv_err["Shifted-Log"].extend((y[te] - fit_shifted_log(x[tr], y[tr]).predict(x[te])) ** 2)
         cv_err["S-Curve"].extend((y[te] - fit_s_curve(x[tr], y[tr]).predict(x[te])) ** 2)
+        cv_err["Saturating"].extend((y[te] - fit_saturating(x[tr], y[tr]).predict(x[te])) ** 2)
         cv_err["AICc-Avg"].extend((y[te] - fit_akaike_frontier(x[tr], y[tr]).predict(x[te])) ** 2)
         cv_err["Log-Quad"].extend((y[te] - np.polyval(np.polyfit(lx[tr], y[tr], 2), lx[te])) ** 2)
 
@@ -251,6 +255,7 @@ def evaluate_point_frontier_diagnostics(df: pd.DataFrame, fit: FrontierFit) -> N
         "Box-Cox": fit_boxcox,
         "Shifted-Log": fit_shifted_log,
         "S-Curve": fit_s_curve,
+        "Saturating": fit_saturating,
         "AICc-Avg": fit_akaike_frontier,
     }.items():
         print(f"  {k:12s}: {unseen_model_error(df, fit_curve):.4f}")
@@ -285,7 +290,7 @@ def _label_efficient(ax: plt.Axes, efficient: pd.DataFrame, cost: str, value: st
 
 
 def save_chart(
-    df: pd.DataFrame, fit: FrontierFit | AkaikeFrontier, out_path: Path, *, subscription: bool = False
+    df: pd.DataFrame, fit: FrontierFit, out_path: Path, *, subscription: bool = False
 ) -> None:
     """Show the same point frontier and ranking used in the workbook."""
     cost = "Sub_Cost" if subscription else "Cost"

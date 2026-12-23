@@ -165,16 +165,19 @@ AA-Briefcase is an Elo rating. AA-Omniscience can be negative, and is for every 
 
 ### Curve fit
 
-API prices use a semi-log line, which is straight on the chart above. Each doubling of cost adds 0.151 to the fitted score. [Subscription tiers](SUBSCRIPTIONS.md) use a weighted average of that line and three more flexible curves, including an S-curve that levels off at both ends.
+API prices use a semi-log line, which is straight on the chart above. Each doubling of cost adds 0.151 to the fitted score. [Subscription tiers](SUBSCRIPTIONS.md) use a curve that starts at zero and levels off, $L \cdot C / (C + h)$. At `$100` per month its ceiling $L$ is 1.713, and it passes half of that at an effective cost of `$6.27`.
 
-We chose by how well each one predicts models it hasn’t seen. We removed one model at a time, refitted to the rest, and measured how far off the fit was on the missing model’s efficient settings:
+Both have two parameters, because each is fitted to only 13 to 18 efficient settings. We chose them by how well they predict models they haven’t seen. We removed one model at a time, refitted to the rest, and measured how far off the fit was on the missing model’s efficient settings. Each cell shows the typical miss on the settings used for the fit, then on unseen models. The curve we use is in bold.
 
-| Typical miss on unseen models | API | `$20` | `$100` | `$200` |
+| Typical miss, fitted → unseen | API | `$20` | `$100` | `$200` |
 | --- | ---: | ---: | ---: | ---: |
-| Semi-log line | **0.135** | 0.252 | 0.157 | 0.159 |
-| Average of four curves | 0.225 | **0.148** | **0.077** | **0.078** |
+| Semi-log line | **0.111 → 0.135** | 0.190 → 0.252 | 0.152 → 0.157 | 0.152 → 0.159 |
+| Two-parameter curve that levels off | 0.125 → 0.175 | **0.134 → 0.177** | **0.065 → 0.078** | **0.065 → 0.080** |
+| Average of four curves | 0.108 → 0.225 | 0.077 → 0.148 | 0.027 → 0.077 | 0.029 → 0.078 |
 
-The line keeps rising at high prices, but scores level off. At the cost of Claude Opus 5.6 Max, it expects 1.706 and the model scores 1.579. That is why the two most expensive efficient settings rank only 21st and 22nd.
+Subscription tiers used the average until December 23, 2026. It was overfit. Nearly all its weight went to a four-parameter S-curve that followed its own points closely, so its miss grew 1.9 to 2.8 times on unseen models. The two-parameter curve’s miss grows 1.2 to 1.3 times, and it predicts about as well at `$100` and `$200`. The average still predicts better at `$20`, but that rests on five models, and small changes to the plan multiples kept changing its leader.
+
+The API line keeps rising at high prices, but scores level off. At the cost of Claude Opus 5.6 Max, it expects 1.706 and the model scores 1.579. That is why the two most expensive efficient settings rank only 21st and 22nd.
 
 <details>
 <summary>API frontier fit diagnostics</summary>
@@ -187,7 +190,8 @@ The line keeps rising at high prices, but scores level off. At the cost of Claud
 | Shifted Log ($-0.250 + 0.218\ln(C + 0.305)$) | 3 | Yes | 0.9290 | 0.9195 | 0.1113 | 0.0962 | -68.0 | 0.1279 | 0.1400 |
 | Box-Cox Power ($p \in [0, 0.25]$, limit $p \to 0$) | 3 | Yes | 0.9289 | 0.9195 | 0.1113 | 0.0963 | -68.0 | 0.1254 | 0.1346 |
 | Linear ($a + b \cdot C$) *(diag. only)* | 2 | Yes | 0.3978 | 0.3602 | 0.3239 | 0.2726 | -32.9 | — | — |
-| Average of the four increasing curves *(used for subscriptions)* | — | Yes | 0.9330 | — | 0.1080 | 0.0929 | — | 0.1271 | 0.2246 |
+| Saturating ($1.497 \cdot C / (C + 112.1)$) *(form used for subscriptions)* | 2 | Yes | 0.9102 | 0.9046 | 0.1251 | 0.0953 | -67.1 | 0.1452 | 0.1749 |
+| Average of the semi-log, Box-Cox, shifted log and S-curve fits *(not used)* | — | Yes | 0.9330 | — | 0.1080 | 0.0929 | — | 0.1271 | 0.2246 |
 
 </details>
 

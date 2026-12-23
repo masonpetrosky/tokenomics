@@ -641,14 +641,6 @@ def main() -> None:
       }});
     }}
 
-    function aiccGauss(rss, n, kReg) {{
-      const k = kReg + 1; // include residual variance sigma^2 (Burnham & Anderson)
-      const mse = Math.max(rss / n, 1e-12);
-      const aic = n * Math.log(mse) + 2 * k;
-      if (n - k - 1 <= 0) return Infinity;
-      return aic + (2 * k * (k + 1)) / (n - k - 1);
-    }}
-
     function olsFromFeature(zs, ys) {{
       const n = ys.length;
       const zMean = zs.reduce((a, b) => a + b, 0) / n;
@@ -693,78 +685,31 @@ def main() -> None:
       return (a + b) / 2;
     }}
 
-    function medianVal(arr) {{
-      const s = [...arr].sort((a, b) => a - b);
-      const mid = Math.floor(s.length / 2);
-      return s.length % 2 ? s[mid] : 0.5 * (s[mid - 1] + s[mid]);
-    }}
-
     // API prices use this alone. It matches fit_semilog in frontier.py.
     function fitLogLine(paretoRows) {{
       const ys = paretoRows.map(r => r.score);
       if (ys.length === 1) return {{ predict: () => ys[0] }};
       const ols = olsFromFeature(paretoRows.map(r => Math.log(r.eff_cost)), ys);
-      return {{
-        aicc: aiccGauss(ols.rss, ys.length, 2),
-        predict: c => ols.a + ols.b * Math.log(c),
-      }};
+      return {{ predict: c => ols.a + ols.b * Math.log(c) }};
     }}
 
-    // Subscription prices use this average.
-    function fitAkaikeFrontier(paretoRows) {{
-      // Akaike-weighted (AICc) convex combination of strictly increasing families
-      // (matching frontier.py): Semi-Log (k=2), Box-Cox Power Law (k=3, p in [0.0, 0.25]),
-      // Shifted Log (k=3), S-curve in log cost with a floor and a ceiling (k=4)
+    // Subscription prices use this. It starts at zero and levels off at a ceiling, passing half
+    // of it at the halfway cost. It matches fit_saturating in frontier.py.
+    function fitSaturating(paretoRows) {{
       const xs = paretoRows.map(r => r.eff_cost);
-      const lxs = xs.map(x => Math.log(x));
       const ys = paretoRows.map(r => r.score);
-      const n = ys.length;
-
-      const semiCand = fitLogLine(paretoRows);
-      if (n <= 5) return semiCand;
-
-      const bcFeat = (c, p) => Math.abs(p) < 1e-5 ? Math.log(c) : (Math.pow(c, p) - 1) / p;
-      const pOpt = minimize1D(p => olsFromFeature(xs.map(x => bcFeat(x, p)), ys).rss, 0.0, 0.25, 150);
-      const bcOls = olsFromFeature(xs.map(x => bcFeat(x, pOpt)), ys);
-      const bcCand = {{
-        aicc: aiccGauss(bcOls.rss, n, 3),
-        predict: c => bcOls.a + bcOls.b * bcFeat(c, pOpt),
+      if (ys.length === 1) return {{ predict: () => ys[0] }};
+      const curve = logHalf => {{
+        const half = Math.exp(logHalf);
+        const zs = xs.map(x => x / (x + half));
+        const ceiling = zs.reduce((sum, z, i) => sum + z * ys[i], 0) / zs.reduce((sum, z) => sum + z * z, 0);
+        return {{
+          rss: zs.reduce((sum, z, i) => sum + (ys[i] - ceiling * z) ** 2, 0),
+          predict: c => ceiling * c / (c + half),
+        }};
       }};
-
-      const minX = Math.min(...xs), medX = medianVal(xs);
-      const sLo = minX * 1e-4;
-      const sHi = Math.max(medX * 0.5, minX * 10.0);
-      const lsOpt = minimize1D(ls => {{
-        const s = Math.exp(ls);
-        return olsFromFeature(xs.map(x => Math.log(x + s)), ys).rss;
-      }}, Math.log(sLo), Math.log(sHi), 150);
-      const sOpt = Math.exp(lsOpt);
-      const shOls = olsFromFeature(xs.map(x => Math.log(x + sOpt)), ys);
-      const shCand = {{
-        aicc: aiccGauss(shOls.rss, n, 3),
-        predict: c => shOls.a + shOls.b * Math.log(c + sOpt),
-      }};
-
-      const sCurve = (mid, slope) => {{
-        const shape = lc => 1 / (1 + Math.exp(-slope * (lc - mid)));
-        const ols = olsFromFeature(lxs.map(shape), ys);
-        return {{ rss: ols.rss, predict: c => ols.a + ols.b * shape(Math.log(c)) }};
-      }};
-      const midLo = Math.min(...lxs) - 3, midHi = Math.max(...lxs) + 3;
-      const bestMid = slope => minimize1D(mid => sCurve(mid, slope).rss, midLo, midHi, 60);
-      const slopeOpt = minimize1D(slope => sCurve(bestMid(slope), slope).rss, 0.3, 6.0, 60);
-      const scFit = sCurve(bestMid(slopeOpt), slopeOpt);
-      const scCand = {{ aicc: aiccGauss(scFit.rss, n, 4), predict: scFit.predict }};
-
-      const cands = [semiCand, bcCand, shCand, scCand];
-      const finite = cands.map(c => c.aicc).filter(v => Number.isFinite(v));
-      const minA = finite.length ? Math.min(...finite) : 0;
-      const rawW = cands.map(c => Number.isFinite(c.aicc) ? Math.exp(-0.5 * Math.min(c.aicc - minA, 500)) : 0);
-      const sumW = rawW.reduce((a, b) => a + b, 0) || 1;
-      const parts = cands.map((c, i) => [rawW[i] / sumW, c.predict]).filter(([w]) => w > 0);
-
-      const predict = c => parts.reduce((sum, [w, f]) => sum + w * f(c), 0);
-      return {{ predict }};
+      const best = minimize1D(m => curve(m).rss, Math.log(Math.min(...xs)) - 3, Math.log(Math.max(...xs)) + 3);
+      return {{ predict: curve(best).predict }};
     }}
 
     function recompute() {{
@@ -818,7 +763,7 @@ def main() -> None:
       }});
       const efficient = rows.filter(r => r.pareto).sort((a, b) => a.eff_cost - b.eff_cost);
       const paretoRows = efficient.filter((r, i) => !i || r.eff_cost !== efficient[i-1].eff_cost);
-      const fit = isSub ? fitAkaikeFrontier(paretoRows) : fitLogLine(paretoRows);
+      const fit = isSub ? fitSaturating(paretoRows) : fitLogLine(paretoRows);
       rows.forEach(r => {{
         r.expected = fit.predict(r.eff_cost);
         r.sae = r.score - r.expected;
@@ -869,6 +814,8 @@ def main() -> None:
     }}
 
     function renderPlot(rows, paretoRows, gridX, gridY, isSub) {{
+      // The fitted curve can end above the highest score.
+      const yTop = Math.max({y_max:g}, Math.max(...gridY) + 0.05);
       const traces = [
         {{
           x: gridX,
@@ -912,7 +859,7 @@ def main() -> None:
 
       Plotly.newPlot("chart", traces, {{
         xaxis: {{ type: "log", title: costTitle(isSub), gridcolor: "#e2e8f0", tickprefix: "$" }},
-        yaxis: {{ title: "Score (1.0 = average setting)", gridcolor: "#e2e8f0", range: [{y_min:g}, {y_max:g}] }},
+        yaxis: {{ title: "Score (1.0 = average setting)", gridcolor: "#e2e8f0", range: [{y_min:g}, yTop] }},
         margin: {{ l: 64, r: 24, t: 20, b: 56 }},
         legend: {{ orientation: "h", y: -0.18, x: 0, font: {{ size: 11 }} }},
         hovermode: "closest",

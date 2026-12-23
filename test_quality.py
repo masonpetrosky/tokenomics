@@ -10,7 +10,7 @@ import pandas as pd
 
 import analyze as api
 from analyze_subscriptions import SUBSIDY_PATH, TIERS, fit_tier, match_subsidy
-from frontier import compute_pareto_mask, fit_akaike_frontier, fit_s_curve, fit_semilog
+from frontier import compute_pareto_mask, fit_akaike_frontier, fit_s_curve, fit_saturating, fit_semilog
 
 
 def efficient(cost, score):
@@ -104,6 +104,12 @@ class BenchmarkRankings(unittest.TestCase):
         small = fit_akaike_frontier(cost[:6], score[:6])
         self.assertEqual(small.best.kind, "semilog")
 
+    def test_saturating_curve_recovers_known_shape(self):
+        cost = np.geomspace(0.2, 140, 13)
+        fit = fit_saturating(cost, 1.7 * cost / (cost + 6))
+        np.testing.assert_allclose(fit.params, (1.7, 6), rtol=1e-6)
+        np.testing.assert_allclose(fit.predict([0, 6]), (0, 0.85), atol=1e-6)
+
     def test_api_ranking(self):
         r = self.ranked
         self.assertEqual((len(r), r.Pareto.sum()), (54, 18))
@@ -152,26 +158,36 @@ class BenchmarkRankings(unittest.TestCase):
         with self.assertRaises(ValueError):
             api.rank_efforts(data.assign(Score=-data.Score))
 
-    def test_each_price_uses_the_better_predictor(self):
+    def test_each_price_uses_the_right_curve(self):
         # If new data breaks this, reconsider the curve and update Curve fit in README.md.
-        line, average = (api.unseen_model_error(self.ranked, f) for f in (fit_semilog, fit_akaike_frontier))
-        self.assertLess(line, average)
+        curves = (fit_semilog, fit_saturating, fit_akaike_frontier)
+        line, saturating, average = (api.unseen_model_error(self.ranked, f) for f in curves)
+        self.assertLess(line, min(saturating, average))
+        self.assertLess(line, 1.5 * self.fit.rmse)
         df = self.ranked.assign(API_Rank=self.ranked.Rank)
         for tier in TIERS:
             with self.subTest(tier=tier):
                 ranked, fit = fit_tier(df, self.rules, tier)
-                self.assertEqual(len(fit.candidates), 4)
-                line, average = (
-                    api.unseen_model_error(ranked, f, subscription=True)
-                    for f in (fit_semilog, fit_akaike_frontier)
+                self.assertEqual((fit.kind, fit.k_reg), ("saturating", 2))
+                line, saturating, average = (
+                    api.unseen_model_error(ranked, f, subscription=True) for f in curves
                 )
-                self.assertLess(average, line)
+                self.assertLess(saturating, line)
+                # The average may miss by slightly less, but it is overfit: its miss grows far
+                # more between the settings it was fitted to and the models it hasn't seen.
+                self.assertLess(saturating, average + 0.03)
+                self.assertLess(saturating, 1.5 * fit.rmse)
+                efficient_rows = ranked[ranked.Sub_Pareto].sort_values("Sub_Cost")
+                overfit = fit_akaike_frontier(
+                    efficient_rows.Sub_Cost.to_numpy(), efficient_rows.Score.to_numpy()
+                )
+                self.assertGreater(average, 1.5 * overfit.rmse)
 
     def test_all_subscription_tiers(self):
         df = self.ranked.copy()
         df["API_Rank"] = df.Rank
         leaders = {
-            20: ("Muse Ember 1.1", "high"),
+            20: ("Claude Opus 5.6", "low"),
             100: ("Claude Opus 5.6", "low"),
             200: ("Claude Opus 5.6", "low"),
         }

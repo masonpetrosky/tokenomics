@@ -15,7 +15,7 @@ from analyze import (
     unseen_model_error,
     write_formatted_workbook,
 )
-from frontier import AkaikeFrontier, fit_akaike_frontier, fit_semilog
+from frontier import FrontierFit, fit_akaike_frontier, fit_saturating, fit_semilog
 
 ROOT = Path(__file__).resolve().parent
 API_RANKING_PATH = ROOT / "outputs" / "aa_score_vs_cost_ranking.xlsx"
@@ -32,7 +32,7 @@ def match_subsidy(model_name: str, sub_rules: pd.DataFrame) -> pd.Series:
 TIERS = (20, 100, 200)
 
 
-def fit_tier(df_sub: pd.DataFrame, rules: pd.DataFrame, tier: int) -> tuple[pd.DataFrame, AkaikeFrontier]:
+def fit_tier(df_sub: pd.DataFrame, rules: pd.DataFrame, tier: int) -> tuple[pd.DataFrame, FrontierFit]:
     """Apply each subsidy once, then refit to this tier's efficient settings."""
     df = df_sub.copy()
     df["Subsidy_Multiplier"] = [float(match_subsidy(m, rules)[f"Sub_Mult_{tier}"]) for m in df.Model]
@@ -108,12 +108,15 @@ def main() -> None:
     rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
     tiers = {tier: fit_tier(df, rules, tier) for tier in TIERS}
     for tier, (ranked, fit) in tiers.items():
-        print(f"${tier}/mo • {ranked.Sub_Pareto.sum()} efficient settings • {fit.summary_label}")
-        log_line, average = (
+        print(f"${tier}/mo • {ranked.Sub_Pareto.sum()} efficient settings • {fit.name}: {fit.equation}")
+        used, log_line, average = (
             unseen_model_error(ranked, curve, subscription=True)
-            for curve in (fit_semilog, fit_akaike_frontier)
+            for curve in (fit_saturating, fit_semilog, fit_akaike_frontier)
         )
-        print(f"Typical miss on unseen models: {average:.4f} (Semi-Log {log_line:.4f})")
+        print(
+            f"Typical miss: {fit.rmse:.4f} on fitted settings, {used:.4f} on unseen models "
+            f"(unseen: Semi-Log {log_line:.4f}, average of four curves {average:.4f})"
+        )
         print(
             ranked[["Sub_Rank", "Model", "Effort", "Sub_Cost", "Sub_SAE", "Sub_Pareto"]]
             .head(5)
