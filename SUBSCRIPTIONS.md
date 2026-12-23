@@ -24,6 +24,8 @@ This applies subscription prices to the same **54 settings** and scores as the [
 
 ![Top ten settings by monthly plan](outputs/subscription_tier_comparison.png)
 
+These ranks compare all models at each tier. If you’ve already picked a model, its [best effort](README.md#which-effort-is-best-for-each-model) is the same at every tier.
+
 ## How to interpret prices
 
 Effective cost is the API cost of running all nine benchmarks divided by the plan’s subsidy multiple. This assumes full use of the allowance at the SemiAnalysis workload mix. Using less of the plan raises the effective cost. The calculation applies each subsidy once.

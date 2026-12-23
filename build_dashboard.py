@@ -6,11 +6,19 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from analyze import GROUP_COLORS, PROVIDER_COLORS, load_benchmarks, load_dataset
+from analyze import (
+    GROUP_COLORS,
+    PROVIDER_COLORS,
+    load_benchmarks,
+    load_dataset,
+    rank_efforts,
+    rank_settings,
+)
 from analyze_subscriptions import SUBSIDY_PATH, TIERS, match_subsidy
 
 ROOT = Path(__file__).resolve().parent
 OUT_HTML = ROOT / "docs" / "index.html"
+EFFORTS = ["none given", "non-reasoning", "low", "medium", "high", "xhigh", "max", "persistent"]
 
 
 def classify_family(model: str, provider: str) -> str:
@@ -33,6 +41,26 @@ def classify_family(model: str, provider: str) -> str:
     if provider == "Muse":
         return "muse"
     return "other"
+
+
+def effort_table(df: pd.DataFrame) -> tuple[str, str]:
+    """Return header cells and rows comparing each model's efforts on its own line."""
+    efforts = rank_efforts(rank_settings(df)[0])
+    columns = sorted(efforts.Effort.unique(), key=EFFORTS.index)
+    head = "".join(f'<th class="num">{"xHigh" if e == "xhigh" else e.capitalize()}</th>' for e in columns)
+    rows = []
+    for model, group in efforts.groupby("Model", sort=False):
+        values = group.set_index("Effort")["Score Above Expected"]
+        cells = []
+        for effort in columns:
+            if effort not in values:
+                cells.append('<td class="num muted">—</td>')
+            elif effort == group.Effort.iloc[0]:
+                cells.append(f'<td class="num"><b class="badge b-par">{values[effort]:+.3f}</b></td>')
+            else:
+                cells.append(f'<td class="num">{values[effort]:+.3f}</td>')
+        rows.append(f'            <tr data-model="{model}"><th scope="row">{model}</th>{"".join(cells)}</tr>')
+    return head, "\n".join(rows)
 
 
 def main() -> None:
@@ -82,6 +110,7 @@ def main() -> None:
         f'          <label><input type="checkbox" class="prov-chk" value="{p}" checked /> {p}</label>'
         for p in PROVIDER_COLORS
     )
+    effort_head, effort_rows = effort_table(df)
     data_json = json.dumps(records, allow_nan=False)
     tier_json = json.dumps(presets, allow_nan=False)
     n_total = len(records)
@@ -307,9 +336,19 @@ def main() -> None:
       font-weight: 600;
     }}
     .b-par {{ background: #ccfbf1; color: #115e59; }}
+    .effort-wrap {{ overflow-x: auto; margin-top: .75rem; }}
+    .effort-wrap tbody th {{ position: static; background: none; color: var(--text); border-bottom-color: #f1f5f9; }}
+    .effort-wrap .badge {{ margin-right: -.45rem; font-size: inherit; font-weight: 700; }}
     .hidden {{ display: none !important; }}
     .phone-sort, .phone-list, .ranking-info, .pareto-star {{ display: none; }}
     @media (max-width: 720px) {{
+      .effort-wrap table, .effort-wrap thead, .effort-wrap tbody {{ display: block; }}
+      .effort-wrap tr {{ display: grid; grid-template-columns: repeat({effort_head.count("<th")}, 1fr); }}
+      .effort-wrap th, .effort-wrap td {{ padding: .4rem .35rem; }}
+      .effort-wrap td {{ padding-bottom: .6rem; }}
+      .effort-wrap thead th:first-child {{ display: none; }}
+      .effort-wrap tbody th {{ grid-column: 1 / -1; padding: .6rem .35rem 0; border: 0; }}
+      .effort-wrap .badge {{ margin-right: -.35rem; padding-inline: .35rem; }}
       .ranking-panel {{
         display: grid;
         grid-template-columns: 1fr auto;
@@ -423,6 +462,9 @@ def main() -> None:
       .entry-meta i {{ margin: 0 .2rem; }}
     }}
     @media (max-width: 359px) {{
+      .effort-wrap table {{ font-size: .7rem; }}
+      .effort-wrap th, .effort-wrap td {{ padding-inline: .2rem; }}
+      .effort-wrap .badge {{ margin-right: -.2rem; padding-inline: .2rem; }}
       .phone-list summary {{ column-gap: .4rem; }}
       .entry-model, .entry-value {{ font-size: .935rem; }}
       .phone-list dl {{ font-size: .82rem; }}
@@ -492,6 +534,19 @@ def main() -> None:
       <div id="chart"></div>
     </section>
 
+    <section class="card">
+      <h3 style="margin:0;font-size:1.05rem;">Best effort for each model</h3>
+      <p class="table-sub" style="margin-bottom:0;">If you’ve already picked a model, this shows which effort gives the best score for its cost. Each row fits a line to that model’s settings alone and shows how far each score sits above or below it, with the best highlighted. Compare numbers within a row, not between models. The value ranking below compares all models at once, so it can favor a different effort. Subscription prices don’t change these numbers, because a plan’s subsidy applies to all of a model’s efforts equally.</p>
+      <div class="effort-wrap">
+        <table>
+          <thead><tr><th>Model</th>{effort_head}</tr></thead>
+          <tbody id="effortBody">
+{effort_rows}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="card ranking-panel">
       <svg width="0" height="0" style="position:absolute" aria-hidden="true">
         <symbol id="paretoStar" viewBox="0 0 24 24">
@@ -550,16 +605,7 @@ def main() -> None:
     const TIER_PRESETS = {tier_json};
     const SLIDER_KEYS = Object.keys(TIER_PRESETS.sub100);
 
-    const EFFORT_ORDER = {{
-      "none given": 0,
-      "non-reasoning": 1,
-      "low": 2,
-      "medium": 3,
-      "high": 4,
-      "xhigh": 5,
-      "max": 6,
-      "persistent": 7,
-    }};
+    const EFFORT_ORDER = {json.dumps({effort: i for i, effort in enumerate(EFFORTS)})};
     const DEFAULT_SORT_DIR = {{
       rank: "asc",
       model: "asc",
@@ -735,6 +781,11 @@ def main() -> None:
       }}).map(r => {{
         const mult = isSub ? subs[r.family] : 1;
         return {{ ...r, eff_cost: r.api_cost / mult, mult }};
+      }});
+
+      const shownModels = new Set(rows.map(r => r.model));
+      document.querySelectorAll("#effortBody tr").forEach(tr => {{
+        tr.classList.toggle("hidden", !shownModels.has(tr.dataset.model));
       }});
 
       if (rows.length === 0) {{

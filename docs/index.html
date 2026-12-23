@@ -219,9 +219,19 @@
       font-weight: 600;
     }
     .b-par { background: #ccfbf1; color: #115e59; }
+    .effort-wrap { overflow-x: auto; margin-top: .75rem; }
+    .effort-wrap tbody th { position: static; background: none; color: var(--text); border-bottom-color: #f1f5f9; }
+    .effort-wrap .badge { margin-right: -.45rem; font-size: inherit; font-weight: 700; }
     .hidden { display: none !important; }
     .phone-sort, .phone-list, .ranking-info, .pareto-star { display: none; }
     @media (max-width: 720px) {
+      .effort-wrap table, .effort-wrap thead, .effort-wrap tbody { display: block; }
+      .effort-wrap tr { display: grid; grid-template-columns: repeat(5, 1fr); }
+      .effort-wrap th, .effort-wrap td { padding: .4rem .35rem; }
+      .effort-wrap td { padding-bottom: .6rem; }
+      .effort-wrap thead th:first-child { display: none; }
+      .effort-wrap tbody th { grid-column: 1 / -1; padding: .6rem .35rem 0; border: 0; }
+      .effort-wrap .badge { margin-right: -.35rem; padding-inline: .35rem; }
       .ranking-panel {
         display: grid;
         grid-template-columns: 1fr auto;
@@ -335,6 +345,9 @@
       .entry-meta i { margin: 0 .2rem; }
     }
     @media (max-width: 359px) {
+      .effort-wrap table { font-size: .7rem; }
+      .effort-wrap th, .effort-wrap td { padding-inline: .2rem; }
+      .effort-wrap .badge { margin-right: -.2rem; padding-inline: .2rem; }
       .phone-list summary { column-gap: .4rem; }
       .entry-model, .entry-value { font-size: .935rem; }
       .phone-list dl { font-size: .82rem; }
@@ -442,6 +455,30 @@
       <div id="chart"></div>
     </section>
 
+    <section class="card">
+      <h3 style="margin:0;font-size:1.05rem;">Best effort for each model</h3>
+      <p class="table-sub" style="margin-bottom:0;">If you’ve already picked a model, this shows which effort gives the best score for its cost. Each row fits a line to that model’s settings alone and shows how far each score sits above or below it, with the best highlighted. Compare numbers within a row, not between models. The value ranking below compares all models at once, so it can favor a different effort. Subscription prices don’t change these numbers, because a plan’s subsidy applies to all of a model’s efforts equally.</p>
+      <div class="effort-wrap">
+        <table>
+          <thead><tr><th>Model</th><th class="num">Low</th><th class="num">Medium</th><th class="num">High</th><th class="num">xHigh</th><th class="num">Max</th></tr></thead>
+          <tbody id="effortBody">
+            <tr data-model="Claude Opus 5.6"><th scope="row">Claude Opus 5.6</th><td class="num">-0.003</td><td class="num">-0.007</td><td class="num"><b class="badge b-par">+0.014</b></td><td class="num">-0.004</td><td class="num">-0.001</td></tr>
+            <tr data-model="GPT-6.2 Sol"><th scope="row">GPT-6.2 Sol</th><td class="num">-0.055</td><td class="num"><b class="badge b-par">+0.059</b></td><td class="num">+0.051</td><td class="num">-0.002</td><td class="num">-0.052</td></tr>
+            <tr data-model="GPT-6.3 Astra"><th scope="row">GPT-6.3 Astra</th><td class="num">-0.125</td><td class="num"><b class="badge b-par">+0.135</b></td><td class="num">+0.068</td><td class="num">+0.012</td><td class="num">-0.090</td></tr>
+            <tr data-model="Muse Ember 1.1"><th scope="row">Muse Ember 1.1</th><td class="num muted">—</td><td class="num muted">—</td><td class="num">-0.001</td><td class="num"><b class="badge b-par">+0.003</b></td><td class="num">-0.002</td></tr>
+            <tr data-model="GPT-6 Luna"><th scope="row">GPT-6 Luna</th><td class="num">+0.011</td><td class="num">-0.015</td><td class="num">-0.009</td><td class="num">-0.013</td><td class="num"><b class="badge b-par">+0.026</b></td></tr>
+            <tr data-model="Claude Sonnet 5.6"><th scope="row">Claude Sonnet 5.6</th><td class="num">-0.057</td><td class="num">+0.003</td><td class="num"><b class="badge b-par">+0.054</b></td><td class="num">+0.052</td><td class="num">-0.052</td></tr>
+            <tr data-model="GPT-6.1 Terra"><th scope="row">GPT-6.1 Terra</th><td class="num">-0.026</td><td class="num">+0.013</td><td class="num"><b class="badge b-par">+0.024</b></td><td class="num">+0.013</td><td class="num">-0.024</td></tr>
+            <tr data-model="Claude Fable 5.2"><th scope="row">Claude Fable 5.2</th><td class="num">-0.047</td><td class="num"><b class="badge b-par">+0.037</b></td><td class="num">+0.023</td><td class="num">+0.005</td><td class="num">-0.018</td></tr>
+            <tr data-model="Gemini 4 Neon"><th scope="row">Gemini 4 Neon</th><td class="num">-0.055</td><td class="num">+0.053</td><td class="num"><b class="badge b-par">+0.063</b></td><td class="num">-0.061</td><td class="num muted">—</td></tr>
+            <tr data-model="Gemini Helium"><th scope="row">Gemini Helium</th><td class="num">-0.014</td><td class="num">+0.007</td><td class="num"><b class="badge b-par">+0.037</b></td><td class="num">-0.029</td><td class="num muted">—</td></tr>
+            <tr data-model="Gemini 4 Carbon"><th scope="row">Gemini 4 Carbon</th><td class="num">-0.062</td><td class="num"><b class="badge b-par">+0.056</b></td><td class="num">+0.006</td><td class="num muted">—</td><td class="num muted">—</td></tr>
+            <tr data-model="Claude Haiku 5.5"><th scope="row">Claude Haiku 5.5</th><td class="num"><b class="badge b-par">+0.019</b></td><td class="num">-0.019</td><td class="num">-0.026</td><td class="num">+0.016</td><td class="num">+0.009</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="card ranking-panel">
       <svg width="0" height="0" style="position:absolute" aria-hidden="true">
         <symbol id="paretoStar" viewBox="0 0 24 24">
@@ -500,16 +537,7 @@
     const TIER_PRESETS = {"sub20": {"claude_opus": 58.9, "claude_sonnet": 41.9, "claude_haiku": 46.7, "muse": 8.1, "openai_std": 9.3, "gemini_carbon": 8.7, "gemini_std": 26.1, "claude_fable": 1.0, "openai_astra63": 22.5}, "sub100": {"claude_opus": 57.3, "claude_sonnet": 42.1, "claude_haiku": 38.4, "muse": 10.1, "openai_std": 21.8, "gemini_carbon": 8.7, "gemini_std": 26.1, "claude_fable": 12.3, "openai_astra63": 52.8}, "sub200": {"claude_opus": 58.6, "claude_sonnet": 42.7, "claude_haiku": 38.4, "muse": 10.1, "openai_std": 22.4, "gemini_carbon": 17.4, "gemini_std": 52.2, "claude_fable": 12.3, "openai_astra63": 53.1}};
     const SLIDER_KEYS = Object.keys(TIER_PRESETS.sub100);
 
-    const EFFORT_ORDER = {
-      "none given": 0,
-      "non-reasoning": 1,
-      "low": 2,
-      "medium": 3,
-      "high": 4,
-      "xhigh": 5,
-      "max": 6,
-      "persistent": 7,
-    };
+    const EFFORT_ORDER = {"none given": 0, "non-reasoning": 1, "low": 2, "medium": 3, "high": 4, "xhigh": 5, "max": 6, "persistent": 7};
     const DEFAULT_SORT_DIR = {
       rank: "asc",
       model: "asc",
@@ -685,6 +713,11 @@
       }).map(r => {
         const mult = isSub ? subs[r.family] : 1;
         return { ...r, eff_cost: r.api_cost / mult, mult };
+      });
+
+      const shownModels = new Set(rows.map(r => r.model));
+      document.querySelectorAll("#effortBody tr").forEach(tr => {
+        tr.classList.toggle("hidden", !shownModels.has(tr.dataset.model));
       });
 
       if (rows.length === 0) {

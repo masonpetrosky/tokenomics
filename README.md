@@ -14,6 +14,31 @@ Claude Fable 5.2 Max costs the most at `$23,286.55` and scores 1.518. Opus 5.6 M
 
 ![API scores, costs, Pareto settings and value ranking](outputs/aa_score_vs_cost_ranking.png)
 
+## Which effort is best for each model?
+
+The ranking above compares every setting with every other. If you’ve already picked a model, this table compares only that model’s efforts. It fits a separate line to each model and shows how far each setting scores above or below it. The best effort is in bold.
+
+| Model | Best effort | Low | Medium | High | xHigh | Max | Doubling cost adds |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Claude Opus 5.6 | High | -0.003 | -0.007 | **+0.014** | -0.004 | -0.001 | 0.065 |
+| GPT-6.2 Sol | Medium | -0.055 | **+0.059** | +0.051 | -0.002 | -0.052 | 0.171 |
+| GPT-6.3 Astra | Medium | -0.125 | **+0.135** | +0.068 | +0.012 | -0.090 | 0.163 |
+| Muse Ember 1.1 | xHigh | — | — | -0.001 | **+0.003** | -0.002 | 0.138 |
+| GPT-6 Luna | Max | +0.011 | -0.015 | -0.009 | -0.013 | **+0.026** | 0.064 |
+| Claude Sonnet 5.6 | High | -0.057 | +0.003 | **+0.054** | +0.052 | -0.052 | 0.102 |
+| GPT-6.1 Terra | High | -0.026 | +0.013 | **+0.024** | +0.013 | -0.024 | 0.155 |
+| Claude Fable 5.2 | Medium | -0.047 | **+0.037** | +0.023 | +0.005 | -0.018 | 0.092 |
+| Gemini 4 Neon | High | -0.055 | +0.053 | **+0.063** | -0.061 | — | 0.185 |
+| Gemini Helium | High | -0.014 | +0.007 | **+0.037** | -0.029 | — | 0.181 |
+| Gemini 4 Carbon | Medium | -0.062 | **+0.056** | +0.006 | — | — | 0.127 |
+| Claude Haiku 5.5 | Low | **+0.019** | -0.019 | -0.026 | +0.016 | +0.009 | 0.115 |
+
+- **Claude Opus 5.6** is best at High, but its efforts are almost equally good value. All five are within 0.015 of the line, so choose by budget. Low leads the overall ranking because doubling the cost of Opus adds only 0.065, compared with 0.151 on the line for all models.
+- **GPT-6.3 Astra** has the clearest winner. Medium scores 1.298 and Low scores 0.814, for 2.6 times the cost.
+- **Four models are close calls**, with less than 0.01 between first and second: Claude Sonnet 5.6 (High, then xHigh), Claude Haiku 5.5 (Low, then xHigh), Muse Ember 1.1 (xHigh, then High) and GPT-6.2 Sol (Medium, then High).
+
+Compare values within a row, not between models. They are the same at every [subscription price](SUBSCRIPTIONS.md), because a plan’s subsidy applies to all of a model’s efforts equally.
+
 ## Reading the rankings
 
 - **Score** combines the nine benchmarks. A score of 1.2 is 20% above the average setting. The weights are our own, so scores differ from the [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/methodology/intelligence-benchmarking), which uses the same benchmarks.
@@ -122,6 +147,7 @@ The [source workbook](data/Artificial%20Analysis%20Benchmark%20by%20Benchmark.xl
 1. **Score.** Each raw score is divided by that benchmark’s average across the 54 settings. The nine results are then averaged using the weights below. A benchmark’s weight is its share of the average cost to run all nine, so expensive benchmarks count for more.
 2. **Cost.** A setting’s cost is the sum of its nine run costs.
 3. **Ranking.** We find the efficient settings at full precision and fit a [semi-log line](frontier.py) to their costs and scores. We evaluate that line at every setting’s own cost and rank the resulting differences from highest to lowest.
+4. **Best effort.** We fit another semi-log line to each model’s settings alone and rank its efforts the same way. These lines use every setting, not only the efficient ones, because each model has only three to five. When a model’s scores level off as cost rises, its line favors the middle efforts.
 
 | Benchmark | Weight | Average score | Average cost |
 | --- | ---: | ---: | ---: |

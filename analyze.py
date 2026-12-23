@@ -135,6 +135,33 @@ def rank_settings(
     return ranked, fit
 
 
+def rank_efforts(data: pd.DataFrame) -> pd.DataFrame:
+    """Rank each model's efforts by score above a log line through that model's settings alone.
+
+    The line uses every setting, not only the efficient ones, because a model has few to spare.
+    Dividing all of a model's costs by one subsidy moves its line sideways and leaves the values
+    unchanged, so the ranking holds at subscription prices too.
+    """
+    groups = []
+    for model, group in data.groupby("Model", sort=False):
+        if len(group) < 3:
+            continue  # a line fits one or two settings exactly, so there is nothing to rank
+        fit = fit_semilog(group["Cost"].to_numpy(), group["Score"].to_numpy())
+        if fit.params[1] <= 0:
+            raise ValueError(f"{model}: score must rise with cost to rank its efforts against a line")
+        expected = fit.predict(group["Cost"].to_numpy())
+        group = group.assign(
+            **{
+                "Expected Score": expected,
+                "Score Above Expected": group["Score"] - expected,
+                "Score per Doubling": fit.params[1] * np.log(2),
+            }
+        ).sort_values("Score Above Expected", ascending=False, kind="stable")
+        group["Effort Rank"] = np.arange(1, len(group) + 1)
+        groups.append(group)
+    return pd.concat(groups, ignore_index=True)
+
+
 def unseen_model_error(ranked: pd.DataFrame, fit_curve: Callable, *, subscription: bool = False) -> float:
     """Remove each efficient model in turn, refit, and return the typical miss on its efficient settings."""
     cost, pareto = ("Sub_Cost", "Sub_Pareto") if subscription else ("Cost", "Pareto")
@@ -348,7 +375,7 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
         "Weight": "0.0%",
         "Average Score": "#,##0.0",
         **{col: "$#,##0.00" for col in ("Cost", "Sub_Cost", "Average Cost")},
-        **{col: "0.000" for col in ("Score", "Expected Score", "Sub_Expected_Score")},
+        **{col: "0.000" for col in ("Score", "Expected Score", "Sub_Expected_Score", "Score per Doubling")},
         **{
             col: signed
             for col in (
@@ -414,6 +441,21 @@ def main() -> None:
     ]
     out = ranked[cols]
     print(out.head(10).round(3).to_string(index=False))
+    # Models follow the order of their best setting in the overall ranking.
+    efforts = rank_efforts(ranked)[
+        [
+            "Model",
+            "Effort Rank",
+            "Effort",
+            "Cost",
+            "Score",
+            "Expected Score",
+            "Score Above Expected",
+            "Score per Doubling",
+        ]
+    ]
+    print("\nBest effort for each model, against a line through that model alone:")
+    print(efforts[efforts["Effort Rank"] == 1].round(3).to_string(index=False))
     providers = (
         ranked.groupby("Provider")["Score Above Expected"]
         .agg(Configs="count", Mean_SAE="mean", Median_SAE="median", Max_SAE="max", Min_SAE="min")
@@ -429,6 +471,7 @@ def main() -> None:
         {
             "Ranking": out,
             "Pareto Frontier": out[out.Pareto].sort_values("Cost"),
+            "Effort by Model": efforts,
             "Provider Summary": providers,
             "Benchmark Weights": benchmarks.sort_values("Weight", ascending=False).reset_index(),
         },

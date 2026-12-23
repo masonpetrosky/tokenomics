@@ -121,6 +121,37 @@ class BenchmarkRankings(unittest.TestCase):
         self.assertAlmostEqual(r["Score Above Expected"].iloc[1], 0.1005, places=3)
         self.assertCountEqual(r[r.Pareto & (r.PGrp == "Muse")].Effort, ["high", "xhigh", "max"])
 
+    def test_efforts_are_ranked_within_each_model(self):
+        efforts = api.rank_efforts(self.ranked)
+        self.assertEqual(len(efforts), 54)
+        for model, group in efforts.groupby("Model"):
+            with self.subTest(model=model):
+                slope, start = np.polyfit(np.log(group.Cost), group.Score, 1)
+                value = group.Score - start - slope * np.log(group.Cost)
+                np.testing.assert_allclose(group["Score Above Expected"], value, atol=1e-12)
+                np.testing.assert_allclose(group["Score per Doubling"], slope * np.log(2))
+                self.assertTrue(group["Score Above Expected"].is_monotonic_decreasing)
+                self.assertEqual(group["Effort Rank"].tolist(), list(range(1, len(group) + 1)))
+        best = efforts[efforts["Effort Rank"] == 1].set_index("Model")
+        self.assertEqual(best.Effort["Claude Opus 5.6"], "high")
+        self.assertAlmostEqual(best["Score Above Expected"]["Claude Opus 5.6"], 0.0142, places=3)
+        # A subsidy applies to all of a model's efforts, so plan prices rank them the same way.
+        for tier in TIERS:
+            multiples = [match_subsidy(m, self.rules)[f"Sub_Mult_{tier}"] for m in self.ranked.Model]
+            plan = api.rank_efforts(self.ranked.assign(Cost=self.ranked.Cost / multiples))
+            self.assertEqual(plan.Effort.tolist(), efforts.Effort.tolist())
+            np.testing.assert_allclose(
+                plan["Score Above Expected"], efforts["Score Above Expected"], atol=1e-12
+            )
+
+    def test_efforts_that_a_line_cannot_rank(self):
+        data = pd.DataFrame(
+            {"Model": ["A"] * 3 + ["B"] * 2, "Cost": [1, 2, 4, 1, 2], "Score": [1, 3, 4, 1, 2]}
+        )
+        self.assertEqual(api.rank_efforts(data).Model.unique().tolist(), ["A"])
+        with self.assertRaises(ValueError):
+            api.rank_efforts(data.assign(Score=-data.Score))
+
     def test_each_price_uses_the_better_predictor(self):
         # If new data breaks this, reconsider the curve and update Curve fit in README.md.
         line, average = (api.unseen_model_error(self.ranked, f) for f in (fit_semilog, fit_akaike_frontier))
