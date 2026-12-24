@@ -138,8 +138,8 @@ class BenchmarkRankings(unittest.TestCase):
         self.assertTrue(r["Score Above Expected"].is_monotonic_decreasing)
         self.assertEqual(r.Model.head(2).tolist(), ["Claude Opus 5.6"] * 2)
         self.assertEqual(r.Effort.head(2).tolist(), ["low", "medium"])
-        self.assertAlmostEqual(r["Score Above Expected"].iloc[0], 0.1089, places=3)
-        self.assertAlmostEqual(r["Score Above Expected"].iloc[1], 0.0922, places=3)
+        self.assertAlmostEqual(r["Score Above Expected"].iloc[0], 0.1084, places=3)
+        self.assertAlmostEqual(r["Score Above Expected"].iloc[1], 0.0917, places=3)
         self.assertCountEqual(r[r.Pareto & (r.PGrp == "Muse")].Effort, ["high", "xhigh", "max"])
 
     def test_efforts_are_ranked_within_each_model(self):
@@ -155,7 +155,7 @@ class BenchmarkRankings(unittest.TestCase):
                 self.assertEqual(group["Effort Rank"].tolist(), list(range(1, len(group) + 1)))
         best = efforts[efforts["Effort Rank"] == 1].set_index("Model")
         self.assertEqual(best.Effort["Claude Opus 5.6"], "high")
-        self.assertAlmostEqual(best["Score Above Expected"]["Claude Opus 5.6"], 0.0134, places=3)
+        self.assertAlmostEqual(best["Score Above Expected"]["Claude Opus 5.6"], 0.0125, places=3)
         # A subsidy applies to all of a model's efforts, so plan prices rank them the same way.
         for tier in TIERS:
             multiples = [match_subsidy(m, self.rules)[f"Sub_Mult_{tier}"] for m in self.ranked.Model]

@@ -31,7 +31,7 @@ OUTPUT_DIR = ROOT / "outputs"
 
 # Only recent models are ranked. Ages are measured on the date of the newest results in the
 # workbook, not on the day of the build, so rebuilding later from the same data changes nothing.
-RESULTS_DATE = pd.Timestamp("2026-12-22")
+RESULTS_DATE = pd.Timestamp("2026-12-23")
 AGE_LIMIT_MONTHS = 3
 
 SETTING_PATTERN = r"^(?P<Model>.+) \((?P<Effort>[^()]+)\)$"
