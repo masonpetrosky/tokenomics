@@ -76,14 +76,8 @@ class BenchmarkRankings(unittest.TestCase):
                 for a in scores.index
             )
         ]
-        # Update README.md, which names these, if new data changes them.
-        self.assertCountEqual(
-            dominated,
-            [f"Claude Haiku 5.5 ({effort})" for effort in ("low", "medium", "high", "xhigh", "max")]
-            + [f"Gemini 4 Carbon ({effort})" for effort in ("low", "medium", "high")]
-            + ["GPT-6.1 Terra (xhigh)", "GPT-6.1 Terra (max)"]
-            + ["Claude Fable 5.2 (low)", "Gemini Helium (high)"],
-        )
+        # The workbook lists none, and README.md says so. If new data adds some, name them in both.
+        self.assertEqual(dominated, [])
         kept = ~scores.index.isin(dominated)
         self.assertEqual((self.df.Model + " (" + self.df.Effort + ")").tolist(), scores.index[kept].tolist())
         # Averages and weights come only from the settings that are left.
@@ -103,6 +97,9 @@ class BenchmarkRankings(unittest.TestCase):
             path = Path(folder) / "book.xlsx"
             save_workbook(path, scores, costs)
             self.assertEqual(api.load_benchmarks(path)[0].index.tolist(), left)
+            # Averages (19/3 and 14/3) and weights (4/11 and 7/11) come only from the settings left.
+            muse = api.load_dataset(path).Score.iloc[0]
+            self.assertAlmostEqual(muse, 5 / (19 / 3) * 4 / 11 + 5 / (14 / 3) * 7 / 11)
             # A model past the age limit isn't a choice, so it can't push out a recent one.
             save_workbook(
                 path,

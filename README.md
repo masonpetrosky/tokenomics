@@ -121,8 +121,8 @@ Compare values within a row, not between models. They are the same at every [sub
 
 The [source workbook](data/Artificial%20Analysis%20Benchmark%20by%20Benchmark.xlsx) holds the raw score and total run cost of every setting on every benchmark. The build recalculates everything below from its `Score` and `Total Cost` sheets.
 
-1. **Age limit.** A model must be less than three months old on the date of the newest results, going by [Artificial Analysis release dates](data/model_releases.csv). All 11 models in the workbook pass.
-2. **Dominated settings.** A setting is left out if a cheaper one scores at least as well on all nine benchmarks, because there is no reason to choose it. Leaving it out also keeps it from moving the averages and weights below. The check compares only raw scores and total API costs, so those weights have no say in it. It drops 12 of the workbook’s 49 settings: every Claude Haiku 5.5 and Gemini 4 Carbon setting, GPT-6.1 Terra xHigh and Max, Claude Fable 5.2 Low and Gemini Helium High. For example, Muse Ember 1.1 High beats Claude Haiku 5.5 Low on all nine for less than half the cost.
+1. **Age limit.** A model must be less than three months old on the date of the newest results, going by [Artificial Analysis release dates](data/model_releases.csv). All nine models in the workbook pass.
+2. **Dominated settings.** A setting is left out if a cheaper one scores at least as well on all nine benchmarks, because there is no reason to choose it. Leaving it out also keeps it from moving the averages and weights below. The check compares only raw scores and total API costs, so those weights have no say in it. On December 23, 2026, it dropped 12 of 49 settings: every Claude Haiku 5.5 and Gemini 4 Carbon setting, GPT-6.1 Terra xHigh and Max, Claude Fable 5.2 Low and Gemini Helium High. For example, Muse Ember 1.1 High beats Claude Haiku 5.5 Low on all nine for less than half the cost. The workbook no longer lists those 12, and none of the 37 it does list is dominated.
 3. **Score.** Each raw score is divided by that benchmark’s average across the 37 settings that are left. The nine results are then averaged using the weights below. A benchmark’s weight is its share of the average cost to run all nine, so expensive benchmarks count for more.
 4. **Cost.** A setting’s cost is the sum of its nine run costs.
 5. **Ranking.** We find the efficient settings at full precision and fit a [semi-log line](frontier.py) to their costs and scores. We evaluate that line at every setting’s own cost and rank the resulting differences from highest to lowest.
@@ -198,6 +198,6 @@ python -m unittest
 python run_all.py
 ```
 
-This rebuilds both workbooks, three figures and `docs/index.html`. To update the results, replace the source workbook, set `RESULTS_DATE` in `analyze.py` and add any new models to `data/model_releases.csv`, then run it again. The tests check the scoring against the workbook’s own `Scores Scaled`, `Final` and `Pareto` sheets, which include the settings left out here.
+This rebuilds both workbooks, three figures and `docs/index.html`. To update the results, replace the source workbook, set `RESULTS_DATE` in `analyze.py` and add any new models to `data/model_releases.csv`, then run it again. The tests check the scoring against the workbook’s own `Scores Scaled`, `Final` and `Pareto` sheets.
 
 Earlier versions ranked models by Arena score. The Arena and Briefcase files in `data/`, the `arena_*` files in `outputs/` and the code in `research/` are left over from then and are not part of the build.
