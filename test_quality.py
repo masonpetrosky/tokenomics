@@ -23,6 +23,13 @@ def efficient(cost, score):
     )
 
 
+def save_workbook(path, scores, costs):
+    """Write the two raw sheets that the build reads."""
+    with pd.ExcelWriter(path) as writer:
+        scores.to_excel(writer, sheet_name="Score", index=False)
+        costs.to_excel(writer, sheet_name="Total Cost", index=False)
+
+
 class BenchmarkRankings(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -36,8 +43,8 @@ class BenchmarkRankings(unittest.TestCase):
         return frame.set_index("Model")[["Score", "Cost"]]
 
     def test_composite_matches_workbook(self):
-        # The workbook averages over every model it lists, so compare before the age limit.
-        df = api.load_dataset(include_old=True)
+        # The workbook averages over every setting it lists, so compare before any are left out.
+        df = api.load_dataset(include_all=True)
         ours = df.set_index(df.Model + " (" + df.Effort + ")")[["Score", "Cost"]]
         pareto = compute_pareto_mask(df.Cost.to_numpy(), df.Score.to_numpy())
         # Final and Pareto hold pasted values. A mismatch there can mean they need pasting again.
@@ -47,20 +54,62 @@ class BenchmarkRankings(unittest.TestCase):
                 self.assertEqual(set(theirs.index), set(rows.index))
                 np.testing.assert_allclose(theirs.loc[rows.index], rows)
 
-    def test_only_recent_models_are_ranked(self):
-        everyone = api.load_dataset(include_old=True)
-        self.assertEqual(set(everyone.Model) - set(self.df.Model), {"GPT-6 Luna"})
-        # Averages and weights come only from the models that are left.
-        scores, costs = api.load_benchmarks(include_old=True)
-        recent = ~scores.index.str.startswith("GPT-6 Luna")
-        composite = (scores[recent] / scores[recent].mean()) @ api.benchmark_weights(costs[recent])
-        np.testing.assert_allclose(self.df.Score, composite)
+    def test_age_limit(self):
         # Released on September 22, so it turns three months old on December 22.
         luna = pd.Series(["GPT-6 Luna"])
         self.assertTrue(api.within_age_limit(luna, pd.Timestamp("2026-12-21")).all())
         self.assertFalse(api.within_age_limit(luna, pd.Timestamp("2026-12-22")).any())
+        self.assertTrue(api.within_age_limit(self.df.Model).all())
         with self.assertRaisesRegex(ValueError, "release date for A 1"):
             api.within_age_limit(pd.Series(["A 1"]))
+
+    def test_dominated_settings_are_left_out(self):
+        scores, costs = api.load_benchmarks(include_all=True)
+        total = costs.sum(axis=1)
+        dominated = [
+            b
+            for b in scores.index
+            if any(
+                total[a] <= total[b]
+                and (scores.loc[a] >= scores.loc[b]).all()
+                and (total[a] < total[b] or (scores.loc[a] > scores.loc[b]).any())
+                for a in scores.index
+            )
+        ]
+        # Update README.md, which names these, if new data changes them.
+        self.assertCountEqual(
+            dominated,
+            [f"Claude Haiku 5.5 ({effort})" for effort in ("low", "medium", "high", "xhigh", "max")]
+            + [f"Gemini 4 Carbon ({effort})" for effort in ("low", "medium", "high")]
+            + ["GPT-6.1 Terra (xhigh)", "GPT-6.1 Terra (max)"]
+            + ["Claude Fable 5.2 (low)", "Gemini Helium (high)"],
+        )
+        kept = ~scores.index.isin(dominated)
+        self.assertEqual((self.df.Model + " (" + self.df.Effort + ")").tolist(), scores.index[kept].tolist())
+        # Averages and weights come only from the settings that are left.
+        composite = (scores / scores[kept].mean()) @ api.benchmark_weights(costs[kept])
+        np.testing.assert_allclose(self.df.Score, composite[kept])
+        # None of them could have been efficient, so leaving them out can't remove part of the frontier.
+        self.assertFalse(compute_pareto_mask(total.to_numpy(), composite.to_numpy())[~kept].any())
+
+    def test_what_counts_as_dominated(self):
+        names = ["Muse Ember 1.1 (low)", "Muse Ember 1.1 (high)", "GPT-6.2 Sol (low)", "GPT-6.2 Sol (high)"]
+        scores = pd.DataFrame({"Model": names, "X": [5, 5, 4, 9], "Y": [5, 5, 5, 4]})
+        costs = pd.DataFrame({"Model": names, "X": [1, 1, 1, 2], "Y": [2, 2, 2, 3]})
+        # Identical settings both stay, and so does a dearer one that wins on any benchmark. Sol low
+        # goes: it costs the same as Muse, ties it on Y and loses on X.
+        left = ["Muse Ember 1.1 (low)", "Muse Ember 1.1 (high)", "GPT-6.2 Sol (high)"]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "book.xlsx"
+            save_workbook(path, scores, costs)
+            self.assertEqual(api.load_benchmarks(path)[0].index.tolist(), left)
+            # A model past the age limit isn't a choice, so it can't push out a recent one.
+            save_workbook(
+                path,
+                pd.concat([scores, pd.DataFrame({"Model": ["GPT-6 Luna (low)"], "X": [10], "Y": [10]})]),
+                pd.concat([costs, pd.DataFrame({"Model": ["GPT-6 Luna (low)"], "X": [0.1], "Y": [0.1]})]),
+            )
+            self.assertEqual(api.load_benchmarks(path)[0].index.tolist(), left)
 
     def test_weights_follow_cost(self):
         scores, costs = api.load_benchmarks()
@@ -69,7 +118,7 @@ class BenchmarkRankings(unittest.TestCase):
         np.testing.assert_allclose(weights, costs.sum() / costs.to_numpy().sum())
         # A setting that is average on every benchmark scores exactly 1.
         self.assertAlmostEqual(self.df.Score.mean(), 1)
-        self.assertEqual(scores.shape, (49, 9))
+        self.assertEqual(scores.shape, (37, 9))
 
     def test_incomplete_workbooks_are_rejected(self):
         good = pd.DataFrame(
@@ -84,10 +133,8 @@ class BenchmarkRankings(unittest.TestCase):
             path = Path(folder) / "book.xlsx"
 
             def load(scores, costs):
-                with pd.ExcelWriter(path) as writer:
-                    scores.to_excel(writer, sheet_name="Score", index=False)
-                    costs.to_excel(writer, sheet_name="Total Cost", index=False)
-                return api.load_dataset(path, include_old=True)
+                save_workbook(path, scores, costs)
+                return api.load_dataset(path, include_all=True)
 
             self.assertEqual(load(good, good).Effort.tolist(), ["low", "high"])
             for scores, costs in [
@@ -127,7 +174,7 @@ class BenchmarkRankings(unittest.TestCase):
 
     def test_api_ranking(self):
         r = self.ranked
-        self.assertEqual((len(r), r.Pareto.sum()), (49, 16))
+        self.assertEqual((len(r), r.Pareto.sum()), (37, 15))
         np.testing.assert_array_equal(r.Pareto, efficient(r.Cost, r.Score))
         # API value is the distance from a straight line in log cost through the efficient settings.
         slope, start = np.polyfit(np.log(r.Cost[r.Pareto]), r.Score[r.Pareto], 1)
@@ -138,13 +185,13 @@ class BenchmarkRankings(unittest.TestCase):
         self.assertTrue(r["Score Above Expected"].is_monotonic_decreasing)
         self.assertEqual(r.Model.head(2).tolist(), ["Claude Opus 5.6"] * 2)
         self.assertEqual(r.Effort.head(2).tolist(), ["low", "medium"])
-        self.assertAlmostEqual(r["Score Above Expected"].iloc[0], 0.1084, places=3)
-        self.assertAlmostEqual(r["Score Above Expected"].iloc[1], 0.0917, places=3)
+        self.assertAlmostEqual(r["Score Above Expected"].iloc[0], 0.0886, places=3)
+        self.assertAlmostEqual(r["Score Above Expected"].iloc[1], 0.0747, places=3)
         self.assertCountEqual(r[r.Pareto & (r.PGrp == "Muse")].Effort, ["high", "xhigh", "max"])
 
     def test_efforts_are_ranked_within_each_model(self):
         efforts = api.rank_efforts(self.ranked)
-        self.assertEqual(len(efforts), 49)
+        self.assertEqual(len(efforts), 37)
         for model, group in efforts.groupby("Model"):
             with self.subTest(model=model):
                 slope, start = np.polyfit(np.log(group.Cost), group.Score, 1)
@@ -155,7 +202,7 @@ class BenchmarkRankings(unittest.TestCase):
                 self.assertEqual(group["Effort Rank"].tolist(), list(range(1, len(group) + 1)))
         best = efforts[efforts["Effort Rank"] == 1].set_index("Model")
         self.assertEqual(best.Effort["Claude Opus 5.6"], "high")
-        self.assertAlmostEqual(best["Score Above Expected"]["Claude Opus 5.6"], 0.0125, places=3)
+        self.assertAlmostEqual(best["Score Above Expected"]["Claude Opus 5.6"], 0.0112, places=3)
         # A subsidy applies to all of a model's efforts, so plan prices rank them the same way.
         for tier in TIERS:
             multiples = [match_subsidy(m, self.rules)[f"Sub_Mult_{tier}"] for m in self.ranked.Model]

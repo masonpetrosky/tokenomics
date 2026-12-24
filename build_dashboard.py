@@ -480,7 +480,7 @@ def main() -> None:
     <div class="wrap">
       <div>
         <h1>Tokenomics · Model value explorer</h1>
-        <p>{n_total} settings scored on {n_benchmarks} <a href="https://artificialanalysis.ai/evaluations" target="_blank">Artificial Analysis</a> benchmarks, from models less than {AGE_LIMIT_MONTHS} months old on {results_date}. A score of 1.0 is the average setting. Benchmarks that cost more to run carry more weight, so scores differ from the Artificial Analysis Intelligence Index.</p>
+        <p>{n_total} settings scored on {n_benchmarks} <a href="https://artificialanalysis.ai/evaluations" target="_blank">Artificial Analysis</a> benchmarks, from models less than {AGE_LIMIT_MONTHS} months old on {results_date}. A setting is left out if a cheaper one scores at least as well on every benchmark. A score of 1.0 is the average setting. Benchmarks that cost more to run carry more weight, so scores differ from the Artificial Analysis Intelligence Index.</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -590,7 +590,7 @@ def main() -> None:
 
     <section class="card">
       <h3 style="margin:0;font-size:1.05rem;">Best effort for each model</h3>
-      <p class="table-sub" style="margin-bottom:0;">If you’ve already picked a model, this shows which effort gives the best score for its cost. Each row fits a line to that model’s settings alone and shows how far each score sits above or below it, with the best highlighted. Compare numbers within a row, not between models. The value ranking above compares all models at once, so it can favor a different effort. Subscription prices don’t change these numbers, because a plan’s subsidy applies to all of a model’s efforts equally.</p>
+      <p class="table-sub" style="margin-bottom:0;">If you’ve already picked a model, this shows which effort gives the best score for its cost. Each row fits a line to that model’s settings alone and shows how far each score sits above or below it, with the best highlighted. A dash marks an effort that wasn’t tested or that a cheaper setting beats on every benchmark. Compare numbers within a row, not between models. The value ranking above compares all models at once, so it can favor a different effort. Subscription prices don’t change these numbers, because a plan’s subsidy applies to all of a model’s efforts equally.</p>
       <div class="effort-wrap">
         <table>
           <thead><tr><th>Model</th>{effort_head}</tr></thead>

@@ -29,8 +29,9 @@ DATA_PATH = ROOT / "data" / "Artificial Analysis Benchmark by Benchmark.xlsx"
 RELEASES_PATH = ROOT / "data" / "model_releases.csv"
 OUTPUT_DIR = ROOT / "outputs"
 
-# Only recent models are ranked. Ages are measured on the date of the newest results in the
-# workbook, not on the day of the build, so rebuilding later from the same data changes nothing.
+# Only recent models are ranked, and only their settings that aren't dominated (see
+# dominated_settings). Ages are measured on the date of the newest results in the workbook, not on
+# the day of the build, so rebuilding later from the same data changes nothing.
 RESULTS_DATE = pd.Timestamp("2026-12-23")
 AGE_LIMIT_MONTHS = 3
 
@@ -65,21 +66,36 @@ def within_age_limit(models: pd.Series, as_of: pd.Timestamp = RESULTS_DATE) -> p
     return models.map(released) > as_of - pd.DateOffset(months=AGE_LIMIT_MONTHS)
 
 
+def dominated_settings(scores: pd.DataFrame, costs: pd.DataFrame) -> pd.Series:
+    """Mark each setting that another one matches or beats on every benchmark for no more money.
+
+    It must also be strictly better somewhere, so identical settings both stay. Only raw scores and
+    total costs are compared, so the averages and weights can't influence which settings go.
+    """
+    columns = scores.assign(**{"Total Cost": -costs.sum(axis=1)}).to_numpy()  # higher is better in all
+    as_good = (columns[:, None] >= columns).all(axis=2)  # row setting against column setting
+    better = (columns[:, None] > columns).any(axis=2)
+    return pd.Series((as_good & better).any(axis=0), index=scores.index)
+
+
 def load_benchmarks(
-    path: Path = DATA_PATH, *, include_old: bool = False
+    path: Path = DATA_PATH, *, include_all: bool = False
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return raw scores and total run costs, both indexed by 'Model (effort)'.
 
-    Models past the age limit are dropped here, before any average or weight is taken from them.
+    Models past the age limit and dominated settings are dropped here, before any average or weight
+    is taken from them.
     """
     scores, costs = _read_benchmarks(path, "Score"), _read_benchmarks(path, "Total Cost")
     if not (scores.index.equals(costs.index) and scores.columns.equals(costs.columns)):
         raise ValueError("Score and Total Cost must list the same settings and benchmarks in the same order")
     if (costs <= 0).any(axis=None):
         raise ValueError("Run costs must be positive")
-    if not include_old:
+    if not include_all:
         recent = within_age_limit(scores.index.str.extract(SETTING_PATTERN)["Model"]).to_numpy()
         scores, costs = scores[recent], costs[recent]
+        kept = ~dominated_settings(scores, costs)
+        scores, costs = scores[kept], costs[kept]
     return scores, costs
 
 
@@ -88,13 +104,13 @@ def benchmark_weights(costs: pd.DataFrame) -> pd.Series:
     return costs.mean() / costs.mean().sum()
 
 
-def load_dataset(path: Path = DATA_PATH, *, include_old: bool = False) -> pd.DataFrame:
+def load_dataset(path: Path = DATA_PATH, *, include_all: bool = False) -> pd.DataFrame:
     """Rebuild the workbook's composite from its raw sheets.
 
     Each score is divided by that benchmark's average across settings, so 1.0 is
     the average setting. Cost is the total for running every benchmark once.
     """
-    scores, costs = load_benchmarks(path, include_old=include_old)
+    scores, costs = load_benchmarks(path, include_all=include_all)
     composite = (scores / scores.mean()) @ benchmark_weights(costs)
     df = scores.index.str.extract(SETTING_PATTERN)
     df["Provider"] = df.Model.map(get_provider)
@@ -474,8 +490,12 @@ def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     ranked, fit = rank_settings(load_dataset())
     print(f"{len(ranked)} settings from {ranked.Model.nunique()} models")
-    too_old = sorted(set(load_dataset(include_old=True).Model) - set(ranked.Model))
+    everything, _ = load_benchmarks(include_all=True)
+    recent = within_age_limit(everything.index.str.extract(SETTING_PATTERN)["Model"]).to_numpy()
+    too_old = everything.index[~recent]
+    dominated = everything.index[recent].difference(load_benchmarks()[0].index, sort=False)
     print(f"Left out for being {AGE_LIMIT_MONTHS} months old or more: {', '.join(too_old) or 'none'}")
+    print(f"Left out as dominated ({len(dominated)}): {', '.join(dominated) or 'none'}")
     evaluate_point_frontier_diagnostics(ranked, fit)
     cols = [
         "Rank",

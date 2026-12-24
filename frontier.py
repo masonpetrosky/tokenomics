@@ -6,7 +6,7 @@ Rankings use one curve at every price, a straight line in log cost:
   a + b * ln(C)         (Semi-Log)
 
 It charges the same amount of score, b * ln(2), for each doubling of cost. It has two
-parameters, which is about as many as 12 to 16 efficient settings from four or five
+parameters, which is about as many as 9 to 15 efficient settings from three to five
 models can support.
 
 The other curves are kept only as comparisons. The first levels off:
@@ -34,8 +34,8 @@ Each family is strictly increasing in C and Akaike weights are nonnegative and s
 to 1, so the averaged curve is strictly increasing too. Averaging also avoids
 brittle hard switching when delta-AICc < 2.
 
-The S-curve takes nearly all of that weight. It follows its own points too closely, and
-its miss on unseen models is about 2 to 3 times its miss on them.
+The S-curve takes most of that weight. It follows its own points too closely, and its miss
+on unseen models is about 3 to 4 times its miss on them.
 """
 
 from collections.abc import Callable
