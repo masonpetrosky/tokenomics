@@ -43,7 +43,7 @@
       gap: 0.75rem;
     }
     header h1 { margin: 0; font-size: 1.35rem; letter-spacing: -0.02em; }
-    header p { margin: 0.2rem 0 0; color: #94a3b8; font-size: 0.9rem; }
+    header p { margin: 0.2rem 0 0; color: #cbd5e1; font-size: 0.9rem; max-width: 96ch; }
     header a {
       color: #5eead4;
       text-decoration: none;
@@ -101,6 +101,12 @@
     .reset-btn:hover { background: #f1f5f9; border-color: #94a3b8; color: #0f172a; }
     .toggles { display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; font-size: 0.86rem; }
     .toggles label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+    .toggles input { margin: 0; accent-color: var(--accent); }
+    .toggles .direct { color: var(--accent); font-weight: 650; min-height: 32px; }
+    .legend-note { color: #475569; font-size: .82rem; margin: .35rem 0 0; }
+    .legend-note b { color: #0f172a; }
+    .source { font-size: .78rem; font-weight: 550; color: #475569; }
+    .source.measured { color: #0f766e; font-weight: 650; }
     .sliders-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -134,6 +140,19 @@
     .kpi .k-val { font-size: 1.22rem; font-weight: 700; margin-top: 0.2rem; color: var(--text); }
     .kpi .k-sub { font-size: 0.8rem; color: var(--muted); margin-top: 0.12rem; }
     #chart { width: 100%; height: 575px; }
+    @media (max-width: 720px) {
+      header { padding: 1rem; }
+      header a { margin: 0 1rem 0 0; }
+      .btn-group { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+      .mode-btn { min-height: 42px; padding-inline: .3rem; }
+      .toggles { gap: .4rem .9rem; justify-content: space-between; }
+      .toggles label { min-height: 34px; }
+      #chart { height: 420px; }
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+      .kpi { padding: .7rem; }
+      .kpi .k-label { font-size: .68rem; }
+      .kpi .k-val { font-size: 1rem; }
+    }
     .table-head {
       display: flex;
       flex-wrap: wrap;
@@ -360,7 +379,8 @@
     <div class="wrap">
       <div>
         <h1>Tokenomics · Model value explorer</h1>
-        <p>37 settings scored on 9 <a href="https://artificialanalysis.ai/evaluations" target="_blank">Artificial Analysis</a> benchmarks, from models less than 3 months old on December 23, 2026. A setting is left out if a cheaper one scores at least as well on every benchmark. A score of 1.0 is the average setting. Benchmarks that cost more to run carry more weight, so scores differ from the Artificial Analysis Intelligence Index.</p>
+        <p><a href="https://arena.ai/leaderboard/agent" target="_blank">Agent Arena Index</a> · December 28, 2026 · 13 measured settings and 36 estimates across 11 models under 3 months old.</p>
+        <p>We use our nine-benchmark <a href="https://artificialanalysis.ai/evaluations" target="_blank">Artificial Analysis</a> composite to estimate missing efforts from the same model.</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -373,7 +393,7 @@
     <section class="card">
       <div class="mode-bar">
         <div class="btn-group" id="modeButtons">
-          <button class="mode-btn active" data-mode="api">API Pricing (All 37)</button>
+          <button class="mode-btn active" data-mode="api">API pricing</button>
           <button class="mode-btn" data-mode="sub20">Sub: $20/mo</button>
           <button class="mode-btn" data-mode="sub100">Sub: $100/mo</button>
           <button class="mode-btn" data-mode="sub200">Sub: $200/mo</button>
@@ -384,6 +404,7 @@
           <label><input type="checkbox" class="prov-chk" value="OpenAI" checked /> OpenAI</label>
           <label><input type="checkbox" class="prov-chk" value="Muse" checked /> Muse</label>
           <label id="otherProvWrap"><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
+          <label class="direct"><input type="checkbox" id="measuredOnly" /> Measured only</label>
           <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
         </div>
       </div>
@@ -398,12 +419,20 @@
           <input type="range" id="sl_claude_sonnet" min="1" max="80" step="0.1" value="42.1" />
         </div>
         <div class="slider-item">
+          <label for="sl_claude_haiku">Claude Haiku 5.5 <span id="val_claude_haiku">38.4x</span></label>
+          <input type="range" id="sl_claude_haiku" min="1" max="80" step="0.1" value="38.4" />
+        </div>
+        <div class="slider-item">
           <label for="sl_muse">Muse Ember 1.1 <span id="val_muse">10.1x</span></label>
           <input type="range" id="sl_muse" min="1" max="80" step="0.1" value="10.1" />
         </div>
         <div class="slider-item">
           <label for="sl_openai_std">GPT-6.1 Terra / GPT-6.2 Sol <span id="val_openai_std">21.8x</span></label>
           <input type="range" id="sl_openai_std" min="1" max="80" step="0.1" value="21.8" />
+        </div>
+        <div class="slider-item">
+          <label for="sl_gemini_carbon">Gemini 4 Carbon <span id="val_gemini_carbon">8.7x</span></label>
+          <input type="range" id="sl_gemini_carbon" min="1" max="80" step="0.1" value="8.7" />
         </div>
         <div class="slider-item">
           <label for="sl_gemini_std">Gemini 4 Neon / Gemini Helium <span id="val_gemini_std">26.1x</span></label>
@@ -427,7 +456,7 @@
         <div class="k-sub" id="kpiTopSub">—</div>
       </div>
       <div class="kpi">
-        <div class="k-label">Highest score</div>
+        <div class="k-label">Highest Arena score</div>
         <div class="k-val" id="kpiScore">—</div>
         <div class="k-sub" id="kpiScoreSub">—</div>
       </div>
@@ -445,6 +474,7 @@
 
     <section class="card">
       <div id="chart"></div>
+      <p class="legend-note"><b>◆ Measured</b> by Arena &nbsp; · &nbsp; <b>● Estimated</b> from another effort &nbsp; · &nbsp; <b>†</b> Uses preliminary Arena data. The fitted line updates with provider and measurement filters.</p>
     </section>
 
     <section class="card ranking-panel">
@@ -468,7 +498,7 @@
           <input type="search" aria-label="Search settings" id="searchBox" placeholder="Model, provider or effort" />
         </div>
       </div>
-      <p id="rankingHelp" class="table-sub">Cost is the total to run every benchmark once, divided by the plan’s subsidy in the subscription views. Value is the score minus the fitted score at that cost. A setting is Pareto efficient if no alternative costs less for equal or better quality, or scores higher for the same price. Search and the Pareto filter keep the original ranks.</p>
+      <p id="rankingHelp" class="table-sub">Value is the number of Arena points above or below the fitted line at the median cost per task. Plan views divide that cost by the subsidy. A Pareto setting offers the highest score at its price with no cheaper match. Search and Pareto only preserve the ranks. Measured only refits the line using direct Arena results.</p>
       <div class="phone-sort">
         <select id="phoneSort" aria-label="Sort by"></select>
         <button type="button" id="reverseSort" aria-label="Reverse sort order">
@@ -485,11 +515,12 @@
               <th class="num sortable" data-sort="rank" tabindex="0" aria-sort="ascending">Rank<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="model" tabindex="0" aria-sort="none">Model<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="effort" tabindex="0" aria-sort="none">Effort<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="eff_cost" tabindex="0" aria-sort="none">Cost<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="eff_cost" tabindex="0" aria-sort="none">$/task<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="sae" tabindex="0" aria-sort="none">Value<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="pareto" tabindex="0" aria-sort="none">Pareto<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Score<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="expected" tabindex="0" aria-sort="none">Fitted Score<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Arena<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="expected" tabindex="0" aria-sort="none">Fitted<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="source" tabindex="0" aria-sort="none">Source<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="provider" tabindex="0" aria-sort="none">Provider<span class="sort-ind" aria-hidden="true"></span></th>
             </tr>
           </thead>
@@ -498,22 +529,24 @@
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" id="effortPanel">
       <h3 style="margin:0;font-size:1.05rem;">Best effort for each model</h3>
-      <p class="table-sub" style="margin-bottom:0;">If you’ve already picked a model, this shows which effort gives the best score for its cost. Each row fits a line to that model’s settings alone and shows how far each score sits above or below it, with the best highlighted. A dash marks an effort that wasn’t tested or that a cheaper setting beats on every benchmark. Compare numbers within a row, not between models. The value ranking above compares all models at once, so it can favor a different effort. Subscription prices don’t change these numbers, because a plan’s subsidy applies to all of a model’s efforts equally.</p>
+      <p class="table-sub" style="margin-bottom:0;">Each row compares a model’s measured and estimated efforts with its own fitted line. The highlighted effort scores the most Arena points above that line. A dash means no data. A plan’s subsidy applies equally to all of a model’s efforts, so the results stay the same across prices.</p>
       <div class="effort-wrap">
         <table>
           <thead><tr><th>Model</th><th class="num">Low</th><th class="num">Medium</th><th class="num">High</th><th class="num">xHigh</th><th class="num">Max</th></tr></thead>
           <tbody id="effortBody">
-            <tr data-model="Claude Opus 5.6"><th scope="row">Claude Opus 5.6</th><td class="num">-0.002</td><td class="num">-0.005</td><td class="num"><b class="badge b-par">+0.011</b></td><td class="num">-0.005</td><td class="num">+0.000</td></tr>
-            <tr data-model="GPT-6.2 Sol"><th scope="row">GPT-6.2 Sol</th><td class="num">-0.047</td><td class="num"><b class="badge b-par">+0.051</b></td><td class="num">+0.043</td><td class="num">-0.002</td><td class="num">-0.044</td></tr>
-            <tr data-model="GPT-6.3 Astra"><th scope="row">GPT-6.3 Astra</th><td class="num">-0.110</td><td class="num"><b class="badge b-par">+0.115</b></td><td class="num">+0.061</td><td class="num">+0.014</td><td class="num">-0.080</td></tr>
-            <tr data-model="Muse Ember 1.1"><th scope="row">Muse Ember 1.1</th><td class="num muted">—</td><td class="num muted">—</td><td class="num">+0.000</td><td class="num">-0.001</td><td class="num"><b class="badge b-par">+0.001</b></td></tr>
-            <tr data-model="Claude Sonnet 5.6"><th scope="row">Claude Sonnet 5.6</th><td class="num">-0.048</td><td class="num">+0.003</td><td class="num"><b class="badge b-par">+0.045</b></td><td class="num">+0.041</td><td class="num">-0.041</td></tr>
-            <tr data-model="GPT-6.1 Terra"><th scope="row">GPT-6.1 Terra</th><td class="num">-0.001</td><td class="num"><b class="badge b-par">+0.003</b></td><td class="num">-0.002</td><td class="num muted">—</td><td class="num muted">—</td></tr>
-            <tr data-model="Claude Fable 5.2"><th scope="row">Claude Fable 5.2</th><td class="num muted">—</td><td class="num">-0.002</td><td class="num"><b class="badge b-par">+0.003</b></td><td class="num">+0.000</td><td class="num">-0.001</td></tr>
-            <tr data-model="Gemini 4 Neon"><th scope="row">Gemini 4 Neon</th><td class="num">-0.046</td><td class="num">+0.044</td><td class="num"><b class="badge b-par">+0.052</b></td><td class="num">-0.050</td><td class="num muted">—</td></tr>
-            <tr data-model="Gemini Helium"><th scope="row">Gemini Helium</th><td class="num">-0.008</td><td class="num"><b class="badge b-par">+0.013</b></td><td class="num muted">—</td><td class="num">-0.006</td><td class="num muted">—</td></tr>
+            <tr data-model="Claude Sonnet 5.6"><th scope="row">Claude Sonnet 5.6</th><td class="num">-13.4</td><td class="num">+0.9</td><td class="num"><b class="badge b-par">+12.7</b></td><td class="num">+11.4</td><td class="num">-11.6</td></tr>
+            <tr data-model="Claude Fable 5.2"><th scope="row">Claude Fable 5.2</th><td class="num">-11.3</td><td class="num"><b class="badge b-par">+9.4</b></td><td class="num">+4.9</td><td class="num">+0.8</td><td class="num">-3.8</td></tr>
+            <tr data-model="Claude Opus 5.6"><th scope="row">Claude Opus 5.6</th><td class="num">-0.5</td><td class="num">-1.3</td><td class="num"><b class="badge b-par">+3.2</b></td><td class="num">-1.4</td><td class="num">+0.0</td></tr>
+            <tr data-model="GPT-6.3 Astra"><th scope="row">GPT-6.3 Astra</th><td class="num">-24.5</td><td class="num"><b class="badge b-par">+25.4</b></td><td class="num">+15.4</td><td class="num">+3.1</td><td class="num">-19.4</td></tr>
+            <tr data-model="Claude Haiku 5.5"><th scope="row">Claude Haiku 5.5</th><td class="num"><b class="badge b-par">+4.4</b></td><td class="num">-4.2</td><td class="num">-6.0</td><td class="num">+3.7</td><td class="num">+2.1</td></tr>
+            <tr data-model="Muse Ember 1.1"><th scope="row">Muse Ember 1.1</th><td class="num muted">—</td><td class="num muted">—</td><td class="num">+0.1</td><td class="num">-0.2</td><td class="num"><b class="badge b-par">+0.1</b></td></tr>
+            <tr data-model="GPT-6.1 Terra"><th scope="row">GPT-6.1 Terra</th><td class="num">-10.9</td><td class="num">+7.9</td><td class="num"><b class="badge b-par">+7.9</b></td><td class="num">+3.3</td><td class="num">-8.1</td></tr>
+            <tr data-model="Gemini 4 Neon"><th scope="row">Gemini 4 Neon</th><td class="num">-12.9</td><td class="num">+12.3</td><td class="num"><b class="badge b-par">+14.6</b></td><td class="num">-14.1</td><td class="num muted">—</td></tr>
+            <tr data-model="Gemini Helium"><th scope="row">Gemini Helium</th><td class="num">-3.1</td><td class="num">+0.9</td><td class="num"><b class="badge b-par">+8.9</b></td><td class="num">-6.7</td><td class="num muted">—</td></tr>
+            <tr data-model="Gemini 4 Carbon"><th scope="row">Gemini 4 Carbon</th><td class="num">-15.4</td><td class="num"><b class="badge b-par">+13.5</b></td><td class="num">+1.9</td><td class="num muted">—</td><td class="num muted">—</td></tr>
+            <tr data-model="GPT-6.2 Sol"><th scope="row">GPT-6.2 Sol</th><td class="num">-13.3</td><td class="num"><b class="badge b-par">+14.3</b></td><td class="num">+12.0</td><td class="num">-0.5</td><td class="num">-12.5</td></tr>
           </tbody>
         </table>
       </div>
@@ -521,9 +554,9 @@
   </main>
 
   <script>
-    const RAW_DATA = [{"model": "Claude Opus 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "max", "api_cost": 7832.920000000001, "score": 1.378044108510692}, {"model": "Claude Opus 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "xhigh", "api_cost": 2408.29, "score": 1.273526089432805}, {"model": "Claude Opus 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "high", "api_cost": 1560.0099999999998, "score": 1.2531389324892073}, {"model": "Claude Opus 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "medium", "api_cost": 1172.34, "score": 1.2131728060401765}, {"model": "Claude Opus 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "low", "api_cost": 1028.85, "score": 1.2052284823339785}, {"model": "Claude Sonnet 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "max", "api_cost": 4988.969999999999, "score": 1.2299835387168847}, {"model": "Claude Sonnet 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "xhigh", "api_cost": 1868.1500000000003, "score": 1.1866663170860179}, {"model": "Claude Sonnet 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "high", "api_cost": 964.7700000000001, "score": 1.1069067566822959}, {"model": "Claude Sonnet 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "medium", "api_cost": 510.09999999999997, "score": 0.983521911785046}, {"model": "Claude Sonnet 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "low", "api_cost": 390.71000000000004, "score": 0.8983845866230825}, {"model": "Muse Ember 1.1", "provider": "Muse", "pgrp": "Muse", "family": "muse", "effort": "max", "api_cost": 76.03000000000002, "score": 0.6878702591088015}, {"model": "Muse Ember 1.1", "provider": "Muse", "pgrp": "Muse", "family": "muse", "effort": "xhigh", "api_cost": 64.46, "score": 0.657100971213352}, {"model": "Muse Ember 1.1", "provider": "Muse", "pgrp": "Muse", "family": "muse", "effort": "high", "api_cost": 50.24, "score": 0.6138571863557165}, {"model": "GPT-6.1 Terra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "high", "api_cost": 228.90999999999997, "score": 0.7146962522563266}, {"model": "GPT-6.1 Terra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "medium", "api_cost": 148.52, "score": 0.6234647809553112}, {"model": "GPT-6.1 Terra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "low", "api_cost": 62.58, "score": 0.4248931189817693}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "xhigh", "api_cost": 7699.749999999999, "score": 1.1985883273256444}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "high", "api_cost": 3592.5099999999998, "score": 1.125790874118741}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "medium", "api_cost": 1710.9900000000002, "score": 0.9478678560767422}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "low", "api_cost": 767.5000000000001, "score": 0.6745961589657913}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "max", "api_cost": 23311.850000000002, "score": 1.3241819057612845}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "xhigh", "api_cost": 12374.369999999999, "score": 1.2678295927239582}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "high", "api_cost": 7220.019999999999, "score": 1.2205544347356523}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "medium", "api_cost": 3021.42, "score": 1.13630093016847}, {"model": "GPT-6.2 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "max", "api_cost": 1014.37, "score": 1.1085174580502648}, {"model": "GPT-6.2 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "xhigh", "api_cost": 598.1, "score": 1.0399192263220731}, {"model": "GPT-6.2 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "high", "api_cost": 466.83, "score": 1.0322127137684618}, {"model": "GPT-6.2 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "medium", "api_cost": 324.08000000000004, "score": 0.9634219502167873}, {"model": "GPT-6.2 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "low", "api_cost": 150.11, "score": 0.7033778008478744}, {"model": "Gemini Helium", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "xhigh", "api_cost": 4270.77, "score": 1.0942148779755254}, {"model": "Gemini Helium", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "medium", "api_cost": 660.51, "score": 0.6996927053105405}, {"model": "Gemini Helium", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "low", "api_cost": 168.62, "score": 0.37682386515344307}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "max", "api_cost": 6440.87, "score": 1.3377459019865774}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "xhigh", "api_cost": 2495.83, "score": 1.2443321999707877}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "high", "api_cost": 1689.81, "score": 1.213587830901479}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "medium", "api_cost": 832.7599999999999, "score": 1.1271465724874188}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "low", "api_cost": 320.62000000000006, "score": 0.7128407185610207}];
+    const RAW_DATA = [{"model": "Claude Opus 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "max", "api_cost": 9.673226631700029, "score": 1415.123916876024, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.378044108510692}, {"model": "Claude Opus 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "xhigh", "api_cost": 3.545326918930147, "score": 1385.7329634258087, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.273526089432805}, {"model": "Claude Opus 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "high", "api_cost": 2.45, "score": 1380.0, "source": "Measured", "cost_source": "Measured", "preliminary": false, "ci": [1362, 1397], "aa": 1.2531389324892073}, {"model": "Claude Opus 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "medium", "api_cost": 1.9212080221883288, "score": 1368.7613392177523, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.2131728060401765}, {"model": "Claude Opus 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_opus", "effort": "low", "api_cost": 1.7191713380568805, "score": 1366.5273584142287, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.2052284823339785}, {"model": "Claude Sonnet 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "max", "api_cost": 2.49, "score": 1349.0, "source": "Measured", "cost_source": "Measured", "preliminary": false, "ci": [1326, 1373], "aa": 1.2299835387168847}, {"model": "Claude Sonnet 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "xhigh", "api_cost": 1.0793111381432148, "score": 1336.8189956547424, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.1866663170860179}, {"model": "Claude Sonnet 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "high", "api_cost": 0.6150474175969886, "score": 1314.3902360234629, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.1069067566822959}, {"model": "Claude Sonnet 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "medium", "api_cost": 0.3575754765001735, "score": 1279.693843336048, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.983521911785046}, {"model": "Claude Sonnet 5.6", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_sonnet", "effort": "low", "api_cost": 0.28498151057133475, "score": 1255.752831223616, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.8983845866230825}, {"model": "Claude Haiku 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_haiku", "effort": "max", "api_cost": 0.26973105662286156, "score": 1163.3187888324303, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.6373174551711275}, {"model": "Claude Haiku 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_haiku", "effort": "xhigh", "api_cost": 0.16630738946078105, "score": 1141.599987876267, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.5600825993325702}, {"model": "Claude Haiku 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_haiku", "effort": "high", "api_cost": 0.11, "score": 1112.0, "source": "Measured", "cost_source": "Measured", "preliminary": false, "ci": [1099, 1124], "aa": 0.45482122689028714}, {"model": "Claude Haiku 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_haiku", "effort": "medium", "api_cost": 0.06570912221604572, "score": 1088.9343807416783, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.3727969115591046}, {"model": "Claude Haiku 5.5", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_haiku", "effort": "low", "api_cost": 0.03062373135318949, "score": 1060.7075967251806, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.27241882905351267}, {"model": "Muse Ember 1.1", "provider": "Muse", "pgrp": "Muse", "family": "muse", "effort": "max", "api_cost": 0.06, "score": 1091.0, "source": "Measured", "cost_source": "Measured", "preliminary": true, "ci": [1085, 1097], "aa": 0.6878702591088015}, {"model": "Muse Ember 1.1", "provider": "Muse", "pgrp": "Muse", "family": "muse", "effort": "xhigh", "api_cost": 0.05213582426979838, "score": 1082.347533026267, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": true, "ci": null, "aa": 0.657100971213352}, {"model": "Muse Ember 1.1", "provider": "Muse", "pgrp": "Muse", "family": "muse", "effort": "high", "api_cost": 0.042171511543862034, "score": 1070.187179443458, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": true, "ci": null, "aa": 0.6138571863557165}, {"model": "GPT-6.1 Terra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "max", "api_cost": 1.01, "score": 1237.0, "source": "Measured", "cost_source": "Measured", "preliminary": false, "ci": [1226, 1248], "aa": 0.9394231698561322}, {"model": "GPT-6.1 Terra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "xhigh", "api_cost": 0.40999786705870317, "score": 1202.919536717693, "source": "Interpolated", "cost_source": "Interpolated", "preliminary": false, "ci": null, "aa": 0.7877610815227335}, {"model": "GPT-6.1 Terra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "high", "api_cost": 0.2703400461944285, "score": 1186.5009098979972, "source": "Interpolated", "cost_source": "Interpolated", "preliminary": false, "ci": null, "aa": 0.7146962522563266}, {"model": "GPT-6.1 Terra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "medium", "api_cost": 0.18, "score": 1166.0, "source": "Measured", "cost_source": "Measured", "preliminary": false, "ci": [1160, 1172], "aa": 0.6234647809553112}, {"model": "GPT-6.1 Terra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "low", "api_cost": 0.08626515121986926, "score": 1110.1607243890926, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.4248931189817693}, {"model": "Gemini 4 Carbon", "provider": "Google", "pgrp": "Google", "family": "gemini_carbon", "effort": "high", "api_cost": 1.83, "score": 1313.0, "source": "Measured", "cost_source": "Measured", "preliminary": false, "ci": [1305, 1321], "aa": 1.0493015108140276}, {"model": "Gemini 4 Carbon", "provider": "Google", "pgrp": "Google", "family": "gemini_carbon", "effort": "medium", "api_cost": 1.3621892271068556, "score": 1309.5275336498783, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.036952972858492}, {"model": "Gemini 4 Carbon", "provider": "Google", "pgrp": "Google", "family": "gemini_carbon", "effort": "low", "api_cost": 1.4118365079263193, "score": 1282.4784648123582, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.9407629973414403}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "xhigh", "api_cost": 2.55, "score": 1336.0, "source": "Measured", "cost_source": "Measured", "preliminary": false, "ci": [1320, 1353], "aa": 1.1985883273256444}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "high", "api_cost": 1.3328436595703654, "score": 1315.5290173180197, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.125790874118741}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "medium", "api_cost": 0.7089513371705578, "score": 1265.4962364910384, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.9478678560767422}, {"model": "Gemini 4 Neon", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "low", "api_cost": 0.3583528070859584, "score": 1188.6509633036087, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.6745961589657913}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "max", "api_cost": 11.09, "score": 1441.0, "source": "Measured", "cost_source": "Measured", "preliminary": false, "ci": [1416, 1466], "aa": 1.3241819057612845}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "xhigh", "api_cost": 6.469192226047364, "score": 1425.1534672786156, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.2678295927239582}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "high", "api_cost": 4.089967501059801, "score": 1411.8594728071894, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.2205544347356523}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "medium", "api_cost": 1.948715382572178, "score": 1388.166995159807, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.13630093016847}, {"model": "Claude Fable 5.2", "provider": "Anthropic", "pgrp": "Anthropic", "family": "claude_fable", "effort": "low", "api_cost": 1.6416964929552593, "score": 1360.973046401086, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.0395957429760392}, {"model": "GPT-6.2 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "max", "api_cost": 1.06, "score": 1219.0, "source": "Measured", "cost_source": "Measured", "preliminary": false, "ci": [1200, 1239], "aa": 1.1085174580502648}, {"model": "GPT-6.2 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "xhigh", "api_cost": 0.6761735769770573, "score": 1199.7098579433666, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.0399192263220731}, {"model": "GPT-6.2 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "high", "api_cost": 0.5476127498811931, "score": 1197.5427507428572, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 1.0322127137684618}, {"model": "GPT-6.2 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "medium", "api_cost": 0.4014008144552371, "score": 1178.1984678413094, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.9634219502167873}, {"model": "GPT-6.2 Sol", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_std", "effort": "low", "api_cost": 0.20850891055473295, "score": 1105.0728426473706, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.7033778008478744}, {"model": "Gemini Helium", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "xhigh", "api_cost": 1.12, "score": 1284.0, "source": "Measured", "cost_source": "Measured", "preliminary": true, "ci": [1261, 1307], "aa": 1.0942148779755254}, {"model": "Gemini Helium", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "high", "api_cost": 0.5075565556999435, "score": 1240.5739648283159, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": true, "ci": null, "aa": 0.9397862991191339}, {"model": "Gemini Helium", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "medium", "api_cost": 0.22874029619806807, "score": 1173.0585287190204, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": true, "ci": null, "aa": 0.6996927053105405}, {"model": "Gemini Helium", "provider": "Google", "pgrp": "Google", "family": "gemini_std", "effort": "low", "api_cost": 0.07156514792818973, "score": 1082.2663080540779, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": true, "ci": null, "aa": 0.37682386515344307}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "max", "api_cost": 3.94, "score": 1395.0, "source": "Measured", "cost_source": "Measured", "preliminary": false, "ci": [1369, 1421], "aa": 1.3377459019865774}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "xhigh", "api_cost": 1.8819541330691036, "score": 1356.8537324289534, "source": "Interpolated", "cost_source": "Interpolated", "preliminary": false, "ci": null, "aa": 1.2443321999707877}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "high", "api_cost": 1.388681329002438, "score": 1344.299011831084, "source": "Interpolated", "cost_source": "Interpolated", "preliminary": false, "ci": null, "aa": 1.213587830901479}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "medium", "api_cost": 0.8, "score": 1309.0, "source": "Measured", "cost_source": "Measured", "preliminary": false, "ci": [1284, 1333], "aa": 1.1271465724874188}, {"model": "GPT-6.3 Astra", "provider": "OpenAI", "pgrp": "OpenAI", "family": "openai_astra63", "effort": "low", "api_cost": 0.355066141403675, "score": 1192.4952654639565, "source": "Extrapolated", "cost_source": "Extrapolated", "preliminary": false, "ci": null, "aa": 0.7128407185610207}];
     const COLORS = {"Anthropic": "#D95F02", "Google": "#1B78D0", "OpenAI": "#1B9E77", "Muse": "#7570B3", "Other": "#64748B"};
-    const TIER_PRESETS = {"sub20": {"claude_opus": 58.9, "claude_sonnet": 41.9, "muse": 8.1, "openai_std": 9.3, "gemini_std": 26.1, "claude_fable": 1.0, "openai_astra63": 22.5}, "sub100": {"claude_opus": 57.3, "claude_sonnet": 42.1, "muse": 10.1, "openai_std": 21.8, "gemini_std": 26.1, "claude_fable": 12.3, "openai_astra63": 52.8}, "sub200": {"claude_opus": 58.6, "claude_sonnet": 42.7, "muse": 10.1, "openai_std": 22.4, "gemini_std": 52.2, "claude_fable": 12.3, "openai_astra63": 53.1}};
+    const TIER_PRESETS = {"sub20": {"claude_opus": 58.9, "claude_sonnet": 41.9, "claude_haiku": 46.7, "muse": 8.1, "openai_std": 9.3, "gemini_carbon": 8.7, "gemini_std": 26.1, "claude_fable": 1.0, "openai_astra63": 22.5}, "sub100": {"claude_opus": 57.3, "claude_sonnet": 42.1, "claude_haiku": 38.4, "muse": 10.1, "openai_std": 21.8, "gemini_carbon": 8.7, "gemini_std": 26.1, "claude_fable": 12.3, "openai_astra63": 52.8}, "sub200": {"claude_opus": 58.6, "claude_sonnet": 42.7, "claude_haiku": 38.4, "muse": 10.1, "openai_std": 22.4, "gemini_carbon": 17.4, "gemini_std": 52.2, "claude_fable": 12.3, "openai_astra63": 53.1}};
     const SLIDER_KEYS = Object.keys(TIER_PRESETS.sub100);
 
     const EFFORT_ORDER = {"none given": 0, "non-reasoning": 1, "low": 2, "medium": 3, "high": 4, "xhigh": 5, "max": 6, "persistent": 7};
@@ -531,6 +564,7 @@
       rank: "asc",
       model: "asc",
       provider: "asc",
+      source: "asc",
       effort: "desc",
       eff_cost: "asc",
       score: "desc",
@@ -593,6 +627,12 @@
       return { predict: c => ols.a + ols.b * Math.log(c) };
     }
 
+    const measurementFilter = document.getElementById("measuredOnly");
+    measurementFilter.checked = new URLSearchParams(location.search).get("measured") === "1";
+    const measured = r => r.source === "Measured" && r.cost_source === "Measured";
+    const origin = r => r.source + (r.preliminary ? " †" : "");
+    const fmtScore = x => x.toLocaleString("en-US", { maximumFractionDigits: 1 });
+
     function recompute() {
       const activeProvs = new Set(
         Array.from(document.querySelectorAll(".prov-chk:checked")).map(c => c.value)
@@ -602,6 +642,7 @@
       const subs = getSliderSubs();
       let rows = RAW_DATA.filter(r => {
         if (!activeProvs.has(r.pgrp)) return false;
+        if (measurementFilter.checked && !measured(r)) return false;
         if (isSub && r.pgrp === "Other") return false;
         return true;
       }).map(r => {
@@ -609,6 +650,8 @@
         return { ...r, eff_cost: r.api_cost / mult, mult };
       });
 
+      // No model in this snapshot has the three measured efforts needed for a fit.
+      document.getElementById("effortPanel").classList.toggle("hidden", measurementFilter.checked || !rows.length);
       const shownModels = new Set(rows.map(r => r.model));
       document.querySelectorAll("#effortBody tr").forEach(tr => {
         tr.classList.toggle("hidden", !shownModels.has(tr.dataset.model));
@@ -624,9 +667,9 @@
         document.getElementById("kpiCountSub").textContent = "—";
         document.getElementById("kpiProv").textContent = "—";
         document.getElementById("kpiProvSub").textContent = "—";
-        Plotly.newPlot("chart", [], {
+        if (window.Plotly) Plotly.newPlot("chart", [], {
           xaxis: { type: "log", title: costTitle(isSub), gridcolor: "#e2e8f0", tickprefix: "$" },
-          yaxis: { title: "Score (1.0 = average setting)", gridcolor: "#e2e8f0", range: [0, 1.45] },
+          yaxis: { title: "Agent Arena Index", gridcolor: "#e2e8f0", range: [1040, 1460] },
           margin: { l: 64, r: 24, t: 20, b: 56 },
           paper_bgcolor: "#ffffff",
           plot_bgcolor: "#ffffff",
@@ -661,10 +704,10 @@
       if (rows.length > 0) {
         const top = rows[0];
         document.getElementById("kpiTopModel").textContent = `${top.model} (${top.effort})`;
-        document.getElementById("kpiTopSub").textContent = `${fmtSigned(top.sae)} vs. fitted line • ${fmtCost(top.eff_cost)}`;
+        document.getElementById("kpiTopSub").textContent = `${fmtSigned(top.sae)} points · ${fmtCost(top.eff_cost)} · ${origin(top)}`;
         const best = paretoRows[paretoRows.length - 1];
-        document.getElementById("kpiScore").textContent = best.score.toFixed(3);
-        document.getElementById("kpiScoreSub").textContent = `${best.model} (${best.effort}) • ${fmtCost(best.eff_cost)}`;
+        document.getElementById("kpiScore").textContent = fmtScore(best.score);
+        document.getElementById("kpiScoreSub").textContent = `${best.model} (${best.effort}) · ${fmtCost(best.eff_cost)} · ${origin(best)}`;
         document.getElementById("kpiPareto").textContent = `${efficient.length} of ${rows.length}`;
         document.getElementById("kpiCountSub").textContent = "No cheaper setting scores as high";
 
@@ -685,16 +728,22 @@
     }
 
     function fmtCost(c) {
-      return "$" + c.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return "$" + c.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: c < 0.10 ? 4 : c < 1 ? 3 : 2 });
     }
 
     function costTitle(isSub) {
       return isSub
-        ? "Effective cost to run every benchmark (USD, log scale)"
-        : "Cost to run every benchmark (USD, log scale)";
+        ? "Effective cost per task (USD, log scale)"
+        : "Median cost per task (USD, log scale)";
     }
 
     function renderPlot(rows, paretoRows, gridX, gridY, isSub) {
+      const chart = document.getElementById("chart");
+      if (!window.Plotly) {
+        chart.textContent = "Chart unavailable. The value ranking below includes all results.";
+        chart.style.height = "auto";
+        return;
+      }
       const traces = [
         {
           x: gridX,
@@ -723,12 +772,13 @@
           mode: "markers",
           type: "scatter",
           name: pgrp,
-          marker: { size: 10, color: COLORS[pgrp], line: { color: "#ffffff", width: 1.2 } },
+          marker: { size: 10, symbol: sub.map(r => measured(r) ? "diamond" : "circle"), color: COLORS[pgrp], line: { color: "#ffffff", width: 1.2 } },
           text: sub.map(r =>
             `<b>${r.model} (${r.effort})</b><br>` +
-            `Score: <b>${r.score.toFixed(3)}</b> (fitted ${r.expected.toFixed(3)})<br>` +
+            `Arena <b>${fmtScore(r.score)}</b> · ${origin(r)}<br>` +
+            (r.ci ? `95% CI ${r.ci.map(fmtScore).join("–")}<br>` : `AA composite ${r.aa.toFixed(3)}<br>`) +
             `Value: <b>${fmtSigned(r.sae)}</b> • Rank #${r.rank}<br>` +
-            `Cost: <b>${fmtCost(r.eff_cost)}</b>` +
+            `Cost/task: <b>${fmtCost(r.eff_cost)}</b>` +
             (isSub ? ` (API ${fmtCost(r.api_cost)} / ${r.mult.toFixed(1)}x)` : "") +
             (r.pareto ? "<br><b>★ Pareto efficient</b>" : "")
           ),
@@ -736,10 +786,17 @@
         });
       }
 
-      // Fit the scale to the scores. The line can run off the top at high costs.
+      // Spell out sub-dollar ticks. Log-axis minor labels otherwise read "2" and "5".
+      const ticks = [];
+      const factors = chart.clientWidth < 520 ? [1] : [1, 2, 5];
+      for (let p = Math.floor(Math.log10(gridX[0])); p <= Math.ceil(Math.log10(gridX.at(-1))); p++) {
+        for (const f of factors) ticks.push(f * 10 ** p);
+      }
+      if (!ticks.some(x => x >= gridX[0] && x <= gridX.at(-1))) ticks.push(rows[0].eff_cost);
       Plotly.newPlot("chart", traces, {
-        xaxis: { type: "log", title: costTitle(isSub), gridcolor: "#e2e8f0", tickprefix: "$" },
-        yaxis: { title: "Score (1.0 = average setting)", gridcolor: "#e2e8f0", range: [0, 1.45] },
+        xaxis: { type: "log", title: costTitle(isSub), gridcolor: "#e2e8f0", tickvals: ticks,
+          ticktext: ticks.map(t => "$" + Number(t.toPrecision(4))) },
+        yaxis: { title: "Agent Arena Index", gridcolor: "#e2e8f0", range: [1040, 1460] },
         margin: { l: 64, r: 24, t: 20, b: 56 },
         legend: { orientation: "h", y: -0.18, x: 0, font: { size: 11 } },
         hovermode: "closest",
@@ -767,6 +824,9 @@
           cmp = effortRank(a.effort) - effortRank(b.effort);
           if (cmp !== 0) return cmp;
           return a.rank - b.rank;
+        case "source":
+          cmp = a.source.localeCompare(b.source);
+          break;
         case "provider":
           cmp = a.provider.localeCompare(b.provider, undefined, { sensitivity: "base" });
           break;
@@ -821,7 +881,7 @@
     }
 
     function fmtSigned(v) {
-      return (v >= 0 ? "+" : "") + v.toFixed(3);
+      return (v >= 0 ? "+" : "") + v.toFixed(1);
     }
 
     function phoneEntry(r) {
@@ -837,14 +897,18 @@
             <span class="entry-value ${r.sae >= 0 ? "pos" : "neg"}">${fmtSigned(r.sae)}</span>
             <span class="entry-meta">
               <span><b>${effort}</b><i>·</i>${fmtCost(r.eff_cost)}</span>
-              <span class="entry-score">Score <b>${r.score.toFixed(3)}</b></span>
+              <span class="entry-score">Arena${measured(r) ? "" : " est."} <b>${fmtScore(r.score)}${r.preliminary ? "†" : ""}</b></span>
             </span>
             <svg class="entry-arrow" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="m5 9 7 7 7-7"/>
             </svg>
           </summary>
           <dl>
-            <dt>Fitted score</dt><dd>${r.expected.toFixed(3)}</dd>
+            <dt>Arena source</dt><dd>${origin(r)}</dd>
+            ${r.ci ? `<dt>95% interval</dt><dd>${r.ci.map(fmtScore).join("–")}</dd>` : ""}
+            <dt>API cost source</dt><dd>${r.cost_source}</dd>
+            <dt>AA composite</dt><dd>${r.aa.toFixed(3)}</dd>
+            <dt>Fitted score</dt><dd>${fmtScore(r.expected)}</dd>
             <dt>Pareto efficient</dt><dd>${r.pareto ? "Yes" : "No"}</dd>
             <dt>Provider</dt><dd>${r.provider}</dd>
           </dl>
@@ -871,7 +935,7 @@
 
       if (!sorted.length) {
         document.getElementById("tableBody").innerHTML =
-          '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching settings</td></tr>';
+          '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching settings</td></tr>';
         return;
       }
 
@@ -885,8 +949,9 @@
             <td class="num">${fmtCost(r.eff_cost)}</td>
             <td class="num ${r.sae >= 0 ? "pos" : "neg"}">${fmtSigned(r.sae)}</td>
             <td>${parCell}</td>
-            <td class="num">${r.score.toFixed(3)}</td>
-            <td class="num">${r.expected.toFixed(3)}</td>
+            <td class="num">${fmtScore(r.score)}</td>
+            <td class="num">${fmtScore(r.expected)}</td>
+            <td class="source ${measured(r) ? "measured" : ""}" title="API cost · ${r.cost_source} · AA composite ${r.aa.toFixed(3)}">${origin(r)}</td>
             <td>${r.provider}</td>
           </tr>
         `;
@@ -912,6 +977,16 @@
       });
     });
 
+    function updateMeasurementFilter() {
+      if (location.protocol.startsWith("http")) {
+        const url = new URL(location.href);
+        if (measurementFilter.checked) url.searchParams.set("measured", "1");
+        else url.searchParams.delete("measured");
+        history.replaceState(null, "", url);
+      }
+      recompute();
+    }
+    measurementFilter.addEventListener("change", updateMeasurementFilter);
     document.getElementById("paretoOnly").addEventListener("change", renderTable);
     document.querySelectorAll(".prov-chk").forEach(chk => chk.addEventListener("change", recompute));
     document.getElementById("searchBox").addEventListener("input", renderTable);
@@ -934,6 +1009,7 @@
     });
 
     document.getElementById("resetBtn").addEventListener("click", () => {
+      measurementFilter.checked = false;
       document.getElementById("paretoOnly").checked = false;
       document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
       document.getElementById("searchBox").value = "";
@@ -944,7 +1020,7 @@
       } else {
         setSliders(TIER_PRESETS.sub100);
       }
-      recompute();
+      updateMeasurementFilter();
     });
 
     recompute();

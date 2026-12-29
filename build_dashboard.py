@@ -11,8 +11,8 @@ from analyze import (
     GROUP_COLORS,
     PROVIDER_COLORS,
     RESULTS_DATE,
-    load_benchmarks,
     load_dataset,
+    measured_only,
     rank_efforts,
     rank_settings,
 )
@@ -58,9 +58,9 @@ def effort_table(df: pd.DataFrame) -> tuple[str, str]:
             if effort not in values:
                 cells.append('<td class="num muted">—</td>')
             elif effort == group.Effort.iloc[0]:
-                cells.append(f'<td class="num"><b class="badge b-par">{values[effort]:+.3f}</b></td>')
+                cells.append(f'<td class="num"><b class="badge b-par">{values[effort]:+.1f}</b></td>')
             else:
-                cells.append(f'<td class="num">{values[effort]:+.3f}</td>')
+                cells.append(f'<td class="num">{values[effort]:+.1f}</td>')
         rows.append(f'            <tr data-model="{model}"><th scope="row">{model}</th>{"".join(cells)}</tr>')
     return head, "\n".join(rows)
 
@@ -68,9 +68,9 @@ def effort_table(df: pd.DataFrame) -> tuple[str, str]:
 def main() -> None:
     OUT_HTML.parent.mkdir(parents=True, exist_ok=True)
     df = load_dataset()
-    n_benchmarks = load_benchmarks()[0].shape[1]
-    y_min = min(0.0, float(np.floor(df["Score"].min() * 10) / 10))
-    y_max = float(np.ceil(df["Score"].max() * 10) / 10) + 0.05
+    n_measured = len(measured_only(df))
+    y_min = float(np.floor(df.Score.min() / 50) * 50 - 10)
+    y_max = float(np.ceil(df.Score.max() / 50) * 50 + 10)
     sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
     presets = {f"sub{tier}": {} for tier in TIERS}
     families = {}
@@ -95,6 +95,11 @@ def main() -> None:
                 "effort": str(r["Effort"]),
                 "api_cost": float(r["Cost"]),
                 "score": float(r["Score"]),
+                "source": r.Source,
+                "cost_source": r["Cost Source"],
+                "preliminary": bool(r.Preliminary),
+                "ci": [int(r["CI Low"]), int(r["CI High"])] if pd.notna(r["CI Low"]) else None,
+                "aa": float(r["AA Composite"]),
             }
         )
 
@@ -163,7 +168,7 @@ def main() -> None:
       gap: 0.75rem;
     }}
     header h1 {{ margin: 0; font-size: 1.35rem; letter-spacing: -0.02em; }}
-    header p {{ margin: 0.2rem 0 0; color: #94a3b8; font-size: 0.9rem; }}
+    header p {{ margin: 0.2rem 0 0; color: #cbd5e1; font-size: 0.9rem; max-width: 96ch; }}
     header a {{
       color: #5eead4;
       text-decoration: none;
@@ -221,6 +226,12 @@ def main() -> None:
     .reset-btn:hover {{ background: #f1f5f9; border-color: #94a3b8; color: #0f172a; }}
     .toggles {{ display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; font-size: 0.86rem; }}
     .toggles label {{ display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }}
+    .toggles input {{ margin: 0; accent-color: var(--accent); }}
+    .toggles .direct {{ color: var(--accent); font-weight: 650; min-height: 32px; }}
+    .legend-note {{ color: #475569; font-size: .82rem; margin: .35rem 0 0; }}
+    .legend-note b {{ color: #0f172a; }}
+    .source {{ font-size: .78rem; font-weight: 550; color: #475569; }}
+    .source.measured {{ color: #0f766e; font-weight: 650; }}
     .sliders-grid {{
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -254,6 +265,19 @@ def main() -> None:
     .kpi .k-val {{ font-size: 1.22rem; font-weight: 700; margin-top: 0.2rem; color: var(--text); }}
     .kpi .k-sub {{ font-size: 0.8rem; color: var(--muted); margin-top: 0.12rem; }}
     #chart {{ width: 100%; height: 575px; }}
+    @media (max-width: 720px) {{
+      header {{ padding: 1rem; }}
+      header a {{ margin: 0 1rem 0 0; }}
+      .btn-group {{ display: grid; grid-template-columns: 1fr 1fr; width: 100%; }}
+      .mode-btn {{ min-height: 42px; padding-inline: .3rem; }}
+      .toggles {{ gap: .4rem .9rem; justify-content: space-between; }}
+      .toggles label {{ min-height: 34px; }}
+      #chart {{ height: 420px; }}
+      .kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }}
+      .kpi {{ padding: .7rem; }}
+      .kpi .k-label {{ font-size: .68rem; }}
+      .kpi .k-val {{ font-size: 1rem; }}
+    }}
     .table-head {{
       display: flex;
       flex-wrap: wrap;
@@ -480,7 +504,8 @@ def main() -> None:
     <div class="wrap">
       <div>
         <h1>Tokenomics · Model value explorer</h1>
-        <p>{n_total} settings scored on {n_benchmarks} <a href="https://artificialanalysis.ai/evaluations" target="_blank">Artificial Analysis</a> benchmarks, from models less than {AGE_LIMIT_MONTHS} months old on {results_date}. A setting is left out if a cheaper one scores at least as well on every benchmark. A score of 1.0 is the average setting. Benchmarks that cost more to run carry more weight, so scores differ from the Artificial Analysis Intelligence Index.</p>
+        <p><a href="https://arena.ai/leaderboard/agent" target="_blank">Agent Arena Index</a> · {results_date} · {n_measured} measured settings and {n_total - n_measured} estimates across {df.Model.nunique()} models under {AGE_LIMIT_MONTHS} months old.</p>
+        <p>We use our nine-benchmark <a href="https://artificialanalysis.ai/evaluations" target="_blank">Artificial Analysis</a> composite to estimate missing efforts from the same model.</p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -493,7 +518,7 @@ def main() -> None:
     <section class="card">
       <div class="mode-bar">
         <div class="btn-group" id="modeButtons">
-          <button class="mode-btn active" data-mode="api">API Pricing (All {n_total})</button>
+          <button class="mode-btn active" data-mode="api">API pricing</button>
           <button class="mode-btn" data-mode="sub20">Sub: $20/mo</button>
           <button class="mode-btn" data-mode="sub100">Sub: $100/mo</button>
           <button class="mode-btn" data-mode="sub200">Sub: $200/mo</button>
@@ -501,6 +526,7 @@ def main() -> None:
         <div class="toggles">
 {provider_html}
           <label id="otherProvWrap"><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
+          <label class="direct"><input type="checkbox" id="measuredOnly" /> Measured only</label>
           <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
         </div>
       </div>
@@ -517,7 +543,7 @@ def main() -> None:
         <div class="k-sub" id="kpiTopSub">—</div>
       </div>
       <div class="kpi">
-        <div class="k-label">Highest score</div>
+        <div class="k-label">Highest Arena score</div>
         <div class="k-val" id="kpiScore">—</div>
         <div class="k-sub" id="kpiScoreSub">—</div>
       </div>
@@ -535,6 +561,7 @@ def main() -> None:
 
     <section class="card">
       <div id="chart"></div>
+      <p class="legend-note"><b>◆ Measured</b> by Arena &nbsp; · &nbsp; <b>● Estimated</b> from another effort &nbsp; · &nbsp; <b>†</b> Uses preliminary Arena data. The fitted line updates with provider and measurement filters.</p>
     </section>
 
     <section class="card ranking-panel">
@@ -558,7 +585,7 @@ def main() -> None:
           <input type="search" aria-label="Search settings" id="searchBox" placeholder="Model, provider or effort" />
         </div>
       </div>
-      <p id="rankingHelp" class="table-sub">Cost is the total to run every benchmark once, divided by the plan’s subsidy in the subscription views. Value is the score minus the fitted score at that cost. A setting is Pareto efficient if no alternative costs less for equal or better quality, or scores higher for the same price. Search and the Pareto filter keep the original ranks.</p>
+      <p id="rankingHelp" class="table-sub">Value is the number of Arena points above or below the fitted line at the median cost per task. Plan views divide that cost by the subsidy. A Pareto setting offers the highest score at its price with no cheaper match. Search and Pareto only preserve the ranks. Measured only refits the line using direct Arena results.</p>
       <div class="phone-sort">
         <select id="phoneSort" aria-label="Sort by"></select>
         <button type="button" id="reverseSort" aria-label="Reverse sort order">
@@ -575,11 +602,12 @@ def main() -> None:
               <th class="num sortable" data-sort="rank" tabindex="0" aria-sort="ascending">Rank<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="model" tabindex="0" aria-sort="none">Model<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="effort" tabindex="0" aria-sort="none">Effort<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="eff_cost" tabindex="0" aria-sort="none">Cost<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="eff_cost" tabindex="0" aria-sort="none">$/task<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="sae" tabindex="0" aria-sort="none">Value<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="pareto" tabindex="0" aria-sort="none">Pareto<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Score<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="expected" tabindex="0" aria-sort="none">Fitted Score<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Arena<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="expected" tabindex="0" aria-sort="none">Fitted<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="source" tabindex="0" aria-sort="none">Source<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="provider" tabindex="0" aria-sort="none">Provider<span class="sort-ind" aria-hidden="true"></span></th>
             </tr>
           </thead>
@@ -588,9 +616,9 @@ def main() -> None:
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" id="effortPanel">
       <h3 style="margin:0;font-size:1.05rem;">Best effort for each model</h3>
-      <p class="table-sub" style="margin-bottom:0;">If you’ve already picked a model, this shows which effort gives the best score for its cost. Each row fits a line to that model’s settings alone and shows how far each score sits above or below it, with the best highlighted. A dash marks an effort that wasn’t tested or that a cheaper setting beats on every benchmark. Compare numbers within a row, not between models. The value ranking above compares all models at once, so it can favor a different effort. Subscription prices don’t change these numbers, because a plan’s subsidy applies to all of a model’s efforts equally.</p>
+      <p class="table-sub" style="margin-bottom:0;">Each row compares a model’s measured and estimated efforts with its own fitted line. The highlighted effort scores the most Arena points above that line. A dash means no data. A plan’s subsidy applies equally to all of a model’s efforts, so the results stay the same across prices.</p>
       <div class="effort-wrap">
         <table>
           <thead><tr><th>Model</th>{effort_head}</tr></thead>
@@ -613,6 +641,7 @@ def main() -> None:
       rank: "asc",
       model: "asc",
       provider: "asc",
+      source: "asc",
       effort: "desc",
       eff_cost: "asc",
       score: "desc",
@@ -675,6 +704,12 @@ def main() -> None:
       return {{ predict: c => ols.a + ols.b * Math.log(c) }};
     }}
 
+    const measurementFilter = document.getElementById("measuredOnly");
+    measurementFilter.checked = new URLSearchParams(location.search).get("measured") === "1";
+    const measured = r => r.source === "Measured" && r.cost_source === "Measured";
+    const origin = r => r.source + (r.preliminary ? " †" : "");
+    const fmtScore = x => x.toLocaleString("en-US", {{ maximumFractionDigits: 1 }});
+
     function recompute() {{
       const activeProvs = new Set(
         Array.from(document.querySelectorAll(".prov-chk:checked")).map(c => c.value)
@@ -684,6 +719,7 @@ def main() -> None:
       const subs = getSliderSubs();
       let rows = RAW_DATA.filter(r => {{
         if (!activeProvs.has(r.pgrp)) return false;
+        if (measurementFilter.checked && !measured(r)) return false;
         if (isSub && r.pgrp === "Other") return false;
         return true;
       }}).map(r => {{
@@ -691,6 +727,8 @@ def main() -> None:
         return {{ ...r, eff_cost: r.api_cost / mult, mult }};
       }});
 
+      // No model in this snapshot has the three measured efforts needed for a fit.
+      document.getElementById("effortPanel").classList.toggle("hidden", measurementFilter.checked || !rows.length);
       const shownModels = new Set(rows.map(r => r.model));
       document.querySelectorAll("#effortBody tr").forEach(tr => {{
         tr.classList.toggle("hidden", !shownModels.has(tr.dataset.model));
@@ -706,9 +744,9 @@ def main() -> None:
         document.getElementById("kpiCountSub").textContent = "—";
         document.getElementById("kpiProv").textContent = "—";
         document.getElementById("kpiProvSub").textContent = "—";
-        Plotly.newPlot("chart", [], {{
+        if (window.Plotly) Plotly.newPlot("chart", [], {{
           xaxis: {{ type: "log", title: costTitle(isSub), gridcolor: "#e2e8f0", tickprefix: "$" }},
-          yaxis: {{ title: "Score (1.0 = average setting)", gridcolor: "#e2e8f0", range: [{y_min:g}, {y_max:g}] }},
+          yaxis: {{ title: "Agent Arena Index", gridcolor: "#e2e8f0", range: [{y_min:g}, {y_max:g}] }},
           margin: {{ l: 64, r: 24, t: 20, b: 56 }},
           paper_bgcolor: "#ffffff",
           plot_bgcolor: "#ffffff",
@@ -743,10 +781,10 @@ def main() -> None:
       if (rows.length > 0) {{
         const top = rows[0];
         document.getElementById("kpiTopModel").textContent = `${{top.model}} (${{top.effort}})`;
-        document.getElementById("kpiTopSub").textContent = `${{fmtSigned(top.sae)}} vs. fitted line • ${{fmtCost(top.eff_cost)}}`;
+        document.getElementById("kpiTopSub").textContent = `${{fmtSigned(top.sae)}} points · ${{fmtCost(top.eff_cost)}} · ${{origin(top)}}`;
         const best = paretoRows[paretoRows.length - 1];
-        document.getElementById("kpiScore").textContent = best.score.toFixed(3);
-        document.getElementById("kpiScoreSub").textContent = `${{best.model}} (${{best.effort}}) • ${{fmtCost(best.eff_cost)}}`;
+        document.getElementById("kpiScore").textContent = fmtScore(best.score);
+        document.getElementById("kpiScoreSub").textContent = `${{best.model}} (${{best.effort}}) · ${{fmtCost(best.eff_cost)}} · ${{origin(best)}}`;
         document.getElementById("kpiPareto").textContent = `${{efficient.length}} of ${{rows.length}}`;
         document.getElementById("kpiCountSub").textContent = "No cheaper setting scores as high";
 
@@ -767,16 +805,22 @@ def main() -> None:
     }}
 
     function fmtCost(c) {{
-      return "$" + c.toLocaleString("en-US", {{ minimumFractionDigits: 2, maximumFractionDigits: 2 }});
+      return "$" + c.toLocaleString("en-US", {{ minimumFractionDigits: 2, maximumFractionDigits: c < 0.10 ? 4 : c < 1 ? 3 : 2 }});
     }}
 
     function costTitle(isSub) {{
       return isSub
-        ? "Effective cost to run every benchmark (USD, log scale)"
-        : "Cost to run every benchmark (USD, log scale)";
+        ? "Effective cost per task (USD, log scale)"
+        : "Median cost per task (USD, log scale)";
     }}
 
     function renderPlot(rows, paretoRows, gridX, gridY, isSub) {{
+      const chart = document.getElementById("chart");
+      if (!window.Plotly) {{
+        chart.textContent = "Chart unavailable. The value ranking below includes all results.";
+        chart.style.height = "auto";
+        return;
+      }}
       const traces = [
         {{
           x: gridX,
@@ -805,12 +849,13 @@ def main() -> None:
           mode: "markers",
           type: "scatter",
           name: pgrp,
-          marker: {{ size: 10, color: COLORS[pgrp], line: {{ color: "#ffffff", width: 1.2 }} }},
+          marker: {{ size: 10, symbol: sub.map(r => measured(r) ? "diamond" : "circle"), color: COLORS[pgrp], line: {{ color: "#ffffff", width: 1.2 }} }},
           text: sub.map(r =>
             `<b>${{r.model}} (${{r.effort}})</b><br>` +
-            `Score: <b>${{r.score.toFixed(3)}}</b> (fitted ${{r.expected.toFixed(3)}})<br>` +
+            `Arena <b>${{fmtScore(r.score)}}</b> · ${{origin(r)}}<br>` +
+            (r.ci ? `95% CI ${{r.ci.map(fmtScore).join("–")}}<br>` : `AA composite ${{r.aa.toFixed(3)}}<br>`) +
             `Value: <b>${{fmtSigned(r.sae)}}</b> • Rank #${{r.rank}}<br>` +
-            `Cost: <b>${{fmtCost(r.eff_cost)}}</b>` +
+            `Cost/task: <b>${{fmtCost(r.eff_cost)}}</b>` +
             (isSub ? ` (API ${{fmtCost(r.api_cost)}} / ${{r.mult.toFixed(1)}}x)` : "") +
             (r.pareto ? "<br><b>★ Pareto efficient</b>" : "")
           ),
@@ -818,10 +863,17 @@ def main() -> None:
         }});
       }}
 
-      // Fit the scale to the scores. The line can run off the top at high costs.
+      // Spell out sub-dollar ticks. Log-axis minor labels otherwise read "2" and "5".
+      const ticks = [];
+      const factors = chart.clientWidth < 520 ? [1] : [1, 2, 5];
+      for (let p = Math.floor(Math.log10(gridX[0])); p <= Math.ceil(Math.log10(gridX.at(-1))); p++) {{
+        for (const f of factors) ticks.push(f * 10 ** p);
+      }}
+      if (!ticks.some(x => x >= gridX[0] && x <= gridX.at(-1))) ticks.push(rows[0].eff_cost);
       Plotly.newPlot("chart", traces, {{
-        xaxis: {{ type: "log", title: costTitle(isSub), gridcolor: "#e2e8f0", tickprefix: "$" }},
-        yaxis: {{ title: "Score (1.0 = average setting)", gridcolor: "#e2e8f0", range: [{y_min:g}, {y_max:g}] }},
+        xaxis: {{ type: "log", title: costTitle(isSub), gridcolor: "#e2e8f0", tickvals: ticks,
+          ticktext: ticks.map(t => "$" + Number(t.toPrecision(4))) }},
+        yaxis: {{ title: "Agent Arena Index", gridcolor: "#e2e8f0", range: [{y_min:g}, {y_max:g}] }},
         margin: {{ l: 64, r: 24, t: 20, b: 56 }},
         legend: {{ orientation: "h", y: -0.18, x: 0, font: {{ size: 11 }} }},
         hovermode: "closest",
@@ -849,6 +901,9 @@ def main() -> None:
           cmp = effortRank(a.effort) - effortRank(b.effort);
           if (cmp !== 0) return cmp;
           return a.rank - b.rank;
+        case "source":
+          cmp = a.source.localeCompare(b.source);
+          break;
         case "provider":
           cmp = a.provider.localeCompare(b.provider, undefined, {{ sensitivity: "base" }});
           break;
@@ -903,7 +958,7 @@ def main() -> None:
     }}
 
     function fmtSigned(v) {{
-      return (v >= 0 ? "+" : "") + v.toFixed(3);
+      return (v >= 0 ? "+" : "") + v.toFixed(1);
     }}
 
     function phoneEntry(r) {{
@@ -919,14 +974,18 @@ def main() -> None:
             <span class="entry-value ${{r.sae >= 0 ? "pos" : "neg"}}">${{fmtSigned(r.sae)}}</span>
             <span class="entry-meta">
               <span><b>${{effort}}</b><i>·</i>${{fmtCost(r.eff_cost)}}</span>
-              <span class="entry-score">Score <b>${{r.score.toFixed(3)}}</b></span>
+              <span class="entry-score">Arena${{measured(r) ? "" : " est."}} <b>${{fmtScore(r.score)}}${{r.preliminary ? "†" : ""}}</b></span>
             </span>
             <svg class="entry-arrow" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="m5 9 7 7 7-7"/>
             </svg>
           </summary>
           <dl>
-            <dt>Fitted score</dt><dd>${{r.expected.toFixed(3)}}</dd>
+            <dt>Arena source</dt><dd>${{origin(r)}}</dd>
+            ${{r.ci ? `<dt>95% interval</dt><dd>${{r.ci.map(fmtScore).join("–")}}</dd>` : ""}}
+            <dt>API cost source</dt><dd>${{r.cost_source}}</dd>
+            <dt>AA composite</dt><dd>${{r.aa.toFixed(3)}}</dd>
+            <dt>Fitted score</dt><dd>${{fmtScore(r.expected)}}</dd>
             <dt>Pareto efficient</dt><dd>${{r.pareto ? "Yes" : "No"}}</dd>
             <dt>Provider</dt><dd>${{r.provider}}</dd>
           </dl>
@@ -953,7 +1012,7 @@ def main() -> None:
 
       if (!sorted.length) {{
         document.getElementById("tableBody").innerHTML =
-          '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching settings</td></tr>';
+          '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching settings</td></tr>';
         return;
       }}
 
@@ -967,8 +1026,9 @@ def main() -> None:
             <td class="num">${{fmtCost(r.eff_cost)}}</td>
             <td class="num ${{r.sae >= 0 ? "pos" : "neg"}}">${{fmtSigned(r.sae)}}</td>
             <td>${{parCell}}</td>
-            <td class="num">${{r.score.toFixed(3)}}</td>
-            <td class="num">${{r.expected.toFixed(3)}}</td>
+            <td class="num">${{fmtScore(r.score)}}</td>
+            <td class="num">${{fmtScore(r.expected)}}</td>
+            <td class="source ${{measured(r) ? "measured" : ""}}" title="API cost · ${{r.cost_source}} · AA composite ${{r.aa.toFixed(3)}}">${{origin(r)}}</td>
             <td>${{r.provider}}</td>
           </tr>
         `;
@@ -994,6 +1054,16 @@ def main() -> None:
       }});
     }});
 
+    function updateMeasurementFilter() {{
+      if (location.protocol.startsWith("http")) {{
+        const url = new URL(location.href);
+        if (measurementFilter.checked) url.searchParams.set("measured", "1");
+        else url.searchParams.delete("measured");
+        history.replaceState(null, "", url);
+      }}
+      recompute();
+    }}
+    measurementFilter.addEventListener("change", updateMeasurementFilter);
     document.getElementById("paretoOnly").addEventListener("change", renderTable);
     document.querySelectorAll(".prov-chk").forEach(chk => chk.addEventListener("change", recompute));
     document.getElementById("searchBox").addEventListener("input", renderTable);
@@ -1016,6 +1086,7 @@ def main() -> None:
     }});
 
     document.getElementById("resetBtn").addEventListener("click", () => {{
+      measurementFilter.checked = false;
       document.getElementById("paretoOnly").checked = false;
       document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
       document.getElementById("searchBox").value = "";
@@ -1026,7 +1097,7 @@ def main() -> None:
       }} else {{
         setSliders(TIER_PRESETS.sub100);
       }}
-      recompute();
+      updateMeasurementFilter();
     }});
 
     recompute();

@@ -8,6 +8,7 @@ import pandas as pd
 from matplotlib.ticker import MaxNLocator
 
 from analyze import (
+    API_RANKING_PATH,
     OUTPUT_DIR,
     PROVIDER_COLORS,
     best_value_ranges,
@@ -19,7 +20,6 @@ from analyze import (
 from frontier import FrontierFit, fit_akaike_frontier, fit_saturating, fit_semilog
 
 ROOT = Path(__file__).resolve().parent
-API_RANKING_PATH = ROOT / "outputs" / "aa_score_vs_cost_ranking.xlsx"
 SUBSIDY_PATH = ROOT / "data" / "subscription_subsidies.xlsx"
 
 
@@ -60,15 +60,18 @@ def save_tier_comparison_chart(tier_dfs: dict[str, pd.DataFrame], out_path: Path
         y_pos = np.arange(len(top10))
         bar_cols = [PROVIDER_COLORS[p] for p in top10["Provider"]]
         vals = top10["Sub_SAE"].values
-        labels = [f"{r['Model']} ({r['Effort']}) [{r['Subsidy_Multiplier']:g}x]" for _, r in top10.iterrows()]
+        labels = [
+            f"{r.Model} ({r.Effort}) [{r.Subsidy_Multiplier:g}x]" + (" ◆" if r.Source == "Measured" else "")
+            for _, r in top10.iterrows()
+        ]
         bars = ax.barh(y_pos, vals, color=bar_cols, height=0.66, alpha=0.88)
-        ax.bar_label(bars, labels=[f"{v:+.3f}" for v in vals], padding=4, fontsize=8.0, fontweight="bold")
+        ax.bar_label(bars, labels=[f"{v:+.1f}" for v in vals], padding=4, fontsize=8.0, fontweight="bold")
         ax.axvline(0, color="#1E293B", linewidth=1.0)
         ax.set_yticks(y_pos)
         ax.set_yticklabels(labels, fontsize=8.1)
         pad = max(np.ptp(np.append(vals, 0)) * 0.26, 0.01)
         ax.set_xlim(min(0, vals.min()) - (pad if vals.min() < 0 else 0), max(0, vals.max()) + pad)
-        ax.set_xlabel("Score vs. fitted frontier", fontsize=9.6, fontweight="bold")
+        ax.set_xlabel("Arena points vs. fitted frontier", fontsize=9.6, fontweight="bold")
         ax.set_title(
             f"{tier_name}\n({plan_subtitles[tier_name]})",
             fontsize=10.0,
@@ -90,7 +93,7 @@ def save_tier_comparison_chart(tier_dfs: dict[str, pd.DataFrame], out_path: Path
         bbox_to_anchor=(0.5, -0.06),
     )
     fig.suptitle(
-        "Top 10 settings by value at each subscription tier",
+        "Top 10 settings by subscription value   •   ◆ Measured by Arena",
         fontsize=12.8,
         fontweight="bold",
         y=1.02,
@@ -100,14 +103,21 @@ def save_tier_comparison_chart(tier_dfs: dict[str, pd.DataFrame], out_path: Path
     plt.close(fig)
 
 
-def main() -> None:
-    # The API workbook stores full precision. Only Excel number formats round for display.
-    api = pd.read_excel(API_RANKING_PATH, sheet_name="Ranking")
+def load_api(sheet: str) -> pd.DataFrame:
+    """Keep the API comparison in the same population as the subscription ranking."""
+    api = pd.read_excel(API_RANKING_PATH, sheet_name=sheet)
     df = api.loc[api.Provider.isin(PROVIDER_COLORS)].copy()
     df["PGrp"] = df.Provider
     df["API_Rank"] = df["Score Above Expected"].rank(method="first", ascending=False).astype(int)
+    return df
+
+
+def main() -> None:
+    df = load_api("Ranking")
+    measured = load_api("Measured Only")
     rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
     tiers = {tier: fit_tier(df, rules, tier) for tier in TIERS}
+    direct = {tier: fit_tier(measured, rules, tier)[0] for tier in TIERS}
     for tier, (ranked, fit) in tiers.items():
         print(f"${tier}/mo • {ranked.Sub_Pareto.sum()} efficient settings • {fit.name}: {fit.equation}")
         used, levelling, average = (
@@ -118,7 +128,9 @@ def main() -> None:
             f"Typical miss: {fit.rmse:.4f} on fitted settings, {used:.4f} on unseen models "
             f"(unseen: Saturating {levelling:.4f}, average of four curves {average:.4f})"
         )
-        print(f"The line charges {fit.params[1] * np.log(2):.3f} for each doubling of cost. Best value by charge:")
+        print(
+            f"The line charges {fit.params[1] * np.log(2):.3f} for each doubling of cost. Best value by charge:"
+        )
         print(best_value_ranges(ranked, subscription=True).round(3).to_string(index=False))
         print(
             ranked[["Sub_Rank", "Model", "Effort", "Sub_Cost", "Sub_SAE", "Sub_Pareto"]]
@@ -128,7 +140,9 @@ def main() -> None:
         )
 
     main_tier, main_fit = tiers[100]
-    comparison = main_tier[["Model", "Effort", "Provider", "Score", "Cost"]]
+    comparison = main_tier[
+        ["Model", "Effort", "Provider", "Score", "Cost", "Source", "Cost Source", "Preliminary"]
+    ]
     for tier, (ranked, _) in tiers.items():
         fields = ranked[["Model", "Effort", "Sub_Rank", "Sub_SAE", "Sub_Pareto"]].rename(
             columns={"Sub_Rank": f"Rank_{tier}", "Sub_SAE": f"SAE_{tier}", "Sub_Pareto": f"Pareto_{tier}"}
@@ -156,6 +170,9 @@ def main() -> None:
         "Sub_Expected_Score",
         "Sub_SAE",
         "Sub_Pareto",
+        "Source",
+        "Cost Source",
+        "Preliminary",
         "Provider",
         "Cost",
         "Subsidy_Multiplier",
@@ -171,6 +188,7 @@ def main() -> None:
             "Tier Comparison": comparison,
             "Ranking 20": tiers[20][0][cols],
             "Ranking 200": tiers[200][0][cols],
+            **{f"Measured Only {tier}": direct[tier][cols] for tier in TIERS},
             "Provider Summary": providers,
             "Subsidy Multipliers": rules[rules.Model_Prefix.isin(prefixes)],
         },

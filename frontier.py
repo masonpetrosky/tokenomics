@@ -5,17 +5,14 @@ Rankings use one curve at every price, a straight line in log cost:
 
   a + b * ln(C)         (Semi-Log)
 
-It charges the same amount of score, b * ln(2), for each doubling of cost. It has two
-parameters, which is about as many as 9 to 15 efficient settings from three to five
-models can support.
+It charges the same amount of score, b * ln(2), for each doubling of cost. The same two parameters
+are refitted for each price and for the measured-only comparison.
 
 The other curves are kept only as comparisons. The first levels off:
 
   L * C / (C + h)       (Saturating)
 
-It starts at zero and passes half of the ceiling L at cost h. It follows subscription
-prices more closely than the line, but it charges almost nothing for cost once it has
-levelled off, so it flatters very expensive settings.
+It starts at zero and passes half of the ceiling L at cost h.
 
 The second is an average of four curves. It evaluates four strictly increasing families
 by global least squares and combines them using small-sample corrected Akaike weights
@@ -29,13 +26,7 @@ by global least squares and combines them using small-sample corrected Akaike we
   4. S-curve (k_reg = 4):        a + b / (1 + (h / C)^g),       b > 0, g in [0.3, 6.0]
      - rises from a floor a to a ceiling a + b, passing halfway at cost h
 
-Benchmark scores level off at both ends, which the first three families cannot do.
-Each family is strictly increasing in C and Akaike weights are nonnegative and sum
-to 1, so the averaged curve is strictly increasing too. Averaging also avoids
-brittle hard switching when delta-AICc < 2.
-
-The S-curve takes most of that weight. It follows its own points too closely, and its miss
-on unseen models is about 3 to 4 times its miss on them.
+The alternative curves are diagnostic only.
 """
 
 from collections.abc import Callable

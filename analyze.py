@@ -1,4 +1,4 @@
-"""Score each setting on the Artificial Analysis benchmarks and rank it against the API frontier."""
+"""Rank recent settings by Agent Arena points above the API cost frontier."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -11,6 +11,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from sklearn.model_selection import KFold
 
+from arena import calibrate, check_extrapolation, read_measurements, scale_efforts
 from frontier import (
     AkaikeFrontier,
     FrontierFit,
@@ -29,11 +30,10 @@ DATA_PATH = ROOT / "data" / "Artificial Analysis Benchmark by Benchmark.xlsx"
 RELEASES_PATH = ROOT / "data" / "model_releases.csv"
 OUTPUT_DIR = ROOT / "outputs"
 
-# Only recent models are ranked, and only their settings that aren't dominated (see
-# dominated_settings). Ages are measured on the date of the newest results in the workbook, not on
-# the day of the build, so rebuilding later from the same data changes nothing.
-RESULTS_DATE = pd.Timestamp("2026-12-23")
+# Anchor the age limit to the snapshot so rebuilding later changes nothing.
+RESULTS_DATE = pd.Timestamp("2026-12-28")
 AGE_LIMIT_MONTHS = 3
+API_RANKING_PATH = OUTPUT_DIR / "arena_score_vs_cost_ranking.xlsx"
 
 SETTING_PATTERN = r"^(?P<Model>.+) \((?P<Effort>[^()]+)\)$"
 
@@ -63,7 +63,8 @@ def within_age_limit(models: pd.Series, as_of: pd.Timestamp = RESULTS_DATE) -> p
     undated = sorted(set(models) - set(released.index))
     if undated:
         raise ValueError(f"{RELEASES_PATH.name} needs a release date for {', '.join(undated)}")
-    return models.map(released) > as_of - pd.DateOffset(months=AGE_LIMIT_MONTHS)
+    dates = models.map(released)
+    return (dates > as_of - pd.DateOffset(months=AGE_LIMIT_MONTHS)) & (dates <= as_of)
 
 
 def dominated_settings(scores: pd.DataFrame, costs: pd.DataFrame) -> pd.Series:
@@ -83,8 +84,8 @@ def load_benchmarks(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return raw scores and total run costs, both indexed by 'Model (effort)'.
 
-    Models past the age limit and dominated settings are dropped here, before any average or weight
-    is taken from them.
+    By default return the reference set for the AA averages and weights. Arena coverage
+    uses all recent rows, even those dominated on the AA benchmarks.
     """
     scores, costs = _read_benchmarks(path, "Score"), _read_benchmarks(path, "Total Cost")
     if not (scores.index.equals(costs.index) and scores.columns.equals(costs.columns)):
@@ -104,20 +105,35 @@ def benchmark_weights(costs: pd.DataFrame) -> pd.Series:
     return costs.mean() / costs.mean().sum()
 
 
-def load_dataset(path: Path = DATA_PATH, *, include_all: bool = False) -> pd.DataFrame:
-    """Rebuild the workbook's composite from its raw sheets.
-
-    Each score is divided by that benchmark's average across settings, so 1.0 is
-    the average setting. Cost is the total for running every benchmark once.
-    """
-    scores, costs = load_benchmarks(path, include_all=include_all)
-    composite = (scores / scores.mean()) @ benchmark_weights(costs)
+def effort_features(path: Path = DATA_PATH) -> pd.DataFrame:
+    """Apply the established composite to every recent effort, including the restored rows."""
+    scores, costs = load_benchmarks(path, include_all=True)
     df = scores.index.str.extract(SETTING_PATTERN)
+    recent = within_age_limit(df.Model).to_numpy()
+    scores, costs = scores[recent], costs[recent]
+    df = df[recent].reset_index(drop=True)
+    reference = ~dominated_settings(scores, costs)
+    composite = (scores / scores[reference].mean()) @ benchmark_weights(costs[reference])
     df["Provider"] = df.Model.map(get_provider)
     df["PGrp"] = df.Provider.where(df.Provider.isin(PROVIDER_COLORS), "Other")
-    df["Cost"] = costs.sum(axis=1).to_numpy()
-    df["Score"] = composite.to_numpy()
+    df["AA Cost"] = costs.sum(axis=1).to_numpy()
+    df["AA Composite"] = composite.to_numpy()
     return df
+
+
+def load_dataset() -> pd.DataFrame:
+    features = effort_features()
+    observations = read_measurements(RESULTS_DATE)
+    recent = observations[within_age_limit(observations.Model)]
+    ranked, _ = scale_efforts(features, recent)
+    if len(measured_only(ranked)) != len(recent):
+        raise ValueError("Every recent Arena measurement needs an exact model and effort in the AA workbook")
+    return ranked
+
+
+def measured_only(df: pd.DataFrame) -> pd.DataFrame:
+    """Select direct Arena observations before fitting the measured-only frontier."""
+    return df[(df.Source == "Measured") & (df["Cost Source"] == "Measured")].copy()
 
 
 def get_provider(model_name: str) -> str:
@@ -143,9 +159,8 @@ def rank_settings(
 ) -> tuple[pd.DataFrame, FrontierFit | AkaikeFrontier]:
     """Use the same unrounded costs and scores for membership, fit and value.
 
-    Every price uses a log line, which charges the same amount of score for each doubling of cost.
-    A curve that levels off follows subscription prices more closely, but it nearly stops charging
-    for cost at the expensive end (see Curve fit in README.md).
+    Every price uses a log line, which charges the same number of Arena points for
+    each doubling of cost. Other curves are for diagnostics only.
     """
     df = data.copy()
     if subscription:
@@ -333,7 +348,7 @@ def _label_efficient(ax: plt.Axes, efficient: pd.DataFrame, cost: str, value: st
         label_y = max(y + 9, previous + 11)
         previous = label_y
         ax.annotate(
-            f"{r.Model} ({r.Effort})  {r[value]:+.3f}",
+            f"{r.Model} ({r.Effort})  {r[value]:+.1f}",
             xy=(r[cost], r["Score"]),
             xytext=(-12, label_y - y),
             textcoords="offset points",
@@ -347,9 +362,7 @@ def _label_efficient(ax: plt.Axes, efficient: pd.DataFrame, cost: str, value: st
         )
 
 
-def save_chart(
-    df: pd.DataFrame, fit: FrontierFit, out_path: Path, *, subscription: bool = False
-) -> None:
+def save_chart(df: pd.DataFrame, fit: FrontierFit, out_path: Path, *, subscription: bool = False) -> None:
     """Show the same point frontier and ranking used in the workbook."""
     cost = "Sub_Cost" if subscription else "Cost"
     value = "Sub_SAE" if subscription else "Score Above Expected"
@@ -378,48 +391,58 @@ def save_chart(
         group = df[df["PGrp"] == pgrp]
         if group.empty:
             continue
-        ax1.scatter(
-            group[cost],
-            group["Score"],
-            c=col,
-            s=62,
-            marker="o",
-            edgecolors="white",
-            linewidth=0.8,
-            zorder=4,
-            label=pgrp,
-        )
+        for measured, part in group.groupby(group.Source == "Measured", sort=False):
+            ax1.scatter(
+                part[cost],
+                part["Score"],
+                c=col,
+                s=65,
+                marker="D" if measured else "o",
+                edgecolors="white",
+                linewidth=0.8,
+                zorder=4,
+            )
+        ax1.plot([], [], color=col, linewidth=3, label=pgrp)
+    for marker, name in [("D", "Measured"), ("o", "Estimated")]:
+        ax1.plot([], [], color="#475569", linestyle="none", marker=marker, label=name)
 
     ax1.set_xscale("log")
     # Leave room on the left for the cheapest setting's label.
-    ax1.set_xlim(x_grid[0] / 6, x_grid[-1] * 1.18)
-    ax1.set_ylim(min(0.0, df["Score"].min() - 0.05), df["Score"].max() + 0.15)
-    ax1.xaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: f"${v:,g}"))
+    ax1.set_xlim(x_grid[0] / (x_grid[-1] / x_grid[0]) ** 0.47, x_grid[-1] * 1.12)
+    ax1.set_ylim(df.Score.min() - 35, df.Score.max() + 60)
+    ax1.xaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: f"${v:g}" if v >= x_grid[0] / 3 else ""))
     ax1.set_xlabel(
-        "Effective cost to run every benchmark (USD, log scale)"
+        "Effective cost per task (USD, log scale)"
         if subscription
-        else "Cost to run every benchmark (USD, log scale)",
+        else "Median cost per task (USD, log scale)",
         fontsize=11,
         fontweight="bold",
     )
-    ax1.set_ylabel("Score (1.0 = average setting)", fontsize=11, fontweight="bold")
-    ax1.set_title(f"{label} value • {len(df)} settings", fontsize=11, fontweight="bold", pad=10)
+    ax1.set_ylabel("Agent Arena Index", fontsize=11, fontweight="bold")
+    ax1.set_title(
+        f"{label} value • {len(df)} settings • {RESULTS_DATE:%b %d, %Y}",
+        fontsize=11,
+        fontweight="bold",
+        pad=10,
+    )
     ax1.grid(True, which="major", linestyle=":", alpha=0.55)
     ax1.legend(loc="lower right", fontsize=8.5, framealpha=0.95)
 
     ranked = df.sort_values(value, ascending=False).iloc[::-1]
-    labels = [f"{r.Model} ({r.Effort})" for _, r in ranked.iterrows()]
+    labels = [
+        f"{r.Model} ({r.Effort})" + (" ◆" if r.Source == "Measured" else "") for _, r in ranked.iterrows()
+    ]
     vals = ranked[value].to_numpy()
     y_pos = np.arange(len(ranked))
     bars = ax2.barh(y_pos, vals, color=np.where(vals >= 0, "#0D9488", "#E11D48"), height=0.65)
-    ax2.bar_label(bars, labels=[f"{v:+.3f}" for v in vals], padding=4, fontsize=7.7)
+    ax2.bar_label(bars, labels=[f"{v:+.1f}" for v in vals], padding=4, fontsize=7.7)
     ax2.axvline(0, color="#1E293B", linewidth=1.1)
     ax2.set_yticks(y_pos, labels, fontsize=7.8)
     ax2.set_ylim(-0.8, len(ranked) - 0.2)
     pad = max(np.ptp(vals) * 0.18, 0.02)
     ax2.set_xlim(min(0, vals.min()) - pad, max(0, vals.max()) + pad)
-    ax2.set_xlabel("Score above or below the fitted frontier", fontsize=10.5, fontweight="bold")
-    ax2.set_title("Value ranking", fontsize=11, fontweight="bold", pad=10)
+    ax2.set_xlabel("Arena points above or below the fitted frontier", fontsize=10.5, fontweight="bold")
+    ax2.set_title("Value ranking   •   ◆ Measured by Arena", fontsize=11, fontweight="bold", pad=10)
     ax2.grid(True, axis="x", linestyle=":", alpha=0.55)
     plt.tight_layout()
     _label_efficient(ax1, pareto_df, cost, value)
@@ -430,15 +453,24 @@ def save_chart(
 def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> None:
     header_fill = PatternFill("solid", fgColor="1E293B")
     header_font = Font(bold=True, color="FFFFFF")
-    signed = "+0.000;-0.000;0.000"
+    signed = "+0.0;-0.0;0.0"
     num_formats = {
         "Rank_Shift_vs_API": "+0;-0;0",
         "Subsidy_Multiplier": '0.0"x"',
         **{f"Sub_Mult_{t}": '0.0"x"' for t in [20, 100, 200]},
         "Weight": "0.0%",
         "Average Score": "#,##0.0",
-        **{col: "$#,##0.00" for col in ("Cost", "Sub_Cost", "Average Cost")},
-        **{col: "0.000" for col in ("Score", "Expected Score", "Sub_Expected_Score", "Score per Doubling")},
+        "AA Composite": "0.0000",
+        "Measured Score": "#,##0",
+        "Predicted Score": "#,##0.0",
+        "Score Error": signed,
+        "Measured Cost": "$0.00",
+        "Predicted Cost": "$0.00",
+        "AA Cost": "$#,##0.00",
+        "Average Cost": "$#,##0.00",
+        "Cost": "$0.00#",
+        "Sub_Cost": "$0.0000",
+        **{col: "#,##0.0" for col in ("Score", "Expected Score", "Sub_Expected_Score", "Score per Doubling")},
         **{
             col: signed
             for col in (
@@ -481,21 +513,18 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
                         ws[f"{col_letter}{r_idx}"].number_format = fmt
                 max_len = max(
                     len(str(col_name)),
-                    frame[col_name].fillna("").astype(str).map(len).max() if len(frame) else 0,
+                    max((len(str(v)) for v in frame[col_name].dropna()), default=0),
                 )
                 ws.column_dimensions[col_letter].width = min(max_len + 4, 42)
 
 
 def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    ranked, fit = rank_settings(load_dataset())
+    data = load_dataset()
+    ranked, fit = rank_settings(data)
+    measured, _ = rank_settings(measured_only(data))
     print(f"{len(ranked)} settings from {ranked.Model.nunique()} models")
-    everything, _ = load_benchmarks(include_all=True)
-    recent = within_age_limit(everything.index.str.extract(SETTING_PATTERN)["Model"]).to_numpy()
-    too_old = everything.index[~recent]
-    dominated = everything.index[recent].difference(load_benchmarks()[0].index, sort=False)
-    print(f"Left out for being {AGE_LIMIT_MONTHS} months old or more: {', '.join(too_old) or 'none'}")
-    print(f"Left out as dominated ({len(dominated)}): {', '.join(dominated) or 'none'}")
+    print(ranked.Source.value_counts().to_string(), calibrate(measured))
     evaluate_point_frontier_diagnostics(ranked, fit)
     cols = [
         "Rank",
@@ -506,11 +535,22 @@ def main() -> None:
         "Expected Score",
         "Score Above Expected",
         "Pareto",
+        "Source",
+        "Cost Source",
+        "Preliminary",
         "Provider",
+        "CI Low",
+        "CI High",
+        "AA Composite",
+        "AA Cost",
     ]
     out = ranked[cols]
     print(out.head(10).round(3).to_string(index=False))
-    print(f"\nThe line charges {fit.params[1] * np.log(2):.3f} for each doubling of cost. Best value by charge:")
+    print("Measured only, with a separate fit:")
+    print(measured[cols].head(3).round(3).to_string(index=False))
+    print(
+        f"\nThe line charges {fit.params[1] * np.log(2):.3f} for each doubling of cost. Best value by charge:"
+    )
     print(best_value_ranges(ranked).round(3).to_string(index=False))
     # Models follow the order of their best setting in the overall ranking.
     efforts = rank_efforts(ranked)[
@@ -523,6 +563,9 @@ def main() -> None:
             "Expected Score",
             "Score Above Expected",
             "Score per Doubling",
+            "Source",
+            "Cost Source",
+            "Preliminary",
         ]
     ]
     print("\nBest effort for each model, against a line through that model alone:")
@@ -538,16 +581,19 @@ def main() -> None:
         {"Average Score": scores.mean(), "Average Cost": costs.mean(), "Weight": benchmark_weights(costs)}
     ).rename_axis("Benchmark")
     write_formatted_workbook(
-        OUTPUT_DIR / "aa_score_vs_cost_ranking.xlsx",
+        API_RANKING_PATH,
         {
             "Ranking": out,
+            "Measured Only": measured[cols],
             "Pareto Frontier": out[out.Pareto].sort_values("Cost"),
             "Effort by Model": efforts,
             "Provider Summary": providers,
+            "Extrapolation Check": check_extrapolation(measured),
             "Benchmark Weights": benchmarks.sort_values("Weight", ascending=False).reset_index(),
+            "Arena Inputs": read_measurements(RESULTS_DATE),
         },
     )
-    save_chart(ranked, fit, OUTPUT_DIR / "aa_score_vs_cost_ranking.png")
+    save_chart(ranked, fit, API_RANKING_PATH.with_suffix(".png"))
 
 
 if __name__ == "__main__":
