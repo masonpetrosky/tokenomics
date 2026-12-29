@@ -1,12 +1,7 @@
-"""
-Curves fitted to the Pareto frontier.
+"""Budget-weighted quality curve and comparison fits for frontier research.
 
-Rankings use one curve at every price, a straight line in log cost:
-
-  a + b * ln(C)         (Semi-Log)
-
-It charges the same amount of score, b * ln(2), for each doubling of cost. The same two parameters
-are refitted for each price and for the measured-only comparison.
+Production uses fit_budget_frontier. The remaining model families support
+historical comparisons and are independent of the current ranking.
 
 The other curves are kept only as comparisons. The first levels off:
 
@@ -91,6 +86,54 @@ def compute_pareto_mask(costs: np.ndarray, scores: np.ndarray) -> np.ndarray:
             mask[idx] = True
             best_score = s_arr[idx]
     return mask
+
+
+BUDGET_LOW = 0.10
+BUDGET_HIGH = 10.0
+
+
+@dataclass(frozen=True)
+class BudgetFit:
+    intercept: float
+    slope: float  # points per doubling
+
+    def predict(self, costs):
+        return self.intercept + self.slope * np.log2(costs)
+
+
+def fit_budget_frontier(costs, scores, low=BUDGET_LOW, high=BUDGET_HIGH):
+    """Fit the affordable quality staircase uniformly over log2 budget.
+
+    Return the fitted line and the fraction of log budgets served by each
+    input. Exact ties split an interval. Budgets with no option are skipped.
+    """
+    c, q = np.asarray(costs, float), np.asarray(scores, float)
+    if c.ndim != 1 or not c.size or c.shape != q.shape or not np.isfinite([c, q]).all():
+        raise ValueError("Supply equally sized, finite cost and score vectors")
+    if np.any(c <= 0) or not 0 < low < high or not np.isfinite(high):
+        raise ValueError("Costs and budget limits must be positive and ordered")
+    low = max(low, c.min())
+    if low >= high:
+        raise ValueError("No affordable setting over a positive-width budget interval")
+
+    # For each distinct efficient price, the best score is constant up to
+    # the next efficient price. Clip the interval, not the list of settings.
+    efficient = compute_pareto_mask(c, q)
+    prices, inverse, counts = np.unique(c[efficient], return_inverse=True, return_counts=True)
+    a, b = np.log2([low, high])
+    edges = np.clip(np.log2(np.append(prices, high)), a, b)
+    width = np.diff(edges)
+    centers = (edges[:-1] + edges[1:]) / 2
+    share = np.zeros_like(c)
+    share[efficient] = (width / ((b - a) * counts))[inverse]
+
+    # The midpoint integrates x*y exactly on constant steps. Use the variance
+    # of the continuous budget interval, including variance within each step.
+    mean_x = (a + b) / 2
+    mean_y = np.dot(share, q)
+    covariance = np.dot(share[efficient] * (q[efficient] - mean_y), centers[inverse] - mean_x)
+    slope = covariance * 12 / (b - a) ** 2
+    return BudgetFit(mean_y - slope * mean_x, slope), share
 
 
 def compute_aicc(rss: float, n: int, k_reg: int) -> tuple[float, float]:

@@ -1,58 +1,24 @@
 # Subscription value by effort and monthly tier
 
-**Claude Opus 5.6 High** leads all three measured-only rankings. Its [Agent Arena Index](https://arena.ai/leaderboard/agent) is **1,380** at a median API cost of **`$2.45` per task**.
+[Interactive explorer](https://masonpetrosky.github.io/tokenomics/?tier=200) · [All three tiers in Excel](outputs/subscription_model_ranking.xlsx) · [API methodology](README.md#methodology)
 
-Including estimates, **Claude Opus 5.6 Low** leads at `$20` and `$200`. **GPT-6.3 Astra Low** leads at `$100`. The `$20` result is effectively a tie. Opus Low leads Medium by just 0.04 points. All three leads are small compared with the [uncertainty in the estimates](README.md#how-much-confidence-should-you-put-in-the-estimates).
+**December 29, 2026.** Claude Opus 5.6 Low leads the `$20` tier. GPT-6.3 Astra Medium leads the `$100` and `$200` tiers. Each tier compares the same 49 model and effort pairs.
 
-[Interactive explorer](https://masonpetrosky.github.io/tokenomics/) · [Measured only](https://masonpetrosky.github.io/tokenomics/?measured=1) · [Subscription workbook](outputs/subscription_model_ranking.xlsx) · [API methodology](README.md)
+| Tier | Best value | Effective $/task | Quality | Value | Lead | Efficient |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [$20/mo](https://masonpetrosky.github.io/tokenomics/?tier=20#ranking) | Claude Opus 5.6 Low | $0.0224 | 165.71 | 278.90 | 1.86 | 14 |
+| [$100/mo](https://masonpetrosky.github.io/tokenomics/?tier=100#ranking) | GPT-6.3 Astra Medium | $0.0209 | 168.37 | 283.65 | 5.57 | 13 |
+| [$200/mo](https://masonpetrosky.github.io/tokenomics/?tier=200#ranking) | GPT-6.3 Astra Medium | $0.0208 | 168.37 | 283.82 | 5.07 | 13 |
 
-## Measured settings only
+![Ten highest-value settings per plan](outputs/subscription_tier_comparison.png)
 
-These rankings use the 13 settings with a reported score and price on December 28, 2026. The effective subscription costs are estimates in both views. ★ marks a Pareto-efficient setting and **bold** marks a direct Arena measurement. A † identifies preliminary data, including estimates that depend on it.
+## Reading the estimates
 
-| Tier | Rank | Setting | Effective $/task | Arena | Value | Source |
-| --- | ---: | --- | ---: | ---: | ---: | --- |
-| $20 | 1 ★ | **Claude Opus 5.6 High** | $0.0416 | 1,380 | +100.3 | Measured |
-| $20 | 2 ★ | **GPT-6.3 Astra Max** | $0.1751 | 1,395 | +59.7 | Measured |
-| $20 | 3 | **Claude Sonnet 5.6 Max** | $0.0594 | 1,349 | +55.5 | Measured |
-| $100 | 1 ★ | **Claude Opus 5.6 High** | $0.0428 | 1,380 | +61.8 | Measured |
-| $100 | 2 ★ | **GPT-6.3 Astra Medium** | $0.0152 | 1,309 | +52.7 | Measured |
-| $100 | 3 ★ | **GPT-6.3 Astra Max** | $0.0746 | 1,395 | +43.6 | Measured |
-| $200 | 1 ★ | **Claude Opus 5.6 High** | $0.0418 | 1,380 | +62.6 | Measured |
-| $200 | 2 ★ | **GPT-6.3 Astra Medium** | $0.0151 | 1,309 | +52.3 | Measured |
-| $200 | 3 ★ | **GPT-6.3 Astra Max** | $0.0742 | 1,395 | +43.4 | Measured |
+**Effective cost per task** equals the mean API cost divided by the plan multiplier. The estimate assumes full use of the allowance at the workload mix behind the subsidy estimates. Actual cost rises when you use less. The explorer lets you change the multipliers. These scenarios do not guarantee plan availability, current pricing or usage limits.
 
-## All 49 settings
+All tiers use the same nine-benchmark quality scores and **20.65243 points per cost doubling** as the full API ranking, even when plan costs fall below the API fit range. Value subtracts that penalty times log₂ of effective dollars per task. In each plan, “Vs. fit” subtracts the average value of that tier’s Pareto settings. The tier-specific intercept only changes the zero point. ★ marks Pareto efficiency at plan prices. Rank shifts in the workbook compare the same 49 settings at API and plan prices.
 
-Four interpolations and 32 extrapolations use [25% HLE-Diamond and 75% log output tokens](README.md#how-reasoning-levels-are-scaled) for both Arena scores and API prices. Including them changes the fitted line. Compare values within the same tier and view.
-
-| Tier | Rank | Setting | Effective $/task | Arena | Value | Source |
-| --- | ---: | --- | ---: | ---: | ---: | --- |
-| $20 | 1 ★ | Claude Opus 5.6 Low | $0.0287 | 1,362.0 | +70.9 | Extrapolated |
-| $20 | 2 ★ | Claude Opus 5.6 Medium | $0.0333 | 1,369.2 | +70.8 | Extrapolated |
-| $20 | 3 ★ | **Claude Opus 5.6 High** | $0.0416 | 1,380 | +70.8 | Measured |
-| $100 | 1 ★ | GPT-6.3 Astra Low | $0.0070 | 1,271.6 | +45.2 | Extrapolated |
-| $100 | 2 ★ | Claude Opus 5.6 Low | $0.0295 | 1,362.0 | +40.2 | Extrapolated |
-| $100 | 3 ★ | Claude Opus 5.6 Medium | $0.0342 | 1,369.2 | +37.6 | Extrapolated |
-| $200 | 1 ★ | Claude Opus 5.6 Low | $0.0288 | 1,362.0 | +30.9 | Extrapolated |
-| $200 | 2 ★ | Claude Opus 5.6 Medium | $0.0334 | 1,369.2 | +29.4 | Extrapolated |
-| $200 | 3 ★ | **Claude Opus 5.6 High** | $0.0418 | 1,380 | +27.3 | Measured |
-
-![Top ten settings by subscription value, with measured settings marked by diamonds](outputs/subscription_tier_comparison.png)
-
-## How to interpret prices
-
-Divide each setting’s median API cost per task by the corresponding subsidy multiple. This assumes full use of the monthly allowance at the SemiAnalysis workload mix. For example, Opus High at the `$100` tier works out to `$2.45 ÷ 57.3`, or about **4.28 cents per task**. Using less of the allowance raises the effective cost. Prompt caching is already reflected in the costs.
-
-Every tier keeps Arena scores fixed and refits the [log-cost line](README.md#curve-fit) to the efficient settings at these prices. The explorer repeats the calculation when you change a subsidy. Each multiple applies equally to a model’s efforts, preserving the [within-model effort comparisons](README.md#which-effort-is-best-for-each-model).
-
-| Tier | Full frontier | Points per doubling | Measured frontier | Points per doubling |
-| --- | ---: | ---: | ---: | ---: |
-| $20 | 15 | 33.7 | 6 | 26.8 |
-| $100 | 15 | 46.0 | 6 | 41.3 |
-| $200 | 14 | 40.2 | 6 | 41.3 |
-
-Reducing the fitted cost penalty by 10% changes the `$20` leader to Opus Max and the `$100` leader to Opus Low. Raising it by 10% changes the `$200` leader to Astra Low. At `$20`, Fable gets no subsidy and the price range is wide. Leaving one model out at a time gives a root mean squared error of 135.2 points for the log-cost line and 79.6 for the alternative weighted average of curves.
+The [default list](data/plan_settings.csv) matches exact AA setting IDs. The explorer offers nine more model-level estimates behind an optional checkbox and marks these with an asterisk. Their individual efforts have unverified access. They are excluded from the figures, workbook and tables here.
 
 ### SemiAnalysis subsidy multiples
 
@@ -78,67 +44,166 @@ The [subsidy workbook](data/subscription_subsidies.xlsx) expresses the API value
 
 ## Results at $100 per month
 
-![Subscription scores, effective prices and value ranking](outputs/subscription_score_vs_cost_ranking.png)
+![Subscription quality, effective prices and points above the plan line](outputs/subscription_score_vs_cost_ranking.png)
 
-| Provider | Settings | Mean API value | Mean plan value | Median plan value | Best plan value |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Anthropic | 20 | -12.0 | -29.2 | -28.8 | +40.2 |
-| OpenAI | 15 | -32.0 | -59.1 | -81.3 | +45.2 |
-| Google | 11 | -14.3 | -67.9 | -54.8 | -13.2 |
-| Muse | 3 | -15.8 | -122.4 | -123.4 | -119.1 |
+## $20 per month
 
-Positive rank changes mean a setting ranks higher on the plan than at API prices. Rankings use unrounded values throughout.
+| Rank | Setting | Effective $/task | Quality | Value | Vs. fit |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 ★ | Claude Opus 5.6 Low | $0.0224 | 165.71 | 278.90 | +32.72 |
+| 2 ★ | Claude Opus 5.6 Medium | $0.0251 | 167.20 | 277.04 | +30.85 |
+| 3 ★ | Claude Opus 5.6 High | $0.0335 | 174.20 | 275.36 | +29.17 |
+| 4 ★ | Claude Opus 5.6 xHigh | $0.0525 | 178.00 | 265.77 | +19.59 |
+| 5 | GPT-6.3 Astra Medium | $0.0490 | 168.37 | 258.23 | +12.05 |
+| 6 ★ | Claude Opus 5.6 Max | $0.1689 | 204.50 | 257.49 | +11.31 |
+| 7 | Claude Sonnet 5.6 High | $0.0310 | 148.49 | 251.97 | +5.78 |
+| 8 ★ | GPT-6.3 Astra High | $0.0955 | 181.26 | 251.23 | +5.04 |
+| 9 | Claude Sonnet 5.6 xHigh | $0.0605 | 166.48 | 250.04 | +3.86 |
+| 10 ★ | Claude Sonnet 5.6 Medium | $0.0165 | 127.10 | 249.40 | +3.22 |
+| 11 ★ | GPT-6.3 Astra xHigh | $0.1338 | 186.36 | 246.30 | +0.11 |
+| 12 ★ | Claude Sonnet 5.6 Low | $0.0124 | 111.61 | 242.30 | -3.88 |
+| 13 ★ | GPT-6.3 Astra Max | $0.3385 | 204.76 | 237.04 | -9.14 |
+| 14 | Claude Sonnet 5.6 Max | $0.1653 | 176.30 | 229.93 | -16.25 |
+| 15 | GPT-6.2 Sol High | $0.0618 | 146.41 | 229.36 | -16.83 |
+| 16 | GPT-6.2 Sol Medium | $0.0461 | 133.74 | 225.41 | -20.77 |
+| 17 ★ | Muse Ember 1.1 xHigh | $0.0087 | 84.05 | 225.37 | -20.81 |
+| 18 | GPT-6.2 Sol Max | $0.1070 | 158.12 | 224.71 | -21.48 |
+| 19 ★ | Muse Ember 1.1 Max | $0.0101 | 87.13 | 223.93 | -22.26 |
+| 20 ★ | Muse Ember 1.1 High | $0.0072 | 76.52 | 223.50 | -22.68 |
+| 21 | GPT-6.2 Sol xHigh | $0.0699 | 143.56 | 222.82 | -23.36 |
+| 22 | GPT-6.3 Astra Low | $0.0181 | 93.93 | 213.51 | -32.67 |
+| 23 | Gemini Helium xHigh | $0.1279 | 151.46 | 212.72 | -33.46 |
+| 24 | Gemini 4 Neon High | $0.1495 | 156.01 | 212.63 | -33.55 |
+| 25 | GPT-6.2 Sol Low | $0.0225 | 93.94 | 207.03 | -39.15 |
+| 26 | Gemini 4 Neon xHigh | $0.3626 | 170.80 | 201.03 | -45.15 |
+| 27 | GPT-6.1 Terra Max | $0.1010 | 131.08 | 199.39 | -46.79 |
+| 28 | Gemini Helium High | $0.0746 | 120.08 | 197.42 | -48.77 |
+| 29 | GPT-6.1 Terra xHigh | $0.0441 | 102.05 | 195.03 | -51.16 |
+| 30 ★ | Claude Haiku 5.5 Low | $0.0038 | 27.00 | 192.95 | -53.23 |
+| 31 | GPT-6.1 Terra High | $0.0307 | 87.89 | 191.70 | -54.49 |
+| 32 | GPT-6.1 Terra Medium | $0.0203 | 72.65 | 188.70 | -57.49 |
+| 33 | Gemini Helium Medium | $0.0311 | 81.78 | 185.17 | -61.01 |
+| 34 | Gemini 4 Neon Medium | $0.1220 | 121.65 | 184.33 | -61.85 |
+| 35 | GPT-6.1 Terra Low | $0.0082 | 40.49 | 183.54 | -62.64 |
+| 36 | Claude Haiku 5.5 Medium | $0.0090 | 37.58 | 177.97 | -68.21 |
+| 37 | Gemini 4 Neon Low | $0.0358 | 73.47 | 172.71 | -73.47 |
+| 38 | Claude Haiku 5.5 xHigh | $0.0248 | 60.48 | 170.59 | -75.59 |
+| 39 | Claude Haiku 5.5 High | $0.0159 | 45.70 | 169.00 | -77.19 |
+| 40 | Gemini Helium Low | $0.0099 | 29.90 | 167.39 | -78.80 |
+| 41 | Claude Haiku 5.5 Max | $0.0424 | 72.90 | 167.10 | -79.08 |
+| 42 | Gemini 4 Carbon Medium | $0.7503 | 139.55 | 148.11 | -98.08 |
+| 43 | Gemini 4 Carbon High | $0.8842 | 137.73 | 141.40 | -104.79 |
+| 44 | Gemini 4 Carbon Low | $0.7884 | 127.39 | 134.47 | -111.72 |
+| 45 | Claude Fable 5.2 Medium | $4.0801 | 163.61 | 121.72 | -124.47 |
+| 46 | Claude Fable 5.2 Low | $3.3665 | 144.94 | 108.78 | -137.41 |
+| 47 | Claude Fable 5.2 High | $9.6634 | 172.49 | 104.90 | -141.28 |
+| 48 | Claude Fable 5.2 xHigh | $15.9881 | 183.96 | 101.37 | -144.81 |
+| 49 | Claude Fable 5.2 Max | $28.5992 | 192.90 | 92.99 | -153.20 |
 
-| Rank | Change | Setting | API $/task | Multiple | Plan $/task | Arena | Fitted | Value | Source |
-| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 1 ★ | +0 | GPT-6.3 Astra Low | $0.369 | 52.8× | $0.0070 | 1,271.6 | 1,226.3 | +45.2 | Extrapolated |
-| 2 ★ | +1 | Claude Opus 5.6 Low | $1.690 | 57.3× | $0.0295 | 1,362.0 | 1,321.8 | +40.2 | Extrapolated |
-| 3 ★ | +2 | Claude Opus 5.6 Medium | $1.959 | 57.3× | $0.0342 | 1,369.2 | 1,331.6 | +37.6 | Extrapolated |
-| 4 ★ | +3 | **Claude Opus 5.6 High** | $2.45 | 57.3× | $0.0428 | 1,380 | 1,346.4 | +33.6 | Measured |
-| 5 ★ | -1 | **GPT-6.3 Astra Medium** | $0.80 | 52.8× | $0.0152 | 1,309 | 1,277.6 | +31.4 | Measured |
-| 6 ★ | +6 | Claude Opus 5.6 xHigh | $3.219 | 57.3× | $0.0562 | 1,393.2 | 1,364.5 | +28.7 | Extrapolated |
-| 7 ★ | +3 | GPT-6.3 Astra High | $1.465 | 52.8× | $0.0277 | 1,341.6 | 1,317.7 | +23.9 | Interpolated |
-| 8 | +6 | GPT-6.3 Astra xHigh | $2.051 | 52.8× | $0.0388 | 1,359.8 | 1,340.0 | +19.7 | Interpolated |
-| 9 ★ | +10 | Claude Opus 5.6 Max | $6.256 | 57.3× | $0.1092 | 1,425.4 | 1,408.6 | +16.8 | Extrapolated |
-| 10 ★ | +8 | **GPT-6.3 Astra Max** | $3.94 | 52.8× | $0.0746 | 1,395 | 1,383.3 | +11.7 | Measured |
-| 11 | -5 | Claude Sonnet 5.6 Low | $0.462 | 42.1× | $0.0110 | 1,267.4 | 1,256.2 | +11.3 | Extrapolated |
-| 12 ★ | -4 | Claude Sonnet 5.6 Medium | $0.580 | 42.1× | $0.0138 | 1,278.5 | 1,271.3 | +7.2 | Extrapolated |
-| 13 | +3 | Claude Sonnet 5.6 High | $0.985 | 42.1× | $0.0234 | 1,304.1 | 1,306.4 | -2.3 | Extrapolated |
-| 14 | +7 | Claude Sonnet 5.6 xHigh | $1.515 | 42.1× | $0.0360 | 1,325.0 | 1,335.0 | -10.0 | Extrapolated |
-| 15 ★ | -13 | Gemini Helium Low † | $0.071 | 26.1× | $0.0027 | 1,150.3 | 1,163.6 | -13.2 | Extrapolated |
-| 16 | +14 | **Claude Sonnet 5.6 Max** | $2.49 | 42.1× | $0.0591 | 1,349 | 1,367.9 | -18.9 | Measured |
-| 17 | -8 | Gemini Helium Medium † | $0.184 | 26.1× | $0.0070 | 1,196.6 | 1,226.9 | -30.3 | Extrapolated |
-| 18 | -7 | Gemini 4 Neon Low | $0.379 | 26.1× | $0.0145 | 1,243.7 | 1,274.7 | -31.0 | Extrapolated |
-| 19 ★ | +8 | Claude Haiku 5.5 Low | $0.044 | 38.4× | $0.0011 | 1,067.2 | 1,105.8 | -38.6 | Extrapolated |
-| 20 | +3 | Gemini 4 Neon Medium | $0.827 | 26.1× | $0.0317 | 1,281.5 | 1,326.5 | -45.0 | Extrapolated |
-| 21 ★ | +13 | Claude Haiku 5.5 Medium | $0.066 | 38.4× | $0.0017 | 1,087.6 | 1,133.8 | -46.2 | Extrapolated |
-| 22 | -2 | Gemini Helium High † | $0.446 | 26.1× | $0.0171 | 1,239.5 | 1,285.6 | -46.2 | Extrapolated |
-| 23 | +8 | Gemini 4 Neon High | $1.429 | 26.1× | $0.0548 | 1,308.0 | 1,362.8 | -54.8 | Extrapolated |
-| 24 | +16 | **Claude Haiku 5.5 High** | $0.11 | 38.4× | $0.0029 | 1,112 | 1,167.2 | -55.2 | Measured |
-| 25 | -8 | GPT-6.1 Terra Low | $0.091 | 21.8× | $0.0042 | 1,132.7 | 1,191.8 | -59.1 | Extrapolated |
-| 26 | +9 | **Gemini Helium xHigh** † | $1.12 | 26.1× | $0.0429 | 1,284 | 1,346.6 | -62.6 | Measured |
-| 27 | +16 | Claude Haiku 5.5 xHigh | $0.172 | 38.4× | $0.0045 | 1,133.6 | 1,196.7 | -63.1 | Extrapolated |
-| 28 | +11 | **Gemini 4 Neon xHigh** | $2.55 | 26.1× | $0.0977 | 1,336 | 1,401.2 | -65.2 | Measured |
-| 29 ★ | +15 | Claude Haiku 5.5 Max | $0.263 | 38.4× | $0.0069 | 1,154.3 | 1,225.1 | -70.8 | Extrapolated |
-| 30 | -2 | **GPT-6.1 Terra Medium** | $0.18 | 21.8× | $0.0083 | 1,166 | 1,237.4 | -71.4 | Measured |
-| 31 | -18 | Claude Fable 5.2 Low | $1.848 | 12.3× | $0.1502 | 1,354.3 | 1,429.7 | -75.5 | Extrapolated |
-| 32 | -17 | Claude Fable 5.2 Medium | $2.400 | 12.3× | $0.1951 | 1,366.9 | 1,447.1 | -80.2 | Extrapolated |
-| 33 | +3 | GPT-6.1 Terra High | $0.268 | 21.8× | $0.0123 | 1,182.3 | 1,263.7 | -81.3 | Interpolated |
-| 34 | -10 | Claude Fable 5.2 High | $4.747 | 12.3× | $0.3860 | 1,399.9 | 1,492.3 | -92.4 | Extrapolated |
-| 35 | +7 | GPT-6.1 Terra xHigh | $0.453 | 21.8× | $0.0208 | 1,204.0 | 1,298.6 | -94.6 | Interpolated |
-| 36 | +5 | GPT-6.2 Sol Low | $0.121 | 21.8× | $0.0055 | 1,113.8 | 1,210.9 | -97.0 | Extrapolated |
-| 37 | -5 | Claude Fable 5.2 xHigh | $6.844 | 12.3× | $0.5564 | 1,417.6 | 1,516.5 | -98.9 | Extrapolated |
-| 38 ★ | -1 | **Claude Fable 5.2 Max** | $11.09 | 12.3× | $0.9016 | 1,441 | 1,548.6 | -107.6 | Measured |
-| 39 | +6 | GPT-6.2 Sol Medium | $0.303 | 21.8× | $0.0139 | 1,158.4 | 1,272.0 | -113.5 | Extrapolated |
-| 40 | +6 | **GPT-6.1 Terra Max** | $1.01 | 21.8× | $0.0463 | 1,237 | 1,351.7 | -114.7 | Measured |
-| 41 | -19 | Muse Ember 1.1 High † | $0.044 | 10.1× | $0.0044 | 1,076.3 | 1,195.4 | -119.1 | Extrapolated |
-| 42 | +5 | GPT-6.2 Sol High | $0.495 | 21.8× | $0.0227 | 1,182.1 | 1,304.4 | -122.3 | Extrapolated |
-| 43 | -18 | Muse Ember 1.1 xHigh † | $0.056 | 10.1× | $0.0056 | 1,088.0 | 1,211.5 | -123.4 | Extrapolated |
-| 44 | -18 | **Muse Ember 1.1 Max** † | $0.06 | 10.1× | $0.0059 | 1,091 | 1,215.5 | -124.5 | Measured |
-| 45 | -16 | Gemini 4 Carbon Low | $0.931 | 8.7× | $0.1070 | 1,280.3 | 1,407.2 | -126.9 | Extrapolated |
-| 46 | +2 | GPT-6.2 Sol xHigh | $0.684 | 21.8× | $0.0314 | 1,197.8 | 1,325.9 | -128.1 | Extrapolated |
-| 47 | -14 | Gemini 4 Carbon Medium | $1.275 | 8.7× | $0.1465 | 1,295.5 | 1,428.1 | -132.6 | Extrapolated |
-| 48 | +1 | **GPT-6.2 Sol Max** | $1.06 | 21.8× | $0.0486 | 1,219 | 1,354.9 | -135.9 | Measured |
-| 49 | -11 | **Gemini 4 Carbon High** | $1.83 | 8.7× | $0.2103 | 1,313 | 1,452.0 | -139.0 | Measured |
+## $100 per month
 
-The [subscription workbook](outputs/subscription_model_ranking.xlsx) includes `Ranking` for `$100`, `Ranking 20` and `Ranking 200`, plus a `Measured Only` tab for each tier. Each rank change compares with the corresponding API view. See the [build instructions](README.md#reproduce) to regenerate both workbooks and the explorer.
+| Rank | Setting | Effective $/task | Quality | Value | Vs. fit |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 ★ | GPT-6.3 Astra Medium | $0.0209 | 168.37 | 283.65 | +33.33 |
+| 2 | Claude Opus 5.6 Low | $0.0230 | 165.71 | 278.08 | +27.77 |
+| 3 ★ | GPT-6.3 Astra High | $0.0407 | 181.26 | 276.64 | +26.33 |
+| 4 | Claude Opus 5.6 Medium | $0.0258 | 167.20 | 276.22 | +25.90 |
+| 5 ★ | Claude Opus 5.6 High | $0.0345 | 174.20 | 274.54 | +24.22 |
+| 6 ★ | GPT-6.3 Astra xHigh | $0.0570 | 186.36 | 271.71 | +21.40 |
+| 7 | Claude Opus 5.6 xHigh | $0.0540 | 178.00 | 264.95 | +14.64 |
+| 8 ★ | GPT-6.3 Astra Max | $0.1442 | 204.76 | 262.46 | +12.14 |
+| 9 | Claude Opus 5.6 Max | $0.1736 | 204.50 | 256.67 | +6.36 |
+| 10 | GPT-6.2 Sol High | $0.0264 | 146.41 | 254.74 | +4.42 |
+| 11 | Claude Sonnet 5.6 High | $0.0309 | 148.49 | 252.11 | +1.80 |
+| 12 ★ | GPT-6.2 Sol Medium | $0.0197 | 133.74 | 250.79 | +0.48 |
+| 13 | Claude Sonnet 5.6 xHigh | $0.0602 | 166.48 | 250.18 | -0.13 |
+| 14 | GPT-6.2 Sol Max | $0.0457 | 158.12 | 250.09 | -0.22 |
+| 15 ★ | Claude Sonnet 5.6 Medium | $0.0164 | 127.10 | 249.55 | -0.77 |
+| 16 | GPT-6.2 Sol xHigh | $0.0298 | 143.56 | 248.20 | -2.11 |
+| 17 ★ | Claude Sonnet 5.6 Low | $0.0124 | 111.61 | 242.44 | -7.87 |
+| 18 ★ | GPT-6.3 Astra Low | $0.0077 | 93.93 | 238.93 | -11.38 |
+| 19 ★ | GPT-6.2 Sol Low | $0.0096 | 93.94 | 232.42 | -17.90 |
+| 20 ★ | Muse Ember 1.1 xHigh | $0.0070 | 84.05 | 231.95 | -18.37 |
+| 21 | Muse Ember 1.1 Max | $0.0081 | 87.13 | 230.50 | -19.81 |
+| 22 ★ | Muse Ember 1.1 High | $0.0058 | 76.52 | 230.08 | -20.23 |
+| 23 | Claude Sonnet 5.6 Max | $0.1645 | 176.30 | 230.07 | -20.24 |
+| 24 | GPT-6.1 Terra Max | $0.0431 | 131.08 | 224.78 | -25.54 |
+| 25 | GPT-6.1 Terra xHigh | $0.0188 | 102.05 | 220.41 | -29.91 |
+| 26 | GPT-6.1 Terra High | $0.0131 | 87.89 | 217.08 | -33.24 |
+| 27 | GPT-6.1 Terra Medium | $0.0087 | 72.65 | 214.08 | -36.23 |
+| 28 | Gemini Helium xHigh | $0.1279 | 151.46 | 212.72 | -37.59 |
+| 29 | Gemini 4 Neon High | $0.1495 | 156.01 | 212.63 | -37.68 |
+| 30 ★ | GPT-6.1 Terra Low | $0.0035 | 40.49 | 208.93 | -41.39 |
+| 31 | Gemini 4 Neon xHigh | $0.3626 | 170.80 | 201.03 | -49.28 |
+| 32 | Gemini Helium High | $0.0746 | 120.08 | 197.42 | -52.89 |
+| 33 | Claude Fable 5.2 Medium | $0.3317 | 163.61 | 196.49 | -53.82 |
+| 34 | Claude Haiku 5.5 Low | $0.0046 | 27.00 | 187.12 | -63.19 |
+| 35 | Gemini Helium Medium | $0.0311 | 81.78 | 185.17 | -65.14 |
+| 36 | Gemini 4 Neon Medium | $0.1220 | 121.65 | 184.33 | -65.98 |
+| 37 | Claude Fable 5.2 Low | $0.2737 | 144.94 | 183.55 | -66.76 |
+| 38 | Claude Fable 5.2 High | $0.7856 | 172.49 | 179.67 | -70.64 |
+| 39 | Claude Fable 5.2 xHigh | $1.2998 | 183.96 | 176.15 | -74.17 |
+| 40 | Gemini 4 Neon Low | $0.0358 | 73.47 | 172.71 | -77.60 |
+| 41 | Claude Haiku 5.5 Medium | $0.0109 | 37.58 | 172.14 | -78.17 |
+| 42 | Claude Fable 5.2 Max | $2.3251 | 192.90 | 167.76 | -82.55 |
+| 43 | Gemini Helium Low | $0.0099 | 29.90 | 167.39 | -82.92 |
+| 44 | Claude Haiku 5.5 xHigh | $0.0302 | 60.48 | 164.76 | -85.55 |
+| 45 | Claude Haiku 5.5 High | $0.0194 | 45.70 | 163.17 | -87.15 |
+| 46 | Claude Haiku 5.5 Max | $0.0515 | 72.90 | 161.27 | -89.04 |
+| 47 | Gemini 4 Carbon Medium | $0.7503 | 139.55 | 148.11 | -102.21 |
+| 48 | Gemini 4 Carbon High | $0.8842 | 137.73 | 141.40 | -108.92 |
+| 49 | Gemini 4 Carbon Low | $0.7884 | 127.39 | 134.47 | -115.84 |
+
+## $200 per month
+
+| Rank | Setting | Effective $/task | Quality | Value | Vs. fit |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 ★ | GPT-6.3 Astra Medium | $0.0208 | 168.37 | 283.82 | +33.14 |
+| 2 | Claude Opus 5.6 Low | $0.0225 | 165.71 | 278.75 | +28.07 |
+| 3 | Claude Opus 5.6 Medium | $0.0252 | 167.20 | 276.89 | +26.21 |
+| 4 ★ | GPT-6.3 Astra High | $0.0405 | 181.26 | 276.81 | +26.13 |
+| 5 ★ | Claude Opus 5.6 High | $0.0337 | 174.20 | 275.21 | +24.52 |
+| 6 ★ | GPT-6.3 Astra xHigh | $0.0567 | 186.36 | 271.88 | +21.20 |
+| 7 | Claude Opus 5.6 xHigh | $0.0528 | 178.00 | 265.62 | +14.94 |
+| 8 ★ | GPT-6.3 Astra Max | $0.1434 | 204.76 | 262.62 | +11.94 |
+| 9 | Claude Opus 5.6 Max | $0.1697 | 204.50 | 257.34 | +6.66 |
+| 10 | GPT-6.2 Sol High | $0.0257 | 146.41 | 255.55 | +4.87 |
+| 11 | Claude Sonnet 5.6 High | $0.0304 | 148.49 | 252.53 | +1.85 |
+| 12 ★ | GPT-6.2 Sol Medium | $0.0191 | 133.74 | 251.60 | +0.92 |
+| 13 | GPT-6.2 Sol Max | $0.0444 | 158.12 | 250.90 | +0.22 |
+| 14 | Claude Sonnet 5.6 xHigh | $0.0594 | 166.48 | 250.61 | -0.07 |
+| 15 ★ | Claude Sonnet 5.6 Medium | $0.0162 | 127.10 | 249.97 | -0.71 |
+| 16 | GPT-6.2 Sol xHigh | $0.0290 | 143.56 | 249.01 | -1.67 |
+| 17 ★ | Claude Sonnet 5.6 Low | $0.0122 | 111.61 | 242.86 | -7.82 |
+| 18 ★ | GPT-6.3 Astra Low | $0.0077 | 93.93 | 239.10 | -11.58 |
+| 19 | Gemini Helium xHigh | $0.0640 | 151.46 | 233.38 | -17.30 |
+| 20 | Gemini 4 Neon High | $0.0747 | 156.01 | 233.28 | -17.40 |
+| 21 ★ | GPT-6.2 Sol Low | $0.0093 | 93.94 | 233.22 | -17.46 |
+| 22 ★ | Muse Ember 1.1 xHigh | $0.0070 | 84.05 | 231.95 | -18.73 |
+| 23 | Muse Ember 1.1 Max | $0.0081 | 87.13 | 230.50 | -20.18 |
+| 24 | Claude Sonnet 5.6 Max | $0.1622 | 176.30 | 230.49 | -20.19 |
+| 25 ★ | Muse Ember 1.1 High | $0.0058 | 76.52 | 230.08 | -20.60 |
+| 26 | GPT-6.1 Terra Max | $0.0419 | 131.08 | 225.58 | -25.10 |
+| 27 | Gemini 4 Neon xHigh | $0.1813 | 170.80 | 221.69 | -29.00 |
+| 28 | GPT-6.1 Terra xHigh | $0.0183 | 102.05 | 221.22 | -29.46 |
+| 29 | Gemini Helium High | $0.0373 | 120.08 | 218.07 | -32.61 |
+| 30 | GPT-6.1 Terra High | $0.0127 | 87.89 | 217.89 | -32.79 |
+| 31 | GPT-6.1 Terra Medium | $0.0084 | 72.65 | 214.89 | -35.79 |
+| 32 ★ | GPT-6.1 Terra Low | $0.0034 | 40.49 | 209.73 | -40.95 |
+| 33 | Gemini Helium Medium | $0.0156 | 81.78 | 205.83 | -44.85 |
+| 34 | Gemini 4 Neon Medium | $0.0610 | 121.65 | 204.98 | -45.70 |
+| 35 | Claude Fable 5.2 Medium | $0.3317 | 163.61 | 196.49 | -54.19 |
+| 36 | Gemini 4 Neon Low | $0.0179 | 73.47 | 193.36 | -57.32 |
+| 37 | Gemini Helium Low | $0.0050 | 29.90 | 188.04 | -62.64 |
+| 38 | Claude Haiku 5.5 Low | $0.0046 | 27.00 | 187.12 | -63.56 |
+| 39 | Claude Fable 5.2 Low | $0.2737 | 144.94 | 183.55 | -67.13 |
+| 40 | Claude Fable 5.2 High | $0.7856 | 172.49 | 179.67 | -71.01 |
+| 41 | Claude Fable 5.2 xHigh | $1.2998 | 183.96 | 176.15 | -74.54 |
+| 42 | Claude Haiku 5.5 Medium | $0.0109 | 37.58 | 172.14 | -78.54 |
+| 43 | Gemini 4 Carbon Medium | $0.3752 | 139.55 | 168.76 | -81.92 |
+| 44 | Claude Fable 5.2 Max | $2.3251 | 192.90 | 167.76 | -82.92 |
+| 45 | Claude Haiku 5.5 xHigh | $0.0302 | 60.48 | 164.76 | -85.92 |
+| 46 | Claude Haiku 5.5 High | $0.0194 | 45.70 | 163.17 | -87.51 |
+| 47 | Gemini 4 Carbon High | $0.4421 | 137.73 | 162.05 | -88.63 |
+| 48 | Claude Haiku 5.5 Max | $0.0515 | 72.90 | 161.27 | -89.41 |
+| 49 | Gemini 4 Carbon Low | $0.3942 | 127.39 | 155.12 | -95.56 |

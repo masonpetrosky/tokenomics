@@ -1,4 +1,4 @@
-"""Regression checks for the workbook inputs, the fitted line and the value rankings."""
+"""Regression checks for the historical December 28 Arena snapshot."""
 
 import itertools
 import tempfile
@@ -8,9 +8,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-import analyze as api
 import arena
-from analyze_subscriptions import SUBSIDY_PATH, TIERS, fit_tier, match_subsidy
+from analyze_subscriptions import SUBSIDY_PATH, TIERS, match_subsidy
 from frontier import (
     compute_pareto_mask,
     fit_akaike_frontier,
@@ -18,6 +17,8 @@ from frontier import (
     fit_saturating,
     fit_semilog,
 )
+from research import arena_snapshot as api
+from research.arena_snapshot import fit_tier
 
 
 def efficient(cost, score):

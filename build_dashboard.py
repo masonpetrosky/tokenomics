@@ -1,27 +1,20 @@
-"""Build the interactive explorer from the same scores and costs as the workbooks."""
+"""Build the public explorer from the same AA snapshot and fit as the workbooks."""
 
 import json
+from html import escape
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from analyze import (
-    AGE_LIMIT_MONTHS,
-    GROUP_COLORS,
-    PROVIDER_COLORS,
-    RESULTS_DATE,
-    load_dataset,
-    measured_only,
-    rank_efforts,
-    rank_settings,
-)
-from analyze_subscriptions import SUBSIDY_PATH, TIERS, match_subsidy
-from arena import HLE_WEIGHT, TOKEN_WEIGHT
+from aa import AGE_LIMIT_MONTHS
+from analyze import GROUP_COLORS, PROVIDER_COLORS, load_dataset, rank_settings
+from analyze_subscriptions import SUBSIDY_PATH, TIERS, match_subsidy, plan_pool
+from frontier import BUDGET_HIGH, BUDGET_LOW
 
 ROOT = Path(__file__).resolve().parent
 OUT_HTML = ROOT / "docs" / "index.html"
-EFFORTS = ["none given", "non-reasoning", "low", "medium", "high", "xhigh", "max", "persistent"]
+EFFORTS = ["unspecified", "non-reasoning", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"]
 
 
 def classify_family(model: str, provider: str) -> str:
@@ -46,72 +39,53 @@ def classify_family(model: str, provider: str) -> str:
     return "other"
 
 
-def effort_table(df: pd.DataFrame) -> tuple[str, str]:
-    """Return header cells and rows comparing each model's efforts on its own line."""
-    efforts = rank_efforts(rank_settings(df)[0])
-    columns = sorted(efforts.Effort.unique(), key=EFFORTS.index)
-    head = "".join(f'<th class="num">{"xHigh" if e == "xhigh" else e.capitalize()}</th>' for e in columns)
-    rows = []
-    for model, group in efforts.groupby("Model", sort=False):
-        values = group.set_index("Effort")["Score Above Expected"]
-        cells = []
-        for effort in columns:
-            if effort not in values:
-                cells.append('<td class="num muted">—</td>')
-            elif values.nunique() == 1:
-                cells.append('<td class="num muted">Tie</td>')
-            elif values[effort] == values.max():
-                cells.append(f'<td class="num"><b class="badge b-par">{values[effort]:+.1f}</b></td>')
-            else:
-                cells.append(f'<td class="num">{values[effort]:+.1f}</td>')
-        rows.append(f'            <tr data-model="{model}"><th scope="row">{model}</th>{"".join(cells)}</tr>')
-    return head, "\n".join(rows)
-
-
 def main() -> None:
     OUT_HTML.parent.mkdir(parents=True, exist_ok=True)
-    df = load_dataset()
-    n_measured = len(measured_only(df))
-    y_min = float(np.floor(df.Score.min() / 50) * 50 - 10)
-    y_max = float(np.ceil(df.Score.max() / 50) * 50 + 10)
-    sub_rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
+    df, refs = load_dataset()
+    df, fit = rank_settings(df)
+    y_min = float(np.floor(df.Score.min() / 25) * 25 - 5)
+    y_max = float(np.ceil(df.Score.max() / 25) * 25 + 5)
+    rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
+    plans = plan_pool(df, rules, include_extra=True).set_index("AA ID")
     presets = {f"sub{tier}": {} for tier in TIERS}
     families = {}
     records = []
     for _, r in df.iterrows():
-        prov = str(r["Provider"])
-        model = str(r["Model"])
-        family = classify_family(model, prov)
-        if r.PGrp != "Other":
-            rule = match_subsidy(model, sub_rules)
-            families.setdefault(family, set()).add(model)
+        model = r.Model
+        family = classify_family(model, r.Provider)
+        plan = r["AA ID"] in plans.index
+        extra = plan and bool(plans.at[r["AA ID"], "Additional"])
+        if plan:
+            rule = match_subsidy(model, rules)
+            families.setdefault(family, set()).add(
+                model + ("*" if extra and not ((plans.Model == model) & ~plans.Additional).any() else "")
+            )
             for tier in TIERS:
                 multiple = float(rule[f"Sub_Mult_{tier}"])
                 if presets[f"sub{tier}"].setdefault(family, multiple) != multiple:
                     raise ValueError(f"Conflicting subscription prices in {family}")
         records.append(
             {
-                "model": model,
-                "provider": prov,
-                "pgrp": str(r["PGrp"]),
+                "id": r["AA ID"],
+                "model": escape(model),
+                "provider": escape(r.Provider),
+                "pgrp": r.PGrp,
                 "family": family,
-                "effort": str(r["Effort"]),
-                "api_cost": float(r["Cost"]),
-                "score": float(r["Score"]),
-                "source": r.Source,
-                "cost_source": r["Cost Source"],
-                "preliminary": bool(r.Preliminary),
-                "ci": [int(r["CI Low"]), int(r["CI High"])] if pd.notna(r["CI Low"]) else None,
-                "hle": float(r["HLE-Diamond"]),
-                "tokens": int(r["Output Tokens"]),
-                "index": float(r["Effort Index"]),
+                "effort": escape(r.Effort),
+                "api_cost": r.Cost,
+                "score": r.Score,
+                "share": r["Budget Share"],
+                "released": r.Released,
+                "profile": escape(r.Profile),
+                "plan": plan,
+                "extra": extra,
             }
         )
 
     sliders = []
     for family, models in families.items():
         multiple = presets["sub100"][family]
-        title = " / ".join(sorted(models))
+        title = escape(" / ".join(sorted(models)))
         sliders.append(f"""
         <div class="slider-item">
           <label for="sl_{family}">{title} <span id="val_{family}">{multiple:.1f}x</span></label>
@@ -122,11 +96,16 @@ def main() -> None:
         f'          <label><input type="checkbox" class="prov-chk" value="{p}" checked /> {p}</label>'
         for p in PROVIDER_COLORS
     )
-    effort_head, effort_rows = effort_table(df)
-    data_json = json.dumps(records, allow_nan=False)
+    weights_html = "".join(
+        f'<tr><td>{row.Benchmark}</td><td class="num">{row["Average Score"]:.2f}</td>'
+        f'<td class="num">${row["Average Cost"]:.4f}</td><td class="num">{row.Weight:.2%}</td></tr>'
+        for _, row in refs.sort_values("Weight", ascending=False).iterrows()
+    )
+    data_json = json.dumps(records, allow_nan=False).replace("<", r"\u003c")
     tier_json = json.dumps(presets, allow_nan=False)
     n_total = len(records)
-    results_date = f"{RESULTS_DATE:%B} {RESULTS_DATE.day}, {RESULTS_DATE.year}"
+    date = pd.Timestamp(df.Snapshot.iloc[0])
+    results_date = f"{date:%B} {date.day}, {date.year}"
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -235,8 +214,7 @@ def main() -> None:
     .toggles .direct {{ color: var(--accent); font-weight: 650; min-height: 32px; }}
     .legend-note {{ color: #475569; font-size: .82rem; margin: .35rem 0 0; }}
     .legend-note b {{ color: #0f172a; }}
-    .source {{ font-size: .78rem; font-weight: 550; color: #475569; }}
-    .source.measured {{ color: #0f766e; font-weight: 650; }}
+
     .sliders-grid {{
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -269,7 +247,7 @@ def main() -> None:
     .kpi .k-label {{ font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700; }}
     .kpi .k-val {{ font-size: 1.22rem; font-weight: 700; margin-top: 0.2rem; color: var(--text); }}
     .kpi .k-sub {{ font-size: 0.8rem; color: var(--muted); margin-top: 0.12rem; }}
-    #chart {{ width: 100%; height: 575px; }}
+    #chart {{ width: 100%; height: 575px; overflow: clip; }}
     @media (max-width: 720px) {{
       header {{ padding: 1rem; }}
       header a {{ margin: 0 1rem 0 0; }}
@@ -375,7 +353,7 @@ def main() -> None:
     .phone-sort, .phone-list, .ranking-info, .pareto-star {{ display: none; }}
     @media (max-width: 720px) {{
       .effort-wrap table, .effort-wrap thead, .effort-wrap tbody {{ display: block; }}
-      .effort-wrap tr {{ display: grid; grid-template-columns: repeat({effort_head.count("<th")}, 1fr); }}
+      .effort-wrap tr {{ display: grid; grid-template-columns: repeat(var(--columns), minmax(54px, 1fr)); }}
       .effort-wrap th, .effort-wrap td {{ padding: .4rem .35rem; }}
       .effort-wrap td {{ padding-bottom: .6rem; }}
       .effort-wrap thead th:first-child {{ display: none; }}
@@ -502,6 +480,36 @@ def main() -> None:
       .phone-list dl {{ font-size: .82rem; }}
       .phone-list dl {{ margin-inline: 1.6rem 1.3rem; }}
     }}
+    .slider-item label {{ gap: .5rem; }}
+    .slider-item span {{ white-space: nowrap; }}
+    .method {{ color: #475569; font-size: .88rem; }}
+    .method summary {{ cursor: pointer; color: var(--text); font-weight: 650; }}
+    .method table {{ max-width: 780px; }}
+    .method p {{ max-width: 95ch; }}
+    .method a, .ranking-panel a {{ color: var(--accent); }}
+    .budget {{ display:flex; gap:.65rem 1rem; align-items:center; flex-wrap:wrap; margin-top:.85rem; border-top:1px solid var(--border); padding-top:.85rem; font-size:.88rem; }}
+    #budgetCap {{ flex:1 1 125px; min-width:100px; accent-color:var(--accent); }}
+    #budgetResult {{ color:#115e59; font-weight:600; }}
+    #budgetAmount {{ min-width:4em; display:inline-block; font-variant-numeric:tabular-nums; }}
+    .budget button {{ padding:.35rem .6rem; border:1px solid var(--border); background:var(--bg); color:var(--accent); border-radius:6px; cursor:pointer; }}
+    .budget button:hover {{ background:#ccfbf1; }}
+    .effort-wrap table {{ min-width:fit-content; }}
+    .effort-wrap th {{ white-space:normal; }}
+    .entry-model {{ overflow-wrap:anywhere; }}
+    .kpi {{ overflow-wrap:anywhere; }}
+    .muted {{ color:#64748b; }}
+    .star-note {{ color:#875415; }}
+    @media(max-width:720px) {{
+      main {{ padding:0 .6rem; margin-top:.75rem; }}
+      .card {{ padding:.8rem; }}
+      .ranking-panel {{ padding-bottom:0; }}
+      .effort-wrap table {{ min-width:calc(64px * var(--columns)); }}
+      .effort-wrap td, .effort-wrap th {{ font-size:.76rem; }}
+      .effort-wrap th {{ overflow-wrap:anywhere; }}
+      #budgetResult {{ flex-basis:100%; }}
+      .method td,.method th {{ padding:.45rem .2rem; font-size:.75rem; white-space:normal; }}
+      .method td:first-child {{ overflow-wrap:anywhere; }}
+    }}
   </style>
 </head>
 <body>
@@ -509,12 +517,13 @@ def main() -> None:
     <div class="wrap">
       <div>
         <h1>Tokenomics · Model value explorer</h1>
-        <p><a href="https://arena.ai/leaderboard/agent" target="_blank">Agent Arena Index</a> · {results_date} · {n_measured} measured settings and {n_total - n_measured} estimates across {df.Model.nunique()} models under {AGE_LIMIT_MONTHS} months old.</p>
-        <p>We estimate both score and cost from the same model’s <a href="https://artificialanalysis.ai/evaluations" target="_blank">Artificial Analysis</a> results using {HLE_WEIGHT:.0%} HLE-Diamond and {TOKEN_WEIGHT:.0%} log output tokens. <a href="https://github.com/masonpetrosky/tokenomics#how-reasoning-levels-are-scaled" target="_blank">Method</a></p>
+        <p>{results_date} · {n_total} settings across {df.Model.nunique()} models released in the last {AGE_LIMIT_MONTHS} months</p>
+        <p>Quality combines nine <a href="https://artificialanalysis.ai/evaluations" target="_blank" rel="noopener">Artificial Analysis</a> benchmarks. The ${BUDGET_LOW:.2f}–${BUDGET_HIGH:g} fit subtracts <b>{fit.slope:.2f} points</b> per cost doubling. <a href="#method">How it works</a></p>
       </div>
       <div>
-        <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
-        <a href="https://github.com/masonpetrosky/tokenomics/blob/main/SUBSCRIPTIONS.md" target="_blank">Subscriptions Report</a>
+        <a href="#ranking">Rankings ↓</a>
+        <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub</a>
+        <a href="https://github.com/masonpetrosky/tokenomics/blob/main/SUBSCRIPTIONS.md" target="_blank">Subscription report</a>
       </div>
     </div>
   </header>
@@ -524,21 +533,25 @@ def main() -> None:
       <div class="mode-bar">
         <div class="btn-group" id="modeButtons">
           <button class="mode-btn active" data-mode="api">API pricing</button>
-          <button class="mode-btn" data-mode="sub20">Sub: $20/mo</button>
-          <button class="mode-btn" data-mode="sub100">Sub: $100/mo</button>
-          <button class="mode-btn" data-mode="sub200">Sub: $200/mo</button>
+          <button class="mode-btn" data-mode="sub20">$20/mo</button>
+          <button class="mode-btn" data-mode="sub100">$100/mo</button>
+          <button class="mode-btn" data-mode="sub200">$200/mo</button>
         </div>
         <div class="toggles">
 {provider_html}
           <label id="otherProvWrap"><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
-          <label class="direct"><input type="checkbox" id="measuredOnly" /> Measured only</label>
+          <label class="direct hidden" id="extraWrap"><input type="checkbox" id="extraPlans" /> Include {plans.Additional.sum()} unverified settings</label>
           <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
         </div>
       </div>
 
-      <div id="subControls" class="sliders-grid hidden">
+      <p id="planNote" class="legend-note hidden">Estimated costs assume full use. Settings marked * use model-level allowances and may be unavailable.</p>
+      <details id="subControls" class="method hidden" style="margin-top:.6rem">
+        <summary>Adjust plan multipliers</summary>
+        <div class="sliders-grid">
 {slider_html}
-      </div>
+        </div>
+      </details>
     </section>
 
     <section class="kpis">
@@ -548,7 +561,7 @@ def main() -> None:
         <div class="k-sub" id="kpiTopSub">—</div>
       </div>
       <div class="kpi">
-        <div class="k-label">Highest Arena score</div>
+        <div class="k-label">Highest quality</div>
         <div class="k-val" id="kpiScore">—</div>
         <div class="k-sub" id="kpiScoreSub">—</div>
       </div>
@@ -558,7 +571,7 @@ def main() -> None:
         <div class="k-sub" id="kpiCountSub">—</div>
       </div>
       <div class="kpi">
-        <div class="k-label">Best provider by mean value</div>
+        <div class="k-label">Highest mean value</div>
         <div class="k-val" id="kpiProv">—</div>
         <div class="k-sub" id="kpiProvSub">—</div>
       </div>
@@ -566,10 +579,16 @@ def main() -> None:
 
     <section class="card">
       <div id="chart"></div>
-      <p class="legend-note"><b>◆ Measured</b> by Arena &nbsp; · &nbsp; <b>● Estimated</b> from another effort &nbsp; · &nbsp; <b>†</b> Uses preliminary Arena data. The fitted line updates with provider and measurement filters.</p>
+      <p class="legend-note" id="plotNote"></p>
+      <div class="budget" id="budgetPanel">
+        <label for="budgetCap">Budget per task <b id="budgetAmount">$1.00</b></label>
+        <input type="range" min="{BUDGET_LOW*100:g}" max="{BUDGET_HIGH*100:g}" value="100" id="budgetCap" aria-label="API budget in cents per task" />
+        <button type="button" data-cap="42">$0.42</button><button type="button" data-cap="43">$0.43</button>
+        <span id="budgetResult" aria-live="polite"></span>
+      </div>
     </section>
 
-    <section class="card ranking-panel">
+    <section class="card ranking-panel" id="ranking">
       <svg width="0" height="0" style="position:absolute" aria-hidden="true">
         <symbol id="paretoStar" viewBox="0 0 24 24">
           <path fill="currentColor" d="M12 1.5l3.22 6.82 7.48 1.02-5.47 5.18 1.36 7.38L12 18.3l-6.59 3.6 1.36-7.38L1.3 9.34l7.48-1.02z"/>
@@ -590,7 +609,7 @@ def main() -> None:
           <input type="search" aria-label="Search settings" id="searchBox" placeholder="Model, provider or effort" />
         </div>
       </div>
-      <p id="rankingHelp" class="table-sub">Value is the number of Arena points above or below the fitted line at the median cost per task. Plan views divide that cost by the subsidy. A Pareto setting offers the highest score at its price with no cheaper match. Search and Pareto only preserve the ranks. Measured only refits the line using direct Arena results.</p>
+      <p id="rankingHelp" class="table-sub">Value subtracts {fit.slope:.2f} points per cost doubling relative to $1. “Vs. fit” shows quality above or below the line at that price. A Pareto setting has no cheaper match or stronger option at the same price. Search and Pareto only preserve ranks.</p>
       <div class="phone-sort">
         <select id="phoneSort" aria-label="Sort by"></select>
         <button type="button" id="reverseSort" aria-label="Reverse sort order">
@@ -608,11 +627,11 @@ def main() -> None:
               <th class="sortable" data-sort="model" tabindex="0" aria-sort="none">Model<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="effort" tabindex="0" aria-sort="none">Effort<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="eff_cost" tabindex="0" aria-sort="none">$/task<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="sae" tabindex="0" aria-sort="none">Value<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="value" tabindex="0" aria-sort="none">Value<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="pareto" tabindex="0" aria-sort="none">Pareto<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Arena<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="expected" tabindex="0" aria-sort="none">Fitted<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="sortable" data-sort="source" tabindex="0" aria-sort="none">Source<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Quality<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="sae" tabindex="0" aria-sort="none">Vs. fit<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="share" tabindex="0" aria-sort="none" title="Share of fitted API budgets">API budget share<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="provider" tabindex="0" aria-sort="none">Provider<span class="sort-ind" aria-hidden="true"></span></th>
             </tr>
           </thead>
@@ -623,16 +642,20 @@ def main() -> None:
 
     <section class="card" id="effortPanel">
       <h3 style="margin:0;font-size:1.05rem;">Efforts within each model</h3>
-      <p class="table-sub" style="margin-bottom:0;">Each row shows points above or below that model’s own line. With only one measurement, the shared formula puts all efforts on the same line, so they tie here. The overall ranking compares all models together. A dash means no data.</p>
-      <div class="effort-wrap">
-        <table>
-          <thead><tr><th>Model</th>{effort_head}</tr></thead>
-          <tbody id="effortBody">
-{effort_rows}
-          </tbody>
-        </table>
-      </div>
+      <p class="table-sub">The highest value in each row is highlighted. All efforts use the same points per doubling as the main ranking.</p>
+      <div class="effort-wrap"><table id="effortTable"></table></div>
     </section>
+    <details class="card method" id="method">
+      <summary>How quality, cost and value are calculated</summary>
+      <p>We use settings with complete scores and positive task costs on all nine benchmarks. On each update we rescale each test so the average across the {n_total} settings is 100. A test’s weight is proportional to its average cost per task. The API price averages one task from each test.</p>
+      <table>
+        <thead><tr><th>Benchmark</th><th class="num">Mean score</th><th class="num">$/task</th><th class="num">Weight</th></tr></thead>
+        <tbody>{weights_html}</tbody>
+      </table>
+      <p>We fit a straight line to the best quality affordable from ${BUDGET_LOW:.2f} to ${BUDGET_HIGH:g} per task. Each doubling of the budget counts equally. API budget share is the percentage of that log budget range where the setting offers the best affordable quality. A setting can be efficient and have zero share. We still rank it.</p>
+      <p>Value = quality − {fit.slope:.2f} × log₂(price in dollars). Filtered views and subscriptions keep this same API rate. Each plan divides API cost by the selected multiplier and centers its line on the plan’s efficient settings. The budget control only shows the best quality you can afford.</p>
+      <p><a href="https://github.com/masonpetrosky/tokenomics#methodology" target="_blank" rel="noopener">Full methodology and data</a></p>
+    </details>
   </main>
 
   <script>
@@ -646,11 +669,11 @@ def main() -> None:
       rank: "asc",
       model: "asc",
       provider: "asc",
-      source: "asc",
+      share: "desc",
       effort: "desc",
       eff_cost: "asc",
       score: "desc",
-      expected: "desc",
+      value: "desc",
       sae: "desc",
       pareto: "desc",
     }};
@@ -678,155 +701,124 @@ def main() -> None:
       }});
     }}
 
-    function olsFromFeature(zs, ys) {{
-      const n = ys.length;
-      const zMean = zs.reduce((a, b) => a + b, 0) / n;
-      const yMean = ys.reduce((a, b) => a + b, 0) / n;
-      let num = 0, den = 0;
-      for (let i = 0; i < n; i++) {{
-        const dz = zs[i] - zMean;
-        num += dz * (ys[i] - yMean);
-        den += dz * dz;
-      }}
-      if (den <= 1e-18) return {{ a: 0, b: 0, rss: Infinity }};
-      const b = num / den;
-      if (b <= 0) return {{ a: 0, b: 0, rss: Infinity }};
-      const a = yMean - b * zMean;
-      let rss = 0;
-      for (let i = 0; i < n; i++) {{
-        const err = ys[i] - (a + b * zs[i]);
-        rss += err * err;
-      }}
-      return {{ a, b, rss }};
+    const SLOPE = {float(fit.slope)!r};
+    const API_INTERCEPT = {float(fit.intercept)!r};
+    const $ = id => document.getElementById(id);
+    const fmtScore = x => x.toFixed(2);
+    const fmtShare = r => (100*r.share).toFixed(2) + "%";
+    const nameOf = r => r.model + (r.effort === "unspecified" ? "" : " " + effortLabel(r.effort));
+    const effortLabel = e => e === "xhigh" ? "xHigh" : e.charAt(0).toUpperCase() + e.slice(1);
+    const extraTag = r => r.extra && currentMode !== "api" ? ' <span class="star-note">*</span>' : "";
+
+
+    function updateBudget() {{
+      const cap = Number($("budgetCap").value) / 100;
+      const best = currentRows.filter(r => r.api_cost <= cap)
+        .sort((a,b) => b.score-a.score || a.api_cost-b.api_cost)[0];
+      $("budgetAmount").textContent = "$" + cap.toFixed(2);
+      $("budgetCap").setAttribute("aria-valuetext", "$" + cap.toFixed(2) + " per task");
+      $("budgetResult").innerHTML = best
+        ? "Best quality · " + nameOf(best) + " · " + fmtScore(best.score) + " at " + fmtCost(best.api_cost)
+        : "No selected setting fits this budget";
     }}
 
-    // Every price uses this. It charges the same amount of score for each doubling of cost,
-    // and it matches fit_semilog in frontier.py.
-    function fitLogLine(paretoRows) {{
-      const ys = paretoRows.map(r => r.score);
-      if (ys.length === 1) return {{ predict: () => ys[0] }};
-      const ols = olsFromFeature(paretoRows.map(r => Math.log(r.eff_cost)), ys);
-      return {{ predict: c => ols.a + ols.b * Math.log(c) }};
-    }}
-
-    const measurementFilter = document.getElementById("measuredOnly");
-    measurementFilter.checked = new URLSearchParams(location.search).get("measured") === "1";
-    const measured = r => r.source === "Measured" && r.cost_source === "Measured";
-    const origin = r => r.source + (r.preliminary ? " †" : "");
-    const fmtScore = x => x.toLocaleString("en-US", {{ maximumFractionDigits: 1 }});
-    function estimateBasis(r) {{
-      const known = RAW_DATA.filter(a => a.model === r.model && a.source === "Measured")
-        .sort((a, b) => a.index - b.index);
-      const label = a => a.effort === "xhigh" ? "xHigh" : a.effort.charAt(0).toUpperCase() + a.effort.slice(1);
-      if (r.source === "Interpolated") {{
-        const i = known.findIndex(a => a.index >= r.index);
-        const lo = known[Math.max(0, i - 1)], hi = known[Math.max(1, i)];
-        if (!hi) return label(lo) + " · " + fmtScore(lo.score);
-        const fraction = (r.index - lo.index) / (hi.index - lo.index);
-        return `${{(100 * fraction).toFixed(1)}}% · ${{label(lo)}} → ${{label(hi)}}`;
+    function renderEfforts(rows) {{
+      const models = new Map();
+      for (const r of rows) {{
+        if (!models.has(r.model)) models.set(r.model, new Map());
+        models.get(r.model).set(r.effort, r);
       }}
-      const a = r.index < known[0].index ? known[0] : known[known.length - 1];
-      return `${{label(a)}} · ${{fmtScore(a.score)}} · ${{fmtCost(a.api_cost)}}`;
+      const choices = [...models].filter(([,efforts]) => efforts.size > 1);
+      $("effortPanel").classList.toggle("hidden", !choices.length);
+      const cols = [...new Set(choices.flatMap(([,efforts]) => [...efforts.keys()]))]
+        .sort((a,b) => effortRank(a)-effortRank(b));
+      const table = $("effortTable");
+      table.style.setProperty("--columns", Math.max(1,cols.length));
+      table.innerHTML = '<thead><tr><th>Model</th>' + cols.map(c => '<th class="num">' +
+        effortLabel(c) + '</th>').join("") + '</tr></thead><tbody>' +
+        choices.map(([model, efforts]) => {{
+          const max = Math.max(...[...efforts.values()].map(r => r.value));
+          return '<tr><th scope="row">' + model + '</th>' + cols.map(c => {{
+            const r = efforts.get(c);
+            if (!r) return '<td class="num muted">—</td>';
+            const label = fmtScore(r.value) + extraTag(r);
+            return '<td class="num">' + (r.value === max ? '<b class="badge b-par">' +
+              label + '</b>' : label) + '</td>';
+          }}).join("") + '</tr>';
+        }}).join("") + '</tbody>';
     }}
-    function scoreDetail(r, sep = " · ") {{
-      if (r.ci) return `95% CI ${{r.ci.map(fmtScore).join("–")}}`;
-      const label = r.source === "Interpolated" ? "Share of gap" : "From";
-      return `HLE-Diamond ${{r.hle.toFixed(1)}}%${{sep}}${{fmtScore(r.tokens)}} output tokens${{sep}}${{label}} ${{r.basis}}`;
-    }}
-    for (const r of RAW_DATA) if (r.source !== "Measured") r.basis = estimateBasis(r);
 
     function recompute() {{
-      const activeProvs = new Set(
-        Array.from(document.querySelectorAll(".prov-chk:checked")).map(c => c.value)
-      );
+      const active = new Set(Array.from(document.querySelectorAll(".prov-chk:checked")).map(c => c.value));
       const isSub = currentMode.startsWith("sub");
-      document.getElementById("otherProvWrap").classList.toggle("hidden", isSub || !RAW_DATA.some(r => r.pgrp === "Other"));
+      const extra = $("extraPlans").checked;
+      $("otherProvWrap").classList.toggle("hidden", isSub);
+      $("extraWrap").classList.toggle("hidden", !isSub);
+      $("planNote").classList.toggle("hidden", !isSub);
+      $("budgetPanel").classList.toggle("hidden", isSub);
+      $("plotNote").textContent = isSub
+        ? "The plan line keeps the API rate of " + SLOPE.toFixed(2) + " points per doubling. Effective cost assumes full use of the plan."
+        : "The shaded area is the ${BUDGET_LOW:.2f}–${BUDGET_HIGH:g} fitting range. Steps show the best quality affordable from the selected providers. API shares use the full market.";
       const subs = getSliderSubs();
-      let rows = RAW_DATA.filter(r => {{
-        if (!activeProvs.has(r.pgrp)) return false;
-        if (measurementFilter.checked && !measured(r)) return false;
-        if (isSub && r.pgrp === "Other") return false;
-        return true;
-      }}).map(r => {{
-        const mult = isSub ? subs[r.family] : 1;
-        return {{ ...r, eff_cost: r.api_cost / mult, mult }};
-      }});
-
-      // No model in this snapshot has the three measured efforts needed for a fit.
-      document.getElementById("effortPanel").classList.toggle("hidden", measurementFilter.checked || !rows.length);
-      const shownModels = new Set(rows.map(r => r.model));
-      document.querySelectorAll("#effortBody tr").forEach(tr => {{
-        tr.classList.toggle("hidden", !shownModels.has(tr.dataset.model));
-      }});
-
-      if (rows.length === 0) {{
+      const rows = RAW_DATA.filter(r => active.has(r.pgrp) && (!isSub || (r.plan && (!r.extra || extra))))
+        .map(r => {{
+          const mult = isSub ? subs[r.family] : 1;
+          const eff_cost = r.api_cost / mult;
+          return {{ ...r, eff_cost, mult, value: r.score - SLOPE * Math.log2(eff_cost) }};
+        }});
+      if (!rows.length) {{
         currentRows = [];
-        document.getElementById("kpiTopModel").textContent = "—";
-        document.getElementById("kpiTopSub").textContent = "Select at least one provider";
-        document.getElementById("kpiScore").textContent = "—";
-        document.getElementById("kpiScoreSub").textContent = "No settings displayed";
-        document.getElementById("kpiPareto").textContent = "—";
-        document.getElementById("kpiCountSub").textContent = "—";
-        document.getElementById("kpiProv").textContent = "—";
-        document.getElementById("kpiProvSub").textContent = "—";
-        if (window.Plotly) Plotly.newPlot("chart", [], {{
-          xaxis: {{ type: "log", title: costTitle(isSub), gridcolor: "#e2e8f0", tickprefix: "$" }},
-          yaxis: {{ title: "Agent Arena Index", gridcolor: "#e2e8f0", range: [{y_min:g}, {y_max:g}] }},
-          margin: {{ l: 64, r: 24, t: 20, b: 56 }},
-          paper_bgcolor: "#ffffff",
-          plot_bgcolor: "#ffffff",
-        }}, {{ responsive: true, displaylogo: false }});
+        ["kpiTopModel","kpiScore","kpiPareto","kpiProv","kpiCountSub","kpiScoreSub","kpiProvSub"]
+          .forEach(id => $(id).textContent = "—");
+        $("kpiTopSub").textContent = "Select at least one provider";
+        if (window.Plotly) Plotly.purge("chart");
+        $("chart").textContent = "No providers selected";
         renderTable();
+        updateBudget();
+        renderEfforts(rows);
         return;
       }}
 
-      // Only the efficient set determines the fitted line, including in filtered views.
-      rows.forEach(r => {{
+      for (const r of rows) {{
         r.pareto = !rows.some(t =>
           (t.eff_cost < r.eff_cost && t.score >= r.score) ||
-          (t.eff_cost === r.eff_cost && t.score > r.score)
-        );
-      }});
-      const efficient = rows.filter(r => r.pareto).sort((a, b) => a.eff_cost - b.eff_cost);
-      const paretoRows = efficient.filter((r, i) => !i || r.eff_cost !== efficient[i-1].eff_cost);
-      const fit = fitLogLine(paretoRows);
-      rows.forEach(r => {{
-        r.expected = fit.predict(r.eff_cost);
-        r.sae = r.score - r.expected;
-      }});
-      const minC = Math.min(...rows.map(r => r.eff_cost)) * 0.8;
-      const maxC = Math.max(...rows.map(r => r.eff_cost)) * 1.25;
-      const gridX = Array.from({{length: 111}}, (_, i) => minC * (maxC / minC) ** (i / 110));
-      const gridY = gridX.map(fit.predict);
-
-      rows.sort((a, b) => b.sae - a.sae);
-      rows.forEach((r, idx) => r.rank = idx + 1);
-      currentRows = rows;
-
-      if (rows.length > 0) {{
-        const top = rows[0];
-        document.getElementById("kpiTopModel").textContent = `${{top.model}} (${{top.effort}})`;
-        document.getElementById("kpiTopSub").textContent = `${{fmtSigned(top.sae)}} points · ${{fmtCost(top.eff_cost)}} · ${{origin(top)}}`;
-        const best = paretoRows[paretoRows.length - 1];
-        document.getElementById("kpiScore").textContent = fmtScore(best.score);
-        document.getElementById("kpiScoreSub").textContent = `${{best.model}} (${{best.effort}}) · ${{fmtCost(best.eff_cost)}} · ${{origin(best)}}`;
-        document.getElementById("kpiPareto").textContent = `${{efficient.length}} of ${{rows.length}}`;
-        document.getElementById("kpiCountSub").textContent = "No cheaper setting scores as high";
-
-        const provMap = {{}};
-        rows.forEach(r => {{
-          if (!provMap[r.pgrp]) provMap[r.pgrp] = [];
-          provMap[r.pgrp].push(r.sae);
-        }});
-        const provBest = Object.entries(provMap)
-          .map(([p, arr]) => [p, arr.reduce((a, b) => a + b, 0) / arr.length])
-          .sort((a, b) => b[1] - a[1])[0];
-        document.getElementById("kpiProv").textContent = provBest[0];
-        document.getElementById("kpiProvSub").textContent = `Mean ${{fmtSigned(provBest[1])}} vs. fitted line`;
+          (t.eff_cost === r.eff_cost && t.score > r.score));
       }}
+      const efficient = rows.filter(r => r.pareto).sort((a,b) => a.eff_cost-b.eff_cost);
+      const paretoRows = efficient.filter((r,i) => !i || r.eff_cost !== efficient[i-1].eff_cost);
+      const intercept = isSub ? efficient.reduce((a,r) => a+r.value,0)/efficient.length : API_INTERCEPT;
+      rows.sort((a,b) => b.value-a.value || b.score-a.score || a.model.localeCompare(b.model));
+      rows.forEach((r,i) => {{
+        r.expected = intercept + SLOPE * Math.log2(r.eff_cost);
+        r.sae = r.value - intercept;
+        r.rank = i && r.value === rows[i-1].value ? rows[i-1].rank : i+1;
+      }});
+      currentRows = rows;
+      const minC = Math.min(...rows.map(r => r.eff_cost), isSub ? Infinity : {BUDGET_LOW}) * .8;
+      const maxC = Math.max(...rows.map(r => r.eff_cost), isSub ? 0 : {BUDGET_HIGH}) * 1.25;
+      const gridX = Array.from({{length:111}}, (_,i) => minC * (maxC/minC) ** (i/110));
+      const gridY = gridX.map(c => intercept + SLOPE*Math.log2(c));
 
-      renderPlot(rows, paretoRows, gridX, gridY, isSub);
+      const top = rows[0], best = paretoRows.at(-1);
+      $("kpiTopModel").innerHTML = nameOf(top) + extraTag(top);
+      $("kpiTopSub").textContent = fmtScore(top.value) + " value · " + fmtCost(top.eff_cost) + " per task";
+      $("kpiScore").textContent = fmtScore(best.score);
+      $("kpiScoreSub").innerHTML = nameOf(best) + extraTag(best) + " · " + fmtCost(best.eff_cost);
+      $("kpiPareto").textContent = efficient.length + " of " + rows.length;
+      $("kpiCountSub").textContent = "No cheaper setting scores as high";
+      const providers = new Map();
+      for (const r of rows) {{
+        if (!providers.has(r.provider)) providers.set(r.provider, []);
+        providers.get(r.provider).push(r.value);
+      }}
+      const [provider, mean, n] = [...providers].map(([p,vals]) =>
+        [p,vals.reduce((a,b)=>a+b,0)/vals.length,vals.length]).sort((a,b)=>b[1]-a[1])[0];
+      $("kpiProv").innerHTML = provider;
+      $("kpiProvSub").textContent = fmtScore(mean) + " across " + n + (n===1 ? " setting" : " settings");
+      updateBudget();
+      renderEfforts(rows);
       renderTable();
+      renderPlot(rows,paretoRows,gridX,gridY,isSub);
     }}
 
     function fmtCost(c) {{
@@ -836,7 +828,7 @@ def main() -> None:
     function costTitle(isSub) {{
       return isSub
         ? "Effective cost per task (USD, log scale)"
-        : "Median cost per task (USD, log scale)";
+        : "Mean cost per task (USD, log scale)";
     }}
 
     function renderPlot(rows, paretoRows, gridX, gridY, isSub) {{
@@ -846,20 +838,21 @@ def main() -> None:
         chart.style.height = "auto";
         return;
       }}
+      if (!chart.classList.contains("js-plotly-plot")) chart.replaceChildren();
       const traces = [
         {{
           x: gridX,
           y: gridY,
           mode: "lines",
           line: {{ color: "#1E293B", width: 2.5 }},
-          name: "Fitted frontier",
+          name: "Value fit",
           hoverinfo: "skip",
         }},
         {{
-          x: paretoRows.map(r => r.eff_cost),
-          y: paretoRows.map(r => r.score),
+          x: [...paretoRows.map(r => r.eff_cost), gridX.at(-1)],
+          y: [...paretoRows.map(r => r.score), paretoRows.at(-1).score],
           mode: "lines",
-          line: {{ color: "#0F766E", width: 1.6, dash: "dash" }},
+          line: {{ color: "#0F766E", width: 1.8, shape: "hv", dash: "dash" }},
           name: `Pareto frontier (${{paretoRows.length}})`,
           hoverinfo: "skip",
         }},
@@ -874,13 +867,13 @@ def main() -> None:
           mode: "markers",
           type: "scatter",
           name: pgrp,
-          marker: {{ size: 10, symbol: sub.map(r => measured(r) ? "diamond" : "circle"), color: COLORS[pgrp], line: {{ color: "#ffffff", width: 1.2 }} }},
+          marker: {{ size: 10, symbol: "circle", color: COLORS[pgrp], line: {{ color: "#ffffff", width: 1.2 }} }},
           text: sub.map(r =>
-            `<b>${{r.model}} (${{r.effort}})</b><br>` +
-            `Arena <b>${{fmtScore(r.score)}}</b> · ${{origin(r)}}<br>` +
-            scoreDetail(r, "<br>") + "<br>" +
-            `Value: <b>${{fmtSigned(r.sae)}}</b> • Rank #${{r.rank}}<br>` +
-            `Cost/task: <b>${{fmtCost(r.eff_cost)}}</b>` +
+            `<b>${{nameOf(r)}}</b><br>` +
+            `Quality <b>${{fmtScore(r.score)}}</b> · ${{r.provider}}<br>` +
+            `Value <b>${{fmtScore(r.value)}}</b> · Rank #${{r.rank}}<br>` +
+            `Vs. fit ${{fmtSigned(r.sae)}} · API share ${{fmtShare(r)}}<br>` +
+            `Cost/task <b>${{fmtCost(r.eff_cost)}}</b>` +
             (isSub ? ` (API ${{fmtCost(r.api_cost)}} / ${{r.mult.toFixed(1)}}x)` : "") +
             (r.pareto ? "<br><b>★ Pareto efficient</b>" : "")
           ),
@@ -895,12 +888,13 @@ def main() -> None:
         for (const f of factors) ticks.push(f * 10 ** p);
       }}
       if (!ticks.some(x => x >= gridX[0] && x <= gridX.at(-1))) ticks.push(rows[0].eff_cost);
-      Plotly.newPlot("chart", traces, {{
+      Plotly.react("chart", traces, {{
+        shapes: isSub ? [] : [{{ type: "rect", xref: "x", yref: "paper", x0: {BUDGET_LOW}, x1: {BUDGET_HIGH}, y0: 0, y1: 1, layer: "below", fillcolor: "#0f766e", opacity: .05, line: {{ width: 0 }} }}],
         xaxis: {{ type: "log", title: costTitle(isSub), gridcolor: "#e2e8f0", tickvals: ticks,
           ticktext: ticks.map(t => "$" + Number(t.toPrecision(4))) }},
-        yaxis: {{ title: "Agent Arena Index", gridcolor: "#e2e8f0", range: [{y_min:g}, {y_max:g}] }},
+        yaxis: {{ title: "Quality", gridcolor: "#e2e8f0", range: [{y_min:g}, {y_max:g}] }},
         margin: {{ l: 64, r: 24, t: 20, b: 56 }},
-        legend: {{ orientation: "h", y: -0.18, x: 0, font: {{ size: 11 }} }},
+        legend: {{ orientation: "h", y: -0.22, x: 0, font: {{ size: 11 }} }},
         hovermode: "closest",
         paper_bgcolor: "#ffffff",
         plot_bgcolor: "#ffffff",
@@ -926,8 +920,8 @@ def main() -> None:
           cmp = effortRank(a.effort) - effortRank(b.effort);
           if (cmp !== 0) return cmp;
           return a.rank - b.rank;
-        case "source":
-          cmp = a.source.localeCompare(b.source);
+        case "share":
+          cmp = a.share - b.share;
           break;
         case "provider":
           cmp = a.provider.localeCompare(b.provider, undefined, {{ sensitivity: "base" }});
@@ -942,8 +936,8 @@ def main() -> None:
         case "score":
           cmp = a.score - b.score;
           break;
-        case "expected":
-          cmp = a.expected - b.expected;
+        case "value":
+          cmp = a.value - b.value;
           break;
         case "sae":
           cmp = a.sae - b.sae;
@@ -983,11 +977,11 @@ def main() -> None:
     }}
 
     function fmtSigned(v) {{
-      return (v >= 0 ? "+" : "") + v.toFixed(1);
+      return (v >= 0 ? "+" : "") + v.toFixed(2);
     }}
 
     function phoneEntry(r) {{
-      const effort = r.effort === "xhigh" ? "xHigh" : r.effort.charAt(0).toUpperCase() + r.effort.slice(1);
+      const effort = effortLabel(r.effort);
       const star = r.pareto
         ? '<svg class="pareto-star" role="img" aria-label="Pareto efficient"><use href="#paretoStar"/></svg>'
         : "";
@@ -995,23 +989,22 @@ def main() -> None:
         <details>
           <summary>
             <span class="entry-rank">${{r.rank}}</span>
-            <span class="entry-model">${{r.model}}${{star}}</span>
-            <span class="entry-value ${{r.sae >= 0 ? "pos" : "neg"}}">${{fmtSigned(r.sae)}}</span>
+            <span class="entry-model">${{r.model}}${{extraTag(r)}}${{star}}</span>
+            <span class="entry-value">${{fmtScore(r.value)}}</span>
             <span class="entry-meta">
               <span><b>${{effort}}</b><i>·</i>${{fmtCost(r.eff_cost)}}</span>
-              <span class="entry-score">Arena${{measured(r) ? "" : " est."}} <b>${{fmtScore(r.score)}}${{r.preliminary ? "†" : ""}}</b></span>
+              <span class="entry-score">Quality <b>${{fmtScore(r.score)}}</b></span>
             </span>
             <svg class="entry-arrow" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="m5 9 7 7 7-7"/>
             </svg>
           </summary>
           <dl>
-            <dt>Arena source</dt><dd>${{origin(r)}}</dd>
-            ${{r.ci ? `<dt>95% interval</dt><dd>${{r.ci.map(fmtScore).join("–")}}</dd>` : ""}}
-            <dt>API cost source</dt><dd>${{r.cost_source}}</dd>
-            <dt>HLE-Diamond</dt><dd>${{r.hle.toFixed(1)}}%</dd>
-            <dt>AA output tokens</dt><dd>${{fmtScore(r.tokens)}}</dd>
-            ${{r.basis ? `<dt>${{r.source === "Interpolated" ? "Share of gap" : "Measured at"}}</dt><dd>${{r.basis}}</dd>` : ""}}
+            <dt>Vs. fit</dt><dd>${{fmtSigned(r.sae)}}</dd>
+            <dt>API budget share</dt><dd>${{fmtShare(r)}}</dd>
+            <dt>Released</dt><dd>${{r.released}}</dd>
+            <dt>Data</dt><dd><a href="${{r.profile}}" target="_blank" rel="noopener">AA profile</a></dd>
+            ${{currentMode !== "api" ? `<dt>API price</dt><dd>${{fmtCost(r.api_cost)}}</dd><dt>Multiplier</dt><dd>${{r.mult.toFixed(1)}}×</dd>` : ""}}
             <dt>Fitted score</dt><dd>${{fmtScore(r.expected)}}</dd>
             <dt>Pareto efficient</dt><dd>${{r.pareto ? "Yes" : "No"}}</dd>
             <dt>Provider</dt><dd>${{r.provider}}</dd>
@@ -1048,14 +1041,14 @@ def main() -> None:
         return `
           <tr>
             <td class="num">${{r.rank}}</td>
-            <td><b>${{r.model}}</b></td>
-            <td>${{r.effort}}</td>
+            <td><a href="${{r.profile}}" target="_blank" rel="noopener"><b>${{r.model}}</b></a>${{extraTag(r)}}</td>
+            <td>${{effortLabel(r.effort)}}</td>
             <td class="num">${{fmtCost(r.eff_cost)}}</td>
-            <td class="num ${{r.sae >= 0 ? "pos" : "neg"}}">${{fmtSigned(r.sae)}}</td>
+            <td class="num"><b>${{fmtScore(r.value)}}</b></td>
             <td>${{parCell}}</td>
             <td class="num">${{fmtScore(r.score)}}</td>
-            <td class="num">${{fmtScore(r.expected)}}</td>
-            <td class="source ${{measured(r) ? "measured" : ""}}" title="API cost · ${{r.cost_source}} · ${{scoreDetail(r)}}">${{origin(r)}}</td>
+            <td class="num ${{r.sae >= 0 ? "pos" : "neg"}}" title="Fitted quality ${{fmtScore(r.expected)}}">${{fmtSigned(r.sae)}}</td>
+            <td class="num">${{fmtShare(r)}}</td>
             <td>${{r.provider}}</td>
           </tr>
         `;
@@ -1065,9 +1058,17 @@ def main() -> None:
     // Wire events
     document.querySelectorAll(".mode-btn").forEach(btn => {{
       btn.addEventListener("click", () => {{
-        document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
+        document.querySelectorAll(".mode-btn").forEach(b => {{
+          b.classList.toggle("active", b === btn);
+          b.setAttribute("aria-pressed", String(b === btn));
+        }});
         currentMode = btn.dataset.mode;
+        if (location.protocol.startsWith("http")) {{
+          const url = new URL(location.href);
+          if (currentMode === "api") url.searchParams.delete("tier");
+          else url.searchParams.set("tier",currentMode.slice(3));
+          history.replaceState(null, "", url);
+        }}
         document.getElementById("subControls").classList.toggle("hidden", !currentMode.startsWith("sub"));
         if (TIER_PRESETS[currentMode]) setSliders(TIER_PRESETS[currentMode]);
         recompute();
@@ -1081,16 +1082,16 @@ def main() -> None:
       }});
     }});
 
-    function updateMeasurementFilter() {{
-      if (location.protocol.startsWith("http")) {{
-        const url = new URL(location.href);
-        if (measurementFilter.checked) url.searchParams.set("measured", "1");
-        else url.searchParams.delete("measured");
-        history.replaceState(null, "", url);
-      }}
-      recompute();
-    }}
-    measurementFilter.addEventListener("change", updateMeasurementFilter);
+    $("extraPlans").addEventListener("change", recompute);
+    $("budgetCap").addEventListener("input",updateBudget);
+    document.querySelectorAll("[data-cap]").forEach(btn => btn.addEventListener("click", () => {{
+      $("budgetCap").value = btn.dataset.cap;
+      updateBudget();
+    }}));
+    const showMethod = () => {{ if (location.hash === "#method") $("method").open = true; }};
+    window.addEventListener("hashchange", showMethod);
+    document.querySelector('a[href="#method"]').addEventListener("click", () => $("method").open = true);
+    showMethod();
     document.getElementById("paretoOnly").addEventListener("change", renderTable);
     document.querySelectorAll(".prov-chk").forEach(chk => chk.addEventListener("change", recompute));
     document.getElementById("searchBox").addEventListener("input", renderTable);
@@ -1113,7 +1114,8 @@ def main() -> None:
     }});
 
     document.getElementById("resetBtn").addEventListener("click", () => {{
-      measurementFilter.checked = false;
+      $("extraPlans").checked = false;
+      $("budgetCap").value = 100;
       document.getElementById("paretoOnly").checked = false;
       document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
       document.getElementById("searchBox").value = "";
@@ -1124,10 +1126,12 @@ def main() -> None:
       }} else {{
         setSliders(TIER_PRESETS.sub100);
       }}
-      updateMeasurementFilter();
+      recompute();
     }});
 
-    recompute();
+    const requestedTier = "sub" + new URLSearchParams(location.search).get("tier");
+    const initialMode = Object.hasOwn(TIER_PRESETS, requestedTier) ? requestedTier : "api";
+    document.querySelector('[data-mode="' + initialMode + '"]').click();
   </script>
 </body>
 </html>

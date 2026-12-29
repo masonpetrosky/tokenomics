@@ -1,0 +1,50 @@
+AA ID,Model,Effort
+fdc1913b-9497-45ef-83f7-17dae756f37e,Claude Fable 5.2,high
+cfc7acb1-d903-4858-9b6c-6c7776caf8f9,Claude Fable 5.2,low
+593f2d23-247b-41c9-a679-cebd225f0a9a,Claude Fable 5.2,max
+0c9b4e05-9259-42cc-b40e-d6acbbeaa7e8,Claude Fable 5.2,medium
+76942526-cc96-46b0-bc27-29561c53ed70,Claude Fable 5.2,xhigh
+20829974-af06-497e-9f42-77fb958d43b9,Claude Haiku 5.5,high
+42908ae3-d3bd-4934-be19-fbff93d3fde8,Claude Haiku 5.5,low
+7d064a11-6e78-4030-b535-cdf940615041,Claude Haiku 5.5,max
+af26fff4-8120-41be-a5f0-86aaea023f20,Claude Haiku 5.5,medium
+41b5bf5e-daf6-42d9-b8d1-60e340a3028d,Claude Haiku 5.5,xhigh
+8dbfd68d-413f-4bfa-85e2-f862679a7268,Claude Opus 5.6,high
+a4420f12-6102-455f-a699-d3fd4487be86,Claude Opus 5.6,low
+a2357475-4e83-47bf-91a7-bf69f9c24c90,Claude Opus 5.6,max
+1eb28e69-c8b9-46bb-b40e-0faf2b8c8ed9,Claude Opus 5.6,medium
+54a371c8-20a4-4ea9-a615-61d0cc549c63,Claude Opus 5.6,xhigh
+4e04b9e9-385d-4660-8645-a29301d6eca6,Claude Sonnet 5.6,high
+16a28c51-9618-4dda-9924-da1c3a9aa219,Claude Sonnet 5.6,low
+33fa44c1-6be4-4eb6-9543-bca3a6f6a132,Claude Sonnet 5.6,max
+ba23f5c7-86e7-4292-913b-f6602720d8cd,Claude Sonnet 5.6,medium
+48835014-e7ce-46c1-b892-c0c32a1cb157,Claude Sonnet 5.6,xhigh
+ea3e1f50-f62d-41d2-849a-9af0413e4d37,GPT-6.1 Terra,high
+c955b262-a17f-4f1a-b097-6860b866295b,GPT-6.1 Terra,low
+b0c462cf-f2d0-4126-9434-28db9502219f,GPT-6.1 Terra,max
+c441e158-a87d-4116-911b-93325e4b4f1c,GPT-6.1 Terra,medium
+e8d443ba-8aca-4830-a186-ae869bb9c6fe,GPT-6.1 Terra,xhigh
+cd85e412-c43f-4535-bf8e-5ba113d97ca3,GPT-6.2 Sol,high
+a77965fb-2117-4e2c-bd8b-80b5579a7e7e,GPT-6.2 Sol,low
+a1a84b18-e8c9-48fb-8e04-6003bd9f6ff4,GPT-6.2 Sol,max
+82b37079-56d9-4451-8a1a-22b0a921f4f8,GPT-6.2 Sol,medium
+27c326a6-ec9b-415f-a29e-b1f4927484dc,GPT-6.2 Sol,xhigh
+76111b32-7646-4ecc-8b47-441b4cac4103,GPT-6.3 Astra,high
+0d39b2e4-5c40-4357-a086-3e13895cfadc,GPT-6.3 Astra,low
+1bb40beb-8574-4b7a-94ed-501ebca201d2,GPT-6.3 Astra,max
+8bab92b8-d8af-4816-acd1-0e8620b7612c,GPT-6.3 Astra,medium
+259b56fc-e0f5-47e6-9021-6ee474af7520,GPT-6.3 Astra,xhigh
+909ed0ba-bcc5-4f38-8162-08a4e187a772,Gemini 4 Carbon,high
+b3866703-a9f7-4ea2-8f3f-b361c90aaf0e,Gemini 4 Carbon,low
+0d3eaafd-54ed-4f78-bdd7-05a2db883986,Gemini 4 Carbon,medium
+9b696f5b-b5d2-4b1f-9ed5-7c1446ec8421,Gemini 4 Neon,high
+09fea5f5-7217-452d-b693-fcca01e07bdf,Gemini 4 Neon,low
+2ba1a8f6-e052-4a33-b178-4db1e86157e4,Gemini 4 Neon,medium
+7c667f2d-0149-4eb1-864c-7e66c166ad88,Gemini 4 Neon,xhigh
+2d6fe409-b577-4a78-9a14-1945c8bb47ce,Gemini Helium,high
+497fca04-bd63-40c4-a28f-346bbe8d57fe,Gemini Helium,low
+93e0c33d-1f89-4533-897a-0ec4a428eabc,Gemini Helium,medium
+ea1d8234-bcd1-4106-98dd-e0cc5570011d,Gemini Helium,xhigh
+0149249d-beff-42ff-86b7-0282a10d3560,Muse Ember 1.1,high
+77d3633a-0341-4326-965b-6dd3fc23cb55,Muse Ember 1.1,max
+eeca496e-b9fa-4290-b47c-2ab23e1bfd87,Muse Ember 1.1,xhigh
