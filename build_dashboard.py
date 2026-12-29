@@ -17,6 +17,7 @@ from analyze import (
     rank_settings,
 )
 from analyze_subscriptions import SUBSIDY_PATH, TIERS, match_subsidy
+from arena import HLE_WEIGHT, TOKEN_WEIGHT
 
 ROOT = Path(__file__).resolve().parent
 OUT_HTML = ROOT / "docs" / "index.html"
@@ -57,7 +58,9 @@ def effort_table(df: pd.DataFrame) -> tuple[str, str]:
         for effort in columns:
             if effort not in values:
                 cells.append('<td class="num muted">—</td>')
-            elif effort == group.Effort.iloc[0]:
+            elif values.nunique() == 1:
+                cells.append('<td class="num muted">Tie</td>')
+            elif values[effort] == values.max():
                 cells.append(f'<td class="num"><b class="badge b-par">{values[effort]:+.1f}</b></td>')
             else:
                 cells.append(f'<td class="num">{values[effort]:+.1f}</td>')
@@ -99,7 +102,9 @@ def main() -> None:
                 "cost_source": r["Cost Source"],
                 "preliminary": bool(r.Preliminary),
                 "ci": [int(r["CI Low"]), int(r["CI High"])] if pd.notna(r["CI Low"]) else None,
-                "aa": float(r["AA Composite"]),
+                "hle": float(r["HLE-Diamond"]),
+                "tokens": int(r["Output Tokens"]),
+                "index": float(r["Effort Index"]),
             }
         )
 
@@ -505,7 +510,7 @@ def main() -> None:
       <div>
         <h1>Tokenomics · Model value explorer</h1>
         <p><a href="https://arena.ai/leaderboard/agent" target="_blank">Agent Arena Index</a> · {results_date} · {n_measured} measured settings and {n_total - n_measured} estimates across {df.Model.nunique()} models under {AGE_LIMIT_MONTHS} months old.</p>
-        <p>We use our nine-benchmark <a href="https://artificialanalysis.ai/evaluations" target="_blank">Artificial Analysis</a> composite to estimate missing efforts from the same model.</p>
+        <p>We estimate both score and cost from the same model’s <a href="https://artificialanalysis.ai/evaluations" target="_blank">Artificial Analysis</a> results using {HLE_WEIGHT:.0%} HLE-Diamond and {TOKEN_WEIGHT:.0%} log output tokens. <a href="https://github.com/masonpetrosky/tokenomics#how-reasoning-levels-are-scaled" target="_blank">Method</a></p>
       </div>
       <div>
         <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub Repo</a>
@@ -617,8 +622,8 @@ def main() -> None:
     </section>
 
     <section class="card" id="effortPanel">
-      <h3 style="margin:0;font-size:1.05rem;">Best effort for each model</h3>
-      <p class="table-sub" style="margin-bottom:0;">Each row compares a model’s measured and estimated efforts with its own fitted line. The highlighted effort scores the most Arena points above that line. A dash means no data. A plan’s subsidy applies equally to all of a model’s efforts, so the results stay the same across prices.</p>
+      <h3 style="margin:0;font-size:1.05rem;">Efforts within each model</h3>
+      <p class="table-sub" style="margin-bottom:0;">Each row shows points above or below that model’s own line. With only one measurement, the shared formula puts all efforts on the same line, so they tie here. The overall ranking compares all models together. A dash means no data.</p>
       <div class="effort-wrap">
         <table>
           <thead><tr><th>Model</th>{effort_head}</tr></thead>
@@ -709,6 +714,26 @@ def main() -> None:
     const measured = r => r.source === "Measured" && r.cost_source === "Measured";
     const origin = r => r.source + (r.preliminary ? " †" : "");
     const fmtScore = x => x.toLocaleString("en-US", {{ maximumFractionDigits: 1 }});
+    function estimateBasis(r) {{
+      const known = RAW_DATA.filter(a => a.model === r.model && a.source === "Measured")
+        .sort((a, b) => a.index - b.index);
+      const label = a => a.effort === "xhigh" ? "xHigh" : a.effort.charAt(0).toUpperCase() + a.effort.slice(1);
+      if (r.source === "Interpolated") {{
+        const i = known.findIndex(a => a.index >= r.index);
+        const lo = known[Math.max(0, i - 1)], hi = known[Math.max(1, i)];
+        if (!hi) return label(lo) + " · " + fmtScore(lo.score);
+        const fraction = (r.index - lo.index) / (hi.index - lo.index);
+        return `${{(100 * fraction).toFixed(1)}}% · ${{label(lo)}} → ${{label(hi)}}`;
+      }}
+      const a = r.index < known[0].index ? known[0] : known[known.length - 1];
+      return `${{label(a)}} · ${{fmtScore(a.score)}} · ${{fmtCost(a.api_cost)}}`;
+    }}
+    function scoreDetail(r, sep = " · ") {{
+      if (r.ci) return `95% CI ${{r.ci.map(fmtScore).join("–")}}`;
+      const label = r.source === "Interpolated" ? "Share of gap" : "From";
+      return `HLE-Diamond ${{r.hle.toFixed(1)}}%${{sep}}${{fmtScore(r.tokens)}} output tokens${{sep}}${{label}} ${{r.basis}}`;
+    }}
+    for (const r of RAW_DATA) if (r.source !== "Measured") r.basis = estimateBasis(r);
 
     function recompute() {{
       const activeProvs = new Set(
@@ -853,7 +878,7 @@ def main() -> None:
           text: sub.map(r =>
             `<b>${{r.model}} (${{r.effort}})</b><br>` +
             `Arena <b>${{fmtScore(r.score)}}</b> · ${{origin(r)}}<br>` +
-            (r.ci ? `95% CI ${{r.ci.map(fmtScore).join("–")}}<br>` : `AA composite ${{r.aa.toFixed(3)}}<br>`) +
+            scoreDetail(r, "<br>") + "<br>" +
             `Value: <b>${{fmtSigned(r.sae)}}</b> • Rank #${{r.rank}}<br>` +
             `Cost/task: <b>${{fmtCost(r.eff_cost)}}</b>` +
             (isSub ? ` (API ${{fmtCost(r.api_cost)}} / ${{r.mult.toFixed(1)}}x)` : "") +
@@ -984,7 +1009,9 @@ def main() -> None:
             <dt>Arena source</dt><dd>${{origin(r)}}</dd>
             ${{r.ci ? `<dt>95% interval</dt><dd>${{r.ci.map(fmtScore).join("–")}}</dd>` : ""}}
             <dt>API cost source</dt><dd>${{r.cost_source}}</dd>
-            <dt>AA composite</dt><dd>${{r.aa.toFixed(3)}}</dd>
+            <dt>HLE-Diamond</dt><dd>${{r.hle.toFixed(1)}}%</dd>
+            <dt>AA output tokens</dt><dd>${{fmtScore(r.tokens)}}</dd>
+            ${{r.basis ? `<dt>${{r.source === "Interpolated" ? "Share of gap" : "Measured at"}}</dt><dd>${{r.basis}}</dd>` : ""}}
             <dt>Fitted score</dt><dd>${{fmtScore(r.expected)}}</dd>
             <dt>Pareto efficient</dt><dd>${{r.pareto ? "Yes" : "No"}}</dd>
             <dt>Provider</dt><dd>${{r.provider}}</dd>
@@ -1028,7 +1055,7 @@ def main() -> None:
             <td>${{parCell}}</td>
             <td class="num">${{fmtScore(r.score)}}</td>
             <td class="num">${{fmtScore(r.expected)}}</td>
-            <td class="source ${{measured(r) ? "measured" : ""}}" title="API cost · ${{r.cost_source}} · AA composite ${{r.aa.toFixed(3)}}">${{origin(r)}}</td>
+            <td class="source ${{measured(r) ? "measured" : ""}}" title="API cost · ${{r.cost_source}} · ${{scoreDetail(r)}}">${{origin(r)}}</td>
             <td>${{r.provider}}</td>
           </tr>
         `;

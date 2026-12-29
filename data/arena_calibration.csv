@@ -1,0 +1,8 @@
+Snapshot,Model,Effort,Score,Cost,CI Low,CI High,Preliminary,Model page
+2026-12-28,Claude Opus 5.5,max,1383,6.93,1354,1412,False,claude-opus-5.5-max-5ba8
+2026-12-28,Claude Sonnet 5.5,max,1308,4.33,1265,1351,False,claude-sonnet-5.5-max-xauo
+2026-12-28,Claude Opus 5.5,high,1282,2.25,1266,1298,False,claude-opus-5.5-high-pg90
+2026-12-28,Claude Sonnet 5.5,high,1218,0.94,1188,1247,False,claude-sonnet-5.5-high-xmha
+2026-12-28,GPT-6 Luna,max,1092,0.1,1088,1097,False,gpt-6-luna-max-yjhb
+2026-12-28,GPT-6 Luna,medium,1050,0.03,1045,1054,False,gpt-6-luna-medium-r7hw
+2026-12-28,GPT-6 Luna,low,1014,0.01,1009,1020,False,gpt-6-luna-low-v76v

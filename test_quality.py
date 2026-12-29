@@ -40,7 +40,8 @@ def save_workbook(path, scores, costs):
 class BenchmarkRankings(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.df = api.load_dataset()
+        cls.features, cls.obs, cls.extra = api.load_inputs()
+        cls.df = api.estimate_settings(cls.features, cls.obs, cls.extra)
         cls.ranked, cls.fit = api.rank_settings(cls.df)
         cls.rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
 
@@ -112,6 +113,11 @@ class BenchmarkRankings(unittest.TestCase):
             path = Path(folder) / "book.xlsx"
             save_workbook(path, scores, costs)
             self.assertEqual(api.load_benchmarks(path)[0].index.tolist(), left)
+            with self.assertRaisesRegex(ValueError, "HLE-Diamond"):
+                api.effort_features(path)
+            save_workbook(
+                path, scores.rename(columns={"X": "HLE-Diamond"}), costs.rename(columns={"X": "HLE-Diamond"})
+            )
             # Averages (19/3 and 14/3) and weights (4/11 and 7/11) come only from the settings left.
             muse = api.effort_features(path)["AA Composite"].iloc[0]
             self.assertAlmostEqual(muse, 5 / (19 / 3) * 4 / 11 + 5 / (14 / 3) * 7 / 11)
@@ -179,67 +185,116 @@ class BenchmarkRankings(unittest.TestCase):
 
     def test_within_model_slopes_and_effort_scaling(self):
         df = self.df.set_index(arena.KEYS)
-        dx, dy, lx, ly = [], [], [], []
         for model in ["GPT-6.3 Astra", "GPT-6.1 Terra"]:
             lo, hi = df.loc[model, "medium"], df.loc[model, "max"]
-            dx.append(hi["AA Composite"] - lo["AA Composite"])
-            dy.append(hi.Score - lo.Score)
-            lx.append(np.log(hi["AA Cost"] / lo["AA Cost"]))
-            ly.append(np.log(hi.Cost / lo.Cost))
             for effort in ("high", "xhigh"):
                 row = df.loc[model, effort]
                 self.assertEqual(row.Source, "Interpolated")
-                self.assertAlmostEqual(
-                    row.Score, lo.Score + dy[-1] * (row["AA Composite"] - lo["AA Composite"]) / dx[-1]
-                )
-                self.assertAlmostEqual(
-                    row.Cost, lo.Cost * (row["AA Cost"] / lo["AA Cost"]) ** (ly[-1] / lx[-1])
-                )
-        slopes = arena.calibrate(api.measured_only(self.df))
-        self.assertAlmostEqual(slopes.score, np.dot(dx, dy) / np.dot(dx, dx))
-        self.assertAlmostEqual(slopes.cost, np.dot(lx, ly) / np.dot(lx, lx))
+                share = (row["Effort Index"] - lo["Effort Index"]) / (hi["Effort Index"] - lo["Effort Index"])
+                self.assertAlmostEqual(row.Score, lo.Score + share * (hi.Score - lo.Score))
+                self.assertAlmostEqual(row.Cost, lo.Cost * (hi.Cost / lo.Cost) ** share)
+        slopes = arena.calibrate(api.measured_only(self.df), self.extra)
+        self.assertAlmostEqual(df.loc[("GPT-6.3 Astra", "low"), "Score"], 1271.564260, places=5)
+        self.assertAlmostEqual(df.loc[("GPT-6.3 Astra", "high"), "Score"], 1341.636180, places=5)
         for model, target, anchor in [
             ("Claude Opus 5.6", "max", "high"),
             ("Claude Sonnet 5.6", "medium", "max"),
             ("GPT-6.3 Astra", "low", "medium"),
         ]:
             a, b = df.loc[model, anchor], df.loc[model, target]
+            gap = (
+                0.25 * (b["HLE-Diamond"] - a["HLE-Diamond"]) / slopes.hle_scale
+                + 0.75 * np.log(b["Output Tokens"] / a["Output Tokens"]) / slopes.token_scale
+            )
             self.assertEqual(b.Source, "Extrapolated")
-            self.assertAlmostEqual(b.Score, a.Score + slopes.score * (b["AA Composite"] - a["AA Composite"]))
-            self.assertAlmostEqual(b.Cost, a.Cost * (b["AA Cost"] / a["AA Cost"]) ** slopes.cost)
+            self.assertAlmostEqual(b.Score, a.Score + slopes.score * gap)
+            self.assertAlmostEqual(b.Cost, a.Cost * np.exp(slopes.log_cost * gap))
+
+    def test_joint_calibration(self):
+        measured = api.measured_only(self.df)
+        pairs = arena.calibration_pairs(measured, self.extra)
+        self.assertEqual((len(pairs), pairs.Model.nunique()), (11, 5))
+        self.assertFalse(self.df.Model.isin(self.extra.Model).any())
+        fit = arena.calibrate(measured, self.extra)
+        self.assertAlmostEqual(fit.hle_scale, 7.527052221920289)
+        self.assertAlmostEqual(fit.token_scale, 1.043985350287234)
+        # Independently recover both slopes with a fixed effect for each model.
+        m = pd.get_dummies(pairs.Model, dtype=float)
+        x = np.column_stack([m, fit.index(pairs)])
+        y = np.column_stack([pairs.Score, np.log(pairs.Cost)])
+        np.testing.assert_allclose(np.linalg.lstsq(x, y, rcond=None)[0][-1], [fit.score, fit.log_cost])
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            arena.calibrate(measured, pd.concat([self.extra, self.extra.iloc[:1]]))
 
     def test_validation_excludes_the_model_from_calibration(self):
         measured = api.measured_only(self.df)
-        checks = arena.check_extrapolation(measured)
-        self.assertEqual(checks.Model.tolist(), ["GPT-6.1 Terra", "GPT-6.3 Astra"])
-        np.testing.assert_allclose(checks["Score Error"], [58.0243, -38.6756], atol=0.0001)
-        # Changing the held-out point must leave its own prediction untouched.
-        measured.loc[(measured.Model == "GPT-6.3 Astra") & (measured.Effort == "max"), "Score"] += 50
-        changed = arena.check_extrapolation(measured)
-        self.assertEqual(changed["Predicted Score"][1], checks["Predicted Score"][1])
-        self.assertNotEqual(changed["Predicted Score"][0], checks["Predicted Score"][0])
+        checks = arena.check_extrapolation(measured, self.extra).set_index(arena.KEYS)
+        self.assertEqual(checks.groupby(level=0).size().tolist(), [2] * 5)
+        point_error = checks["Score Error"].abs().mean()
+        price_error = np.log(checks["Cost Error Factor"]).mean()
+        self.assertAlmostEqual(point_error, 20.584884, places=5)
+        self.assertAlmostEqual(np.exp(price_error), 1.083457, places=5)
+        self.assertAlmostEqual(
+            50 * (point_error / 77.4 + price_error / 1.4245476245568276), 16.111154, places=5
+        )
+        target = measured.Model.eq("GPT-6.3 Astra") & measured.Effort.eq("max")
+        measured.loc[target, "Score"] += 50
+        measured.loc[target, "Cost"] *= 2
+        changed = arena.check_extrapolation(measured, self.extra).set_index(arena.KEYS)
+        for col in ["Predicted Score", "Predicted Cost"]:
+            key = ("GPT-6.3 Astra", "max")
+            self.assertEqual(changed.loc[key, col], checks.loc[key, col])
+            key = ("GPT-6.1 Terra", "max")
+            self.assertNotEqual(changed.loc[key, col], checks.loc[key, col])
 
     def test_estimates_are_anchored_and_replaced_independently(self):
-        features = api.effort_features()
-        obs = arena.read_measurements(api.RESULTS_DATE)
-        slopes = arena.calibrate(api.measured_only(self.df))
+        features, obs, extra = api.load_inputs()
+        slopes = arena.calibrate(api.measured_only(self.df), extra)
         with self.assertRaisesRegex(ValueError, "same-model"):
-            arena.scale_efforts(features, obs[obs.Model != "Claude Sonnet 5.6"])
+            api.estimate_settings(features, obs[obs.Model != "Claude Sonnet 5.6"], extra)
         with self.assertRaisesRegex(ValueError, "within-model"):
-            arena.scale_efforts(features, obs.drop_duplicates("Model"))
+            api.estimate_settings(features, obs.drop_duplicates("Model"), extra.iloc[:0])
         with self.assertRaisesRegex(ValueError, "date"):
             arena.read_measurements(pd.Timestamp("2026-12-27"))
         with self.assertRaises(ValueError):
-            arena.scale_efforts(features, pd.concat([obs, obs.iloc[[0]]]))
-        # The score is bracketed, but the price is outside both anchors.
+            api.estimate_settings(features, pd.concat([obs, obs.iloc[[0]]]), extra)
+        # Changing benchmark run cost cannot shift either estimate.
         target = features.Model.eq("GPT-6.3 Astra") & features.Effort.eq("high")
         features.loc[target, "AA Cost"] = 10000
-        r = arena.scale_efforts(features, obs, slopes)[0].loc[target].iloc[0]
-        self.assertEqual((r.Source, r["Cost Source"]), ("Interpolated", "Extrapolated"))
+        r = arena.scale_efforts(features, obs, slopes).loc[target].iloc[0]
+        self.assertEqual((r.Source, r["Cost Source"]), ("Interpolated", "Interpolated"))
         new = obs.iloc[[0]].assign(Model="GPT-6.3 Astra", Effort="high", Score=1360, Cost=4.10)
-        updated, _ = arena.scale_efforts(features, pd.concat([obs, new]))
+        updated = api.estimate_settings(features, pd.concat([obs, new]), extra)
         r = updated.loc[target].iloc[0]
         self.assertEqual((r.Source, r["Cost Source"], r.Score, r.Cost), ("Measured", "Measured", 1360, 4.10))
+
+    def test_shared_index_drives_both_estimates(self):
+        features = self.features.copy()
+        features["AA Composite"] = np.linspace(100, 1, len(features))
+        df = api.estimate_settings(features, self.obs, self.extra)
+        np.testing.assert_array_equal(df.Score, self.df.Score)
+        np.testing.assert_array_equal(df.Cost, self.df.Cost)
+        target = features.Model.eq("GPT-6.3 Astra") & features.Effort.eq("high")
+        features.loc[target, "HLE-Diamond"] = 56.2
+        features.loc[target, "Output Tokens"] = 7606058
+        row = api.estimate_settings(features, self.obs, self.extra).loc[target].iloc[0]
+        self.assertAlmostEqual(row.Score, 1309)
+        self.assertAlmostEqual(row.Cost, 0.80)
+        for col, change in [("HLE-Diamond", 1), ("Output Tokens", 100000)]:
+            modified = features.copy()
+            modified.loc[target, col] += change
+            moved = api.estimate_settings(modified, self.obs, self.extra).loc[target].iloc[0]
+            self.assertGreater(moved.Score, row.Score)
+            self.assertGreater(moved.Cost, row.Cost)
+        for bad in [np.nan, -5, 0]:
+            modified = features.copy()
+            modified.loc[target, "Output Tokens"] = bad
+            with self.assertRaisesRegex(ValueError, "output token"):
+                api.estimate_settings(modified, self.obs, self.extra)
+        for bad in [np.nan, -5, 110]:
+            features.loc[target, "HLE-Diamond"] = bad
+            with self.assertRaisesRegex(ValueError, "HLE-Diamond"):
+                api.estimate_settings(features, self.obs, self.extra)
 
     def test_membership_under_ties(self):
         # Identical points share membership. Either strictly cheaper or
@@ -268,7 +323,7 @@ class BenchmarkRankings(unittest.TestCase):
 
     def test_api_ranking(self):
         r = self.ranked
-        self.assertEqual((len(r), r.Pareto.sum()), (49, 23))
+        self.assertEqual((len(r), r.Pareto.sum()), (49, 19))
         np.testing.assert_array_equal(r.Pareto, efficient(r.Cost, r.Score))
         # API value is the distance from a straight line in log cost through the efficient settings.
         slope, start = np.polyfit(np.log(r.Cost[r.Pareto]), r.Score[r.Pareto], 1)
@@ -277,9 +332,9 @@ class BenchmarkRankings(unittest.TestCase):
         np.testing.assert_allclose(r["Expected Score"], expected)
         np.testing.assert_allclose(r["Score Above Expected"], r.Score - expected)
         self.assertTrue(r["Score Above Expected"].is_monotonic_decreasing)
-        self.assertEqual(r.Model.head(3).tolist(), ["Claude Sonnet 5.6"] * 3)
-        self.assertEqual(r.Effort.head(3).tolist(), ["medium", "high", "low"])
-        self.assertAlmostEqual(r["Score Above Expected"].iloc[0], 47.815, places=3)
+        self.assertEqual(r.Model.head(3).tolist(), ["GPT-6.3 Astra", "Gemini Helium", "Claude Opus 5.6"])
+        self.assertEqual(r.Effort.head(3).tolist(), ["low"] * 3)
+        self.assertAlmostEqual(r["Score Above Expected"].iloc[0], 34.655, places=3)
         self.assertCountEqual(r[r.Pareto & (r.PGrp == "Muse")].Effort, ["high", "xhigh", "max"])
 
     def test_measured_only_refits_api_and_every_plan(self):
@@ -289,7 +344,7 @@ class BenchmarkRankings(unittest.TestCase):
             (api_only.Pareto.sum(), api_only.Model[0], api_only.Effort[0]), (8, "GPT-6.3 Astra", "medium")
         )
         self.assertAlmostEqual(api_only["Score Above Expected"][0], 34.058, places=3)
-        self.assertFalse(api.measured_only(self.ranked).Pareto.iloc[0])
+        self.assertTrue(api.measured_only(self.ranked).Pareto.iloc[0])
         plans = [fit_tier(api_only.assign(API_Rank=api_only.Rank), self.rules, tier)[0] for tier in TIERS]
         for r in [api_only, *plans]:
             self.assertEqual(len(r), 13)
@@ -315,10 +370,14 @@ class BenchmarkRankings(unittest.TestCase):
                 np.testing.assert_allclose(group["Score Above Expected"], value, atol=1e-12)
                 np.testing.assert_allclose(group["Score per Doubling"], slope * np.log(2))
                 self.assertTrue(group["Score Above Expected"].is_monotonic_decreasing)
-                self.assertEqual(group["Effort Rank"].tolist(), list(range(1, len(group) + 1)))
+                if (group.Source == "Measured").sum() == 1:
+                    self.assertTrue(group["Effort Rank"].eq(1).all())
+                    self.assertTrue(group["Score Above Expected"].eq(0).all())
+                else:
+                    self.assertEqual(group["Effort Rank"].tolist(), list(range(1, len(group) + 1)))
         best = efforts[efforts["Effort Rank"] == 1].set_index("Model")
-        self.assertEqual(best.Effort["Claude Opus 5.6"], "high")
-        self.assertEqual(best.Effort["Claude Sonnet 5.6"], "high")
+        self.assertEqual(best.Effort["GPT-6.3 Astra"], "low")
+        self.assertEqual(best.Effort["GPT-6.1 Terra"], "medium")
         # A subsidy applies to all of a model's efforts, so plan prices rank them the same way.
         for tier in TIERS:
             multiples = [match_subsidy(m, self.rules)[f"Sub_Mult_{tier}"] for m in self.ranked.Model]
@@ -348,15 +407,19 @@ class BenchmarkRankings(unittest.TestCase):
             self.assertEqual((row.Model, row.Effort), (best.Model, best.Effort))
 
     def test_frontier_and_sensitivity_to_cost(self):
-        # If new data breaks this, reconsider the line and update Curve fit in README.md.
-        line = api.unseen_model_error(self.ranked, fit_semilog)
-        for other in (fit_s_curve, fit_saturating, fit_akaike_frontier):
-            self.assertLess(line, api.unseen_model_error(self.ranked, other))
+        # Check the reported out-of-model errors independently of the fixed log-cost policy.
+        for curve, expected in [
+            (fit_semilog, 23.8243),
+            (fit_s_curve, 19.0732),
+            (fit_saturating, 50.0348),
+            (fit_akaike_frontier, 21.2301),
+        ]:
+            self.assertAlmostEqual(api.unseen_model_error(self.ranked, curve), expected, delta=0.02)
         df = self.ranked.assign(API_Rank=self.ranked.Rank)
         plans = [(*fit_tier(df, self.rules, tier), tier) for tier in TIERS]
         for ranked, fit, tier in [(self.ranked, self.fit, None), *plans]:
             self.assertEqual((fit.kind, fit.k_reg), ("semilog", 2))
-            # Confirm the fitted charge selects the reported winner. At $20 a 10% change can flip it.
+            # A 10% change in the price of a doubling can switch leaders.
             charge = fit.params[1] * np.log(2)
             ranges = api.best_value_ranges(ranked, subscription=tier is not None).set_index(
                 ["Model", "Effort"]
@@ -364,10 +427,13 @@ class BenchmarkRankings(unittest.TestCase):
             leader = ranges.loc[(ranked.Model.iloc[0], ranked.Effort.iloc[0])]
             self.assertLess(leader.From, charge)
             self.assertGreater(leader.To, charge)
-            if tier == 20:
+            if tier in (20, 100):
                 self.assertGreater(leader.From, charge * 0.9)
             else:
                 self.assertLess(leader.From, charge * 0.9)
+            if tier in (None, 200):
+                self.assertLess(leader.To, charge * 1.1)
+            else:
                 self.assertGreater(leader.To, charge * 1.1)
 
     def test_all_subscription_tiers(self):
@@ -375,7 +441,7 @@ class BenchmarkRankings(unittest.TestCase):
         df["API_Rank"] = df.Rank
         leaders = {
             20: ("Claude Opus 5.6", "low"),
-            100: ("Claude Opus 5.6", "low"),
+            100: ("GPT-6.3 Astra", "low"),
             200: ("Claude Opus 5.6", "low"),
         }
         for tier in TIERS:

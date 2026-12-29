@@ -11,7 +11,14 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from sklearn.model_selection import KFold
 
-from arena import calibrate, check_extrapolation, read_measurements, scale_efforts
+from arena import (
+    KEYS,
+    calibrate,
+    calibration_pairs,
+    check_extrapolation,
+    read_measurements,
+    scale_efforts,
+)
 from frontier import (
     AkaikeFrontier,
     FrontierFit,
@@ -28,6 +35,7 @@ from frontier import (
 ROOT = Path(__file__).resolve().parent
 DATA_PATH = ROOT / "data" / "Artificial Analysis Benchmark by Benchmark.xlsx"
 RELEASES_PATH = ROOT / "data" / "model_releases.csv"
+CALIBRATION_PATH = ROOT / "data" / "arena_calibration.csv"
 OUTPUT_DIR = ROOT / "outputs"
 
 # Anchor the age limit to the snapshot so rebuilding later changes nothing.
@@ -106,8 +114,10 @@ def benchmark_weights(costs: pd.DataFrame) -> pd.Series:
 
 
 def effort_features(path: Path = DATA_PATH) -> pd.DataFrame:
-    """Apply the established composite to every recent effort, including the restored rows."""
+    """Keep AA run cost and composite for comparison. Check the HLE input against the AA profiles."""
     scores, costs = load_benchmarks(path, include_all=True)
+    if "HLE-Diamond" not in scores:
+        raise ValueError("The AA score sheet needs HLE-Diamond in percentage points")
     df = scores.index.str.extract(SETTING_PATTERN)
     recent = within_age_limit(df.Model).to_numpy()
     scores, costs = scores[recent], costs[recent]
@@ -118,17 +128,37 @@ def effort_features(path: Path = DATA_PATH) -> pd.DataFrame:
     df["PGrp"] = df.Provider.where(df.Provider.isin(PROVIDER_COLORS), "Other")
     df["AA Cost"] = costs.sum(axis=1).to_numpy()
     df["AA Composite"] = composite.to_numpy()
+    df["HLE-Diamond"] = scores["HLE-Diamond"].to_numpy()
     return df
 
 
-def load_dataset() -> pd.DataFrame:
+def load_inputs() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Separate the ranked cohort from additional matched efforts used for calibration."""
     features = effort_features()
     observations = read_measurements(RESULTS_DATE)
     recent = observations[within_age_limit(observations.Model)]
-    ranked, _ = scale_efforts(features, recent)
-    if len(measured_only(ranked)) != len(recent):
+    extra = read_measurements(RESULTS_DATE, CALIBRATION_PATH)
+    if extra.Model.isin(features.Model).any():
+        raise ValueError("Calibration-only models must be distinct from the ranked cohort")
+    profiles = pd.read_csv(ROOT / "data" / "aa_efforts.csv")
+    if profiles["AA setting ID"].isna().any() or not profiles["AA setting ID"].is_unique:
+        raise ValueError("Each setting needs a unique AA setting ID")
+    features = features.merge(profiles, on=[*KEYS, "HLE-Diamond"], how="left", validate="1:1")
+    extra = extra.merge(profiles, on=KEYS, how="left", validate="1:1")
+    if features["Output Tokens"].isna().any() or extra["Output Tokens"].isna().any():
+        raise ValueError("Missing matching AA profile or inconsistent HLE-Diamond score")
+    return features, recent, extra
+
+
+def estimate_settings(features: pd.DataFrame, recent: pd.DataFrame, extra: pd.DataFrame) -> pd.DataFrame:
+    measured = features.merge(recent, on=KEYS, validate="1:1")
+    if len(measured) != len(recent):
         raise ValueError("Every recent Arena measurement needs an exact model and effort in the AA workbook")
-    return ranked
+    return scale_efforts(features, recent, calibrate(measured, extra))
+
+
+def load_dataset() -> pd.DataFrame:
+    return estimate_settings(*load_inputs())
 
 
 def measured_only(df: pd.DataFrame) -> pd.DataFrame:
@@ -205,14 +235,17 @@ def rank_efforts(data: pd.DataFrame) -> pd.DataFrame:
         if fit.params[1] <= 0:
             raise ValueError(f"{model}: score must rise with cost to rank its efforts against a line")
         expected = fit.predict(group["Cost"].to_numpy())
+        # A single anchor puts all of its estimates exactly on one line in log cost.
+        # Remove floating-point noise so it cannot break structural ties.
+        residual = group["Score"] - expected
         group = group.assign(
             **{
                 "Expected Score": expected,
-                "Score Above Expected": group["Score"] - expected,
+                "Score Above Expected": residual.mask(residual.abs() < 1e-9, 0.0),
                 "Score per Doubling": fit.params[1] * np.log(2),
             }
         ).sort_values("Score Above Expected", ascending=False, kind="stable")
-        group["Effort Rank"] = np.arange(1, len(group) + 1)
+        group["Effort Rank"] = group["Score Above Expected"].rank(method="min", ascending=False).astype(int)
         groups.append(group)
     return pd.concat(groups, ignore_index=True)
 
@@ -232,7 +265,7 @@ def best_value_ranges(ranked: pd.DataFrame, *, subscription: bool = False) -> pd
         dearer = (scores[i + 1 :] - scores[i]) / (doublings[i + 1 :] - doublings[i])
         cheaper = (scores[i] - scores[:i]) / (doublings[i] - doublings[:i])
         low, high = dearer.max(initial=0.0), cheaper.min(initial=np.inf)
-        if low < high:
+        if high - low > 1e-9:  # collinear settings can tie at a single charge
             ranges.append({"Model": model, "Effort": effort, "From": low, "To": high})
     return pd.DataFrame(ranges)
 
@@ -461,10 +494,14 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
         "Weight": "0.0%",
         "Average Score": "#,##0.0",
         "AA Composite": "0.0000",
+        "Output Tokens": "#,##0",
+        "Effort Index": "0.0000",
+        "HLE-Diamond": '0.0"%"',
         "Measured Score": "#,##0",
         "Predicted Score": "#,##0.0",
         "Score Error": signed,
         "Measured Cost": "$0.00",
+        "Cost Error Factor": '0.00"×"',
         "Predicted Cost": "$0.00",
         "AA Cost": "$#,##0.00",
         "Average Cost": "$#,##0.00",
@@ -520,11 +557,15 @@ def write_formatted_workbook(path: Path, sheets: dict[str, pd.DataFrame]) -> Non
 
 def main() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    data = load_dataset()
+    features, recent, extra = load_inputs()
+    data = estimate_settings(features, recent, extra)
     ranked, fit = rank_settings(data)
     measured, _ = rank_settings(measured_only(data))
     print(f"{len(ranked)} settings from {ranked.Model.nunique()} models")
-    print(ranked.Source.value_counts().to_string(), calibrate(measured))
+    calibration = calibrate(measured, extra)
+    pairs = calibration_pairs(measured, extra)
+    pairs["Effort Index"] = calibration.index(pairs)
+    print(ranked.Source.value_counts().to_string(), calibration)
     evaluate_point_frontier_diagnostics(ranked, fit)
     cols = [
         "Rank",
@@ -543,6 +584,9 @@ def main() -> None:
         "CI High",
         "AA Composite",
         "AA Cost",
+        "HLE-Diamond",
+        "Output Tokens",
+        "Effort Index",
     ]
     out = ranked[cols]
     print(out.head(10).round(3).to_string(index=False))
@@ -588,7 +632,8 @@ def main() -> None:
             "Pareto Frontier": out[out.Pareto].sort_values("Cost"),
             "Effort by Model": efforts,
             "Provider Summary": providers,
-            "Extrapolation Check": check_extrapolation(measured),
+            "Extrapolation Check": check_extrapolation(measured, extra),
+            "Effort Calibration": pairs,
             "Benchmark Weights": benchmarks.sort_values("Weight", ascending=False).reset_index(),
             "Arena Inputs": read_measurements(RESULTS_DATE),
         },
