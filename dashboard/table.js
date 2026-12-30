@@ -30,6 +30,12 @@ function compareRows(a, b) {
     case "eff_cost":
       cmp = a.eff_cost - b.eff_cost;
       break;
+    case "duration":
+    case "hourly":
+      if (a[sortKey] == null || b[sortKey] == null)
+        return Number(a[sortKey] == null) - Number(b[sortKey] == null) || a.rank - b.rank;
+      cmp = a[sortKey] - b[sortKey];
+      break;
     case "score":
       cmp = a.score - b.score;
       break;
@@ -77,6 +83,46 @@ function fmtSigned(v) {
   return (v >= 0 ? "+" : "") + v.toFixed(2);
 }
 
+function formatRate(rate) {
+  if (rate == null) return "—";
+  return $("units").value === "tokens"
+    ? Math.round(rate).toLocaleString("en-US") + " tok" : fmtCost(rate);
+}
+
+function budgetHours(r) {
+  if (r.duration == null) return "—";
+  const hours = r.duration < .1 ? "&lt;0.1" : r.duration.toFixed(1);
+  return r.fits === false ? `<span class="over-budget">${hours} h · over</span>` : hours + " h";
+}
+
+function updateUsage(rows) {
+  const tokens = $("units").value === "tokens";
+  const plan = currentMode !== "api";
+  $("usdField").classList.toggle("hidden", tokens || plan);
+  $("tokenField").classList.toggle("hidden", !tokens);
+  const amount = tokens ? $("tokens").valueAsNumber :
+    plan ? Number(currentMode.slice(3)) : $("dollars").valueAsNumber;
+  const hours = $("hours").valueAsNumber;
+  const valid = amount > 0 && hours > 0;
+  $("fitsOnly").disabled = !valid;
+  for (const r of rows) {
+    const u = r.usage;
+    r.hourly = u ? (tokens ? u.output : u.taskUSD / r.mult) * 3600 / u.seconds : null;
+    r.duration = r.hourly && amount > 0 ? amount / r.hourly : null;
+    r.fits = valid && r.duration != null ? r.duration >= hours : null;
+  }
+  const fits = rows.filter(r => r.fits);
+  const best = fits.sort((a,b) => b.score - a.score || a.hourly - b.hourly)[0];
+  $("paceResult").innerHTML = valid
+    ? `${formatRate(amount / hours)}/h available · ${fits.length} of ${rows.length} settings fit` +
+      (best ? ` · Highest quality within budget · ${nameOf(best)}${extraTag(best)} (${budgetHours(best)})` : "")
+    : "Enter a positive budget and active hours.";
+  $("paceNote").textContent = (tokens ? "Output only. " : plan ? "Estimated allowance use at full plan utilization. " : "API spend. ") +
+    ($("scoreSource").value === "arena" ? "Arena task data with AA estimates for missing efforts. " : "AA Intelligence Index task data. ") +
+    "One continuously running agent. Budget filtering keeps the original ranks.";
+  return valid && $("fitsOnly").checked ? fits : rows;
+}
+
 function phoneEntry(r) {
   const effort = effortLabel(r.effort);
   const star = r.pareto
@@ -91,12 +137,14 @@ function phoneEntry(r) {
         <span class="entry-meta">
           <span><b>${effort}</b><i>·</i>${fmtCost(r.eff_cost)}</span>
           <span class="entry-score">Quality <b>${fmtScore(r.score)}${r.source ? `<small class="origin">${sourceLabel(r)}</small>` : ""}</b></span>
+          <span class="entry-usage">${formatRate(r.hourly)}/h · ${budgetHours(r)}${r.usage?.estimated ? " · estimated" : ""}</span>
         </span>
         <svg class="entry-arrow" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="m5 9 7 7 7-7"/>
         </svg>
       </summary>
       <dl>
+        <dt>Time per task</dt><dd>${timeLabel(r)}</dd>
         <dt>Vs. fit</dt><dd>${fmtSigned(r.sae)}</dd>
         <dt>API budget share</dt><dd>${fmtShare(r)}</dd>
         <dt>Released</dt><dd>${escapeHTML(r.released)}</dd>
@@ -109,12 +157,17 @@ function phoneEntry(r) {
     </details>`;
 }
 
+function timeLabel(r) {
+  if (!r.usage) return "—";
+  return (r.usage.seconds / 60).toFixed(1) + " min" + (r.usage.estimated ? " est." : "");
+}
+
 function renderTable() {
   updateSortHeaders();
   const q = document.getElementById("searchBox").value.trim().toLowerCase();
   const onlyPareto = document.getElementById("paretoOnly").checked;
   const words = q.split(/\s+/);
-  const filtered = currentRows.filter(r => {
+  const filtered = updateUsage(currentRows).filter(r => {
     const text = [r.model, r.provider, r.effort].join(" ").toLowerCase();
     return (!onlyPareto || r.pareto) && words.every(w => text.includes(w));
   });
@@ -129,7 +182,7 @@ function renderTable() {
 
   if (!sorted.length) {
     document.getElementById("tableBody").innerHTML =
-      '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching settings</td></tr>';
+      '<tr><td colspan="12" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching settings</td></tr>';
     return;
   }
 
@@ -141,6 +194,8 @@ function renderTable() {
         <td><a href="${escapeHTML(r.profile)}" target="_blank" rel="noopener"><b>${escapeHTML(r.model)}</b></a>${extraTag(r)}</td>
         <td>${effortLabel(r.effort)}</td>
         <td class="num">${fmtCost(r.eff_cost)}</td>
+        <td class="num">${formatRate(r.hourly)}<small class="origin">${timeLabel(r)}/task</small></td>
+        <td class="num">${budgetHours(r)}</td>
         <td class="num"><b>${fmtScore(r.value)}</b></td>
         <td>${parCell}</td>
         <td class="num">${fmtScore(r.score)}${r.source ? `<small class="origin">${sourceLabel(r)}</small>` : ""}</td>

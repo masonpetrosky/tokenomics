@@ -1,0 +1,14 @@
+Model page,Minutes/task,Output tokens/task
+claude-fable-5.2-max-n8f7,25.1,160700
+gpt-6.3-astra-max-uaqj,10.4,34800
+claude-opus-5.6-high-qen5,3.8,31700
+claude-sonnet-5.6-max-nu6n,8.6,92100
+gemini-4-neon-xhigh-m0ck,10.1,65700
+gemini-4-carbon-high-pzpi,12.4,54500
+gpt-6.3-astra-medium-vw98,2.1,7400
+gemini-helium-xhigh-u26j,3.6,62100
+gpt-6.1-terra-max-9oju,12,52300
+gpt-6.2-sol-max-i7fj,8.6,40200
+gpt-6.1-terra-medium-nr2b,2,7900
+claude-haiku-5.5-high-p4jh,2.1,29400
+muse-ember-1.1-max-bglv,2.2,38300

@@ -25,6 +25,7 @@ from .frontier import BUDGET_HIGH, BUDGET_LOW, BudgetFit
 from .ranking import rank_settings
 from .snapshot import AGE_LIMIT_MONTHS
 from .subscriptions import PlanAnalysis, match_subsidy
+from .usage import usage_data
 
 ASSETS = ROOT / "dashboard"
 EFFORTS = ["unspecified", "non-reasoning", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"]
@@ -37,6 +38,7 @@ def market_data(df: pd.DataFrame, fit: BudgetFit, analysis: PlanAnalysis) -> tup
     presets = {f"sub{tier}": {} for tier in TIERS}
     families = {}
     groups = {}
+    aa_usage, arena_usage = usage_data(df)
     records = []
     for _, r in df.iterrows():
         model = r.Model
@@ -69,6 +71,7 @@ def market_data(df: pd.DataFrame, fit: BudgetFit, analysis: PlanAnalysis) -> tup
                 "family": family,
                 "effort": r.Effort,
                 "api_cost": r.Cost,
+                "usage": aa_usage.get(r["AA ID"]),
                 "score": r.Score,
                 "share": r["Budget Share"],
                 "released": r.Released,
@@ -87,6 +90,7 @@ def market_data(df: pd.DataFrame, fit: BudgetFit, analysis: PlanAnalysis) -> tup
             dict(
                 by_id[r["AA ID"]],
                 score=r.Score,
+                usage=arena_usage.get(r["AA ID"]),
                 share=r["Budget Share"],
                 source=r.Source,
                 preliminary=bool(r.Preliminary),

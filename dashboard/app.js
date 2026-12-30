@@ -10,6 +10,8 @@ const DEFAULT_SORT_DIR = {
   share: "desc",
   effort: "desc",
   eff_cost: "asc",
+  hourly: "asc",
+  duration: "desc",
   score: "desc",
   value: "desc",
   sae: "desc",

@@ -38,10 +38,9 @@ SLIDER_KEYS.forEach(k => {
 
 $("extraPlans").addEventListener("change", recompute);
 $("budgetCap").addEventListener("input",updateBudget);
-document.querySelectorAll("[data-cap]").forEach(btn => btn.addEventListener("click", () => {
-  $("budgetCap").value = btn.dataset.cap;
-  updateBudget();
-}));
+for (const id of ["units", "dollars", "tokens", "hours", "fitsOnly"]) {
+  $(id).addEventListener("input", renderTable);
+}
 const showMethod = () => { if (location.hash === "#method") $("method").open = true; };
 window.addEventListener("hashchange", showMethod);
 document.querySelector('a[href="#method"]').addEventListener("click", () => $("method").open = true);
@@ -72,6 +71,11 @@ document.getElementById("resetBtn").addEventListener("click", () => {
   syncScore();
   $("extraPlans").checked = false;
   $("budgetCap").value = 100;
+  $("units").value = "usd";
+  $("tokens").value = 10000000;
+  $("dollars").value = 200;
+  $("hours").value = 160;
+  $("fitsOnly").checked = false;
   document.getElementById("paretoOnly").checked = false;
   document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
   document.getElementById("searchBox").value = "";

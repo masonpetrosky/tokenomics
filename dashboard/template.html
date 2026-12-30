@@ -87,9 +87,29 @@
       <div class="budget" id="budgetPanel">
         <label for="budgetCap">Budget per task <b id="budgetAmount">$1.00</b></label>
         <input type="range" min="@@low_cents@@" max="@@high_cents@@" value="100" id="budgetCap" aria-label="API budget in cents per task" />
-        <button type="button" data-cap="42">$0.42</button><button type="button" data-cap="43">$0.43</button>
         <span id="budgetResult" aria-live="polite"></span>
       </div>
+    </section>
+
+    <section class="card usage-panel" aria-labelledby="usageTitle">
+      <h3 id="usageTitle">Monthly budget</h3>
+      <div class="usage-fields">
+        <label>Budget in
+          <select id="units"><option value="usd">US dollars</option><option value="tokens">Output tokens</option></select>
+        </label>
+        <label id="usdField">Dollars per month <input id="dollars" type="number" min="0.01" step="any" value="200"></label>
+        <label id="tokenField" class="hidden">Output tokens per month <input id="tokens" type="number" min="1" value="10000000"></label>
+        <label>Active hours per month <input id="hours" type="number" min="0.01" step="any" value="160"></label>
+        <label><input type="checkbox" id="fitsOnly"> Only show settings within budget</label>
+      </div>
+      <p id="paceResult" aria-live="polite"></p>
+      <p class="legend-note" id="paceNote"></p>
+      <details class="method">
+        <summary>How hourly estimates work</summary>
+        <p>Count hours when one agent is running back to back. Exclude idle time and add together hours from parallel agents. Budget hours assume you spend the whole allowance on one setting.</p>
+        <p>Hourly rates use cost or output tokens divided by time for the same workload. <a href="https://artificialanalysis.ai/models/gpt-6-3-astra">Artificial Analysis</a> uses its Intelligence Index weights for all three. <a href="https://arena.ai/leaderboard/agent">Arena</a> uses its own task data. Both timing snapshots were collected December 30, 2026. For missing efforts we scale each AA metric by the same model’s Arena-to-AA ratio, interpolating between measurements on a log scale and using the closest ratio outside them.</p>
+        <p>The $/task column and value ranks still use the equally weighted AA task mix. Plan rates divide API spend by your multiplier and approximate allowance use. Actual provider limits may count input, cached or reasoning tokens differently. Output tokens are a separate estimate.</p>
+      </details>
     </section>
 
     <section class="card ranking-panel" id="ranking">
@@ -131,6 +151,8 @@
               <th class="sortable" data-sort="model" tabindex="0" aria-sort="none">Model<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="effort" tabindex="0" aria-sort="none">Effort<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="eff_cost" tabindex="0" aria-sort="none">$/task<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="hourly" tabindex="0" aria-sort="none">Per hour<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="duration" tabindex="0" aria-sort="none">Budget hours<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="value" tabindex="0" aria-sort="none">Value<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="sortable" data-sort="pareto" tabindex="0" aria-sort="none">Pareto<span class="sort-ind" aria-hidden="true"></span></th>
               <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Quality<span class="sort-ind" aria-hidden="true"></span></th>
