@@ -1,4 +1,10 @@
 // Pure calculation shared by the explorer and cross-language regression tests.
+function hourlyRecords(records) {
+  return records.filter(r => r.hourCost != null).map(r => ({
+    ...r, taskCost: r.usage.taskUSD, api_cost: r.hourCost, share: r.hourShare
+  }));
+}
+
 function rankMarket(records, active, isSub, extra, subs, slope, apiIntercept) {
   const rows = records.filter(r => active.has(r.pgrp) && (!isSub || (r.plan && (!r.extra || extra))))
     .map(r => {

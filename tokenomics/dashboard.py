@@ -21,7 +21,7 @@ from .config import (
     SLIDER_STEP,
     TIERS,
 )
-from .frontier import BUDGET_HIGH, BUDGET_LOW, BudgetFit
+from .frontier import BUDGET_HIGH, BUDGET_LOW, BudgetFit, fit_budget_frontier
 from .ranking import rank_settings
 from .snapshot import AGE_LIMIT_MONTHS
 from .subscriptions import PlanAnalysis, match_subsidy
@@ -115,7 +115,17 @@ def market_data(df: pd.DataFrame, fit: BudgetFit, analysis: PlanAnalysis) -> tup
 
 def score_market(records: list[dict], fit: BudgetFit) -> dict:
     scores = [r["score"] for r in records]
+    timed = [r for r in records if r["usage"]]
+    hourly = None
+    if timed:
+        costs = [r["usage"]["taskUSD"] * 3600 / r["usage"]["seconds"] for r in timed]
+        low, high = 1.0, 100.0
+        line, shares = fit_budget_frontier(costs, [r["score"] for r in timed], low, high)
+        hourly = dict(low=low, high=high, slope=line.slope, intercept=line.intercept)
+        for row, cost, share in zip(timed, costs, shares, strict=True):
+            row.update(hourCost=cost, hourShare=float(share))
     return {
+        "hourly": hourly,
         "records": records,
         "slope": float(fit.slope),
         "intercept": float(fit.intercept),

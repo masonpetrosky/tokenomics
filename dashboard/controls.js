@@ -2,13 +2,22 @@
 $("scoreSource").querySelector('[value="arena"]').disabled = !market.arena;
 $("scoreSource").value = market.arena && new URLSearchParams(location.search).get("score") === "arena"
   ? "arena" : "aa";
+$("costBasis").value = new URLSearchParams(location.search).get("cost") === "hour" ? "hour" : "task";
 function syncScore() {
   if (!location.protocol.startsWith("http")) return;
   const url = new URL(location.href);
+  if ($("costBasis").value === "hour") url.searchParams.set("cost", "hour");
+  else url.searchParams.delete("cost");
   if ($("scoreSource").value === "arena") url.searchParams.set("score", "arena");
   else url.searchParams.delete("score");
   history.replaceState(null, "", url);
 }
+$("costBasis").addEventListener("change", () => {
+  sortKey = "rank";
+  sortDir = "asc";
+  syncScore();
+  recompute();
+});
 $("scoreSource").addEventListener("change", () => { syncScore(); recompute(); });
 document.querySelectorAll(".mode-btn").forEach(btn => {
   btn.addEventListener("click", () => {
@@ -68,6 +77,7 @@ document.querySelectorAll("th.sortable").forEach(th => {
 
 document.getElementById("resetBtn").addEventListener("click", () => {
   $("scoreSource").value = "aa";
+  $("costBasis").value = "task";
   syncScore();
   $("extraPlans").checked = false;
   $("budgetCap").value = 100;

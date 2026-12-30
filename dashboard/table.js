@@ -32,6 +32,10 @@ function compareRows(a, b) {
       break;
     case "duration":
     case "hourly":
+      if (sortKey === "hourly" && byHour && $("units").value === "usd") {
+        cmp = a.taskCost/a.mult - b.taskCost/b.mult;
+        break;
+      }
       if (a[sortKey] == null || b[sortKey] == null)
         return Number(a[sortKey] == null) - Number(b[sortKey] == null) || a.rank - b.rank;
       cmp = a[sortKey] - b[sortKey];
@@ -40,7 +44,7 @@ function compareRows(a, b) {
       cmp = a.score - b.score;
       break;
     case "value":
-      cmp = a.value - b.value;
+      cmp = byHour ? a.expected - b.expected : a.value - b.value;
       break;
     case "sae":
       cmp = a.sae - b.sae;
@@ -55,6 +59,17 @@ function compareRows(a, b) {
 }
 
 function updateSortHeaders() {
+  const labels = {
+    eff_cost: "$/" + basis(),
+    hourly: $("units").value === "tokens" ? "Tokens/h" : byHour ? "$/task" : "$/hour",
+    value: byHour ? "Expected" : "Value",
+    sae: byHour ? "Above expected" : "Vs. fit",
+    score: $("scoreSource").value === "arena" ? "Arena score" : "Quality"
+  };
+  for (const [key, label] of Object.entries(labels)) {
+    document.querySelector(`th[data-sort="${key}"]`).firstChild.textContent = label;
+    $("phoneSort").querySelector(`option[value="${key}"]`).textContent = label;
+  }
   document.getElementById("phoneSort").value = sortKey;
   const reverse = document.getElementById("reverseSort");
   reverse.dataset.direction = sortDir;
@@ -133,11 +148,11 @@ function phoneEntry(r) {
       <summary>
         <span class="entry-rank">${r.rank}</span>
         <span class="entry-model">${escapeHTML(r.model)}${extraTag(r)}${star}</span>
-        <span class="entry-value">${fmtScore(r.value)}</span>
+        <span class="entry-value">${showMetric(r)}</span>
         <span class="entry-meta">
-          <span><b>${effort}</b><i>·</i>${fmtCost(r.eff_cost)}</span>
+          <span><b>${effort}</b><i>·</i>${fmtCost(r.eff_cost)}/${basis()}</span>
           <span class="entry-score">Quality <b>${fmtScore(r.score)}${r.source ? `<small class="origin">${sourceLabel(r)}</small>` : ""}</b></span>
-          <span class="entry-usage">${formatRate(r.hourly)}/h · ${budgetHours(r)}${r.usage?.estimated ? " · estimated" : ""}</span>
+          <span class="entry-usage">${secondaryCost(r)} · ${budgetHours(r)}${r.usage?.estimated ? " · estimated" : ""}</span>
         </span>
         <svg class="entry-arrow" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="m5 9 7 7 7-7"/>
@@ -145,7 +160,7 @@ function phoneEntry(r) {
       </summary>
       <dl>
         <dt>Time per task</dt><dd>${timeLabel(r)}</dd>
-        <dt>Vs. fit</dt><dd>${fmtSigned(r.sae)}</dd>
+        <dt>${byHour ? "Above expected" : "Vs. fit"}</dt><dd>${fmtSigned(r.sae)}</dd>
         <dt>API budget share</dt><dd>${fmtShare(r)}</dd>
         <dt>Released</dt><dd>${escapeHTML(r.released)}</dd>
         <dt>Data</dt><dd><a href="${escapeHTML(r.profile)}" target="_blank" rel="noopener">AA profile</a></dd>
@@ -155,6 +170,11 @@ function phoneEntry(r) {
         <dt>Provider</dt><dd>${escapeHTML(r.provider)}</dd>
       </dl>
     </details>`;
+}
+
+function secondaryCost(r) {
+  return byHour && $("units").value === "usd"
+    ? fmtCost(r.taskCost / r.mult) + "/task" : formatRate(r.hourly) + "/h";
 }
 
 function timeLabel(r) {
@@ -194,9 +214,9 @@ function renderTable() {
         <td><a href="${escapeHTML(r.profile)}" target="_blank" rel="noopener"><b>${escapeHTML(r.model)}</b></a>${extraTag(r)}</td>
         <td>${effortLabel(r.effort)}</td>
         <td class="num">${fmtCost(r.eff_cost)}</td>
-        <td class="num">${formatRate(r.hourly)}<small class="origin">${timeLabel(r)}/task</small></td>
+        <td class="num">${byHour && $("units").value === "usd" ? fmtCost(r.taskCost/r.mult) : formatRate(r.hourly)}<small class="origin">${timeLabel(r)} per task</small></td>
         <td class="num">${budgetHours(r)}</td>
-        <td class="num"><b>${fmtScore(r.value)}</b></td>
+        <td class="num"><b>${fmtScore(byHour ? r.expected : r.value)}</b></td>
         <td>${parCell}</td>
         <td class="num">${fmtScore(r.score)}${r.source ? `<small class="origin">${sourceLabel(r)}</small>` : ""}</td>
         <td class="num ${r.sae >= 0 ? "pos" : "neg"}" title="Fitted quality ${fmtScore(r.expected)}">${fmtSigned(r.sae)}</td>

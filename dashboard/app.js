@@ -1,7 +1,11 @@
 const market = JSON.parse(document.getElementById("market-data").textContent);
 const {colors: COLORS, tiers: TIER_PRESETS, efforts: EFFORT_ORDER,
-  low: BUDGET_LOW, high: BUDGET_HIGH,
+
   defaultTier, planNotes} = market;
+let byHour = false;
+const basis = () => byHour ? "hour" : "task";
+const metric = r => byHour ? r.sae : r.value;
+const showMetric = r => byHour ? fmtSigned(r.sae) : fmtScore(r.value);
 const SLIDER_KEYS = Object.keys(TIER_PRESETS[defaultTier]);
 const DEFAULT_SORT_DIR = {
   rank: "asc",
@@ -57,7 +61,7 @@ function updateBudget() {
   const best = currentRows.filter(r => r.api_cost <= cap)
     .sort((a,b) => b.score-a.score || a.api_cost-b.api_cost)[0];
   $("budgetAmount").textContent = "$" + cap.toFixed(2);
-  $("budgetCap").setAttribute("aria-valuetext", "$" + cap.toFixed(2) + " per task");
+  $("budgetCap").setAttribute("aria-valuetext", "$" + cap.toFixed(2) + " per " + basis());
   $("budgetResult").innerHTML = best
     ? "Best quality · " + nameOf(best) + " · " + qualityLabel(best) + " at " + fmtCost(best.api_cost)
     : "No selected setting fits this budget";
@@ -78,12 +82,12 @@ function renderEfforts(rows) {
   table.innerHTML = '<thead><tr><th>Model</th>' + cols.map(c => '<th class="num">' +
     effortLabel(c) + '</th>').join("") + '</tr></thead><tbody>' +
     choices.map(([model, efforts]) => {
-      const max = Math.max(...[...efforts.values()].map(r => r.value));
+      const max = Math.max(...[...efforts.values()].map(metric));
       return '<tr><th scope="row">' + escapeHTML(model) + '</th>' + cols.map(c => {
         const r = efforts.get(c);
         if (!r) return '<td class="num muted">—</td>';
-        const label = fmtScore(r.value) + extraTag(r);
-        return '<td class="num">' + (r.value === max ? '<b class="badge b-par">' +
+        const label = showMetric(r) + extraTag(r);
+        return '<td class="num">' + (metric(r) === max ? '<b class="badge b-par">' +
           label + '</b>' : label) + '</td>';
       }).join("") + '</tr>';
     }).join("") + '</tbody>';
@@ -94,7 +98,27 @@ const qualityLabel = r => fmtScore(r.score) + (r.source ? " · " + sourceLabel(r
 
 function recompute() {
   const arena = $("scoreSource").value === "arena";
-  const {records, slope, intercept: apiIntercept, yMin, yMax} = arena ? market.arena : market;
+  const source = arena ? market.arena : market;
+  $("costBasis").querySelector('[value="hour"]').disabled = !source.hourly;
+  if (!source.hourly) $("costBasis").value = "task";
+  const changed = byHour !== ($("costBasis").value === "hour");
+  byHour = $("costBasis").value === "hour";
+  const {yMin, yMax} = source;
+  const records = byHour ? hourlyRecords(source.records) : source.records;
+  const {low, high} = byHour ? source.hourly : market;
+  const {slope, intercept: apiIntercept} = byHour ? source.hourly : source;
+  const cap = $("budgetCap");
+  cap.min = low * 100;
+  cap.max = high * 100;
+  if (changed) cap.value = byHour ? 1000 : 100;
+  cap.setAttribute("aria-label", "API budget in cents per " + basis());
+  document.querySelectorAll(".basis").forEach(el => el.textContent = basis());
+  document.querySelectorAll(".fit-range").forEach(el =>
+    el.textContent = "$" + low.toFixed(2) + "–$" + high + " per " + basis());
+  $("topTitle").textContent = byHour ? "Most above expected" : "Best value";
+  $("providerTitle").textContent = byHour ? "Highest mean vs. fit" : "Highest mean value";
+  $("rankTitle").textContent = byHour ? "Score above expected · hourly ranking" : "Value ranking";
+  $("effortMetric").textContent = byHour ? "score above expected" : "value";
   const modelCount = new Set(records.map(r => r.model)).size;
   $("coverage").textContent = records.length + " settings across " + modelCount + " models";
   $("aaIntro").hidden = arena;
@@ -102,7 +126,7 @@ function recompute() {
   if (arena) $("arenaIntro").textContent = "Agent Arena scores from " + market.arena.date + ".";
   $("sourceNote").textContent = arena
     ? ["Measured", "Interpolated", "Extrapolated"].map(s =>
-        records.filter(r => r.source === s).length + " " + s.toLowerCase()).join(" · ") + " · AA task prices"
+        records.filter(r => r.source === s).length + " " + s.toLowerCase()).join(" · ") + (byHour ? " · Arena hourly rates" : " · AA task prices")
     : "Nine benchmarks weighted by mean task cost";
   document.querySelectorAll(".rate").forEach(el => el.textContent = slope.toFixed(2));
   const extras = records.filter(r => r.extra).length;
@@ -117,10 +141,14 @@ function recompute() {
   $("budgetPanel").classList.toggle("hidden", isSub);
   $("plotNote").textContent = isSub
     ? "The plan line keeps the API rate of " + slope.toFixed(2) + " points per doubling. Effective cost assumes full use of the plan."
-    : "The shaded area is the $" + BUDGET_LOW.toFixed(2) + "–$" + BUDGET_HIGH + " fitting range. Steps show the best quality affordable from the selected providers. API shares use the full market.";
+    : "The shaded area is the $" + low.toFixed(2) + "–$" + high + " fitting range. Steps show the best quality affordable from the selected providers. API shares use the full market.";
   const subs = getSliderSubs();
   const {rows, efficient, paretoRows, intercept} =
     rankMarket(records, active, isSub, extra, subs, slope, apiIntercept);
+  $("fitExplanation").textContent = byHour
+    ? (rows.length ? "Expected score = " + fmtScore(intercept) + " + " + fmtScore(slope) +
+      " × log₂($/hour). " : "") + "Ranked by score minus expected score, highest first."
+    : "Value subtracts " + fmtScore(slope) + " points per cost doubling relative to $1. Vs. fit shows the margin over the line.";
   $("plotNote").classList.toggle("hidden", !window.Plotly || !rows.length);
   if (!rows.length) {
     currentRows = [];
@@ -137,14 +165,14 @@ function recompute() {
   }
 
   currentRows = rows;
-  const minC = Math.min(...rows.map(r => r.eff_cost), isSub ? Infinity : BUDGET_LOW) * .8;
-  const maxC = Math.max(...rows.map(r => r.eff_cost), isSub ? 0 : BUDGET_HIGH) * 1.25;
+  const minC = Math.min(...rows.map(r => r.eff_cost), isSub ? Infinity : low) * .8;
+  const maxC = Math.max(...rows.map(r => r.eff_cost), isSub ? 0 : high) * 1.25;
   const gridX = Array.from({length:111}, (_,i) => minC * (maxC/minC) ** (i/110));
   const gridY = gridX.map(c => intercept + slope*Math.log2(c));
 
   const top = rows[0], best = paretoRows.at(-1);
   $("kpiTopModel").innerHTML = nameOf(top) + extraTag(top);
-  $("kpiTopSub").textContent = fmtScore(top.value) + " value · " + fmtCost(top.eff_cost) + " per task";
+  $("kpiTopSub").textContent = showMetric(top) + (byHour ? " vs. fit · " : " value · ") + fmtCost(top.eff_cost) + " per " + basis();
   $("kpiScore").textContent = fmtScore(best.score);
   $("kpiScoreSub").innerHTML = nameOf(best) + extraTag(best) + " · " + fmtCost(best.eff_cost);
   $("kpiPareto").textContent = efficient.length + " of " + rows.length;
@@ -152,7 +180,7 @@ function recompute() {
   const providers = new Map();
   for (const r of rows) {
     if (!providers.has(r.provider)) providers.set(r.provider, []);
-    providers.get(r.provider).push(r.value);
+    providers.get(r.provider).push(metric(r));
   }
   const [provider, mean, n] = [...providers].map(([p,vals]) =>
     [p,vals.reduce((a,b)=>a+b,0)/vals.length,vals.length]).sort((a,b)=>b[1]-a[1])[0];
@@ -161,7 +189,7 @@ function recompute() {
   updateBudget();
   renderEfforts(rows);
   renderTable();
-  renderPlot(rows,paretoRows,gridX,gridY,isSub,yMin,yMax);
+  renderPlot(rows,paretoRows,gridX,gridY,isSub,yMin,yMax,low,high);
 }
 
 function fmtCost(c) {

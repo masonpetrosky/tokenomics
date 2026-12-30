@@ -1,10 +1,8 @@
 function costTitle(isSub) {
-  return isSub
-    ? "Effective cost per task (USD, log scale)"
-    : "Mean cost per task (USD, log scale)";
+  return (isSub ? "Effective cost" : "API cost") + " per " + basis() + " (USD, log scale)";
 }
 
-function renderPlot(rows, paretoRows, gridX, gridY, isSub, yMin, yMax) {
+function renderPlot(rows, paretoRows, gridX, gridY, isSub, yMin, yMax, low, high) {
   const chart = document.getElementById("chart");
   if (!window.Plotly) {
     chart.textContent = "Chart unavailable. The value ranking below includes all results.";
@@ -19,7 +17,7 @@ function renderPlot(rows, paretoRows, gridX, gridY, isSub, yMin, yMax) {
       y: gridY,
       mode: "lines",
       line: { color: "#1E293B", width: 2.5 },
-      name: "Value fit",
+      name: byHour ? "Expected score" : "Value fit",
       hoverinfo: "skip",
     },
     {
@@ -45,9 +43,9 @@ function renderPlot(rows, paretoRows, gridX, gridY, isSub, yMin, yMax) {
       text: sub.map(r =>
         `<b>${nameOf(r)}</b><br>` +
         `Quality <b>${qualityLabel(r)}</b> · ${escapeHTML(r.provider)}<br>` +
-        `Value <b>${fmtScore(r.value)}</b> · Rank #${r.rank}<br>` +
+        `${byHour ? "Expected" : "Value"} <b>${fmtScore(byHour ? r.expected : r.value)}</b> · Rank #${r.rank}<br>` +
         `Vs. fit ${fmtSigned(r.sae)} · API share ${fmtShare(r)}<br>` +
-        `Cost/task <b>${fmtCost(r.eff_cost)}</b>` +
+        `Cost/${basis()} <b>${fmtCost(r.eff_cost)}</b>` +
         (isSub ? ` (API ${fmtCost(r.api_cost)} / ${r.mult.toFixed(1)}x)` : "") +
         (r.pareto ? "<br><b>★ Pareto efficient</b>" : "")
       ),
@@ -63,7 +61,7 @@ function renderPlot(rows, paretoRows, gridX, gridY, isSub, yMin, yMax) {
   }
   if (!ticks.some(x => x >= gridX[0] && x <= gridX.at(-1))) ticks.push(rows[0].eff_cost);
   Plotly.react("chart", traces, {
-    shapes: isSub ? [] : [{ type: "rect", xref: "x", yref: "paper", x0: BUDGET_LOW, x1: BUDGET_HIGH, y0: 0, y1: 1, layer: "below", fillcolor: "#0f766e", opacity: .05, line: { width: 0 } }],
+    shapes: isSub ? [] : [{ type: "rect", xref: "x", yref: "paper", x0: low, x1: high, y0: 0, y1: 1, layer: "below", fillcolor: "#0f766e", opacity: .05, line: { width: 0 } }],
     xaxis: { type: "log", title: costTitle(isSub), gridcolor: "#e2e8f0", tickvals: ticks,
       ticktext: ticks.map(t => "$" + Number(t.toPrecision(4))) },
     yaxis: { title: "Quality", gridcolor: "#e2e8f0", range: [yMin, yMax] },
