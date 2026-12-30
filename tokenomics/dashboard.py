@@ -38,7 +38,7 @@ def market_data(df: pd.DataFrame, fit: BudgetFit, analysis: PlanAnalysis) -> tup
     presets = {f"sub{tier}": {} for tier in TIERS}
     families = {}
     groups = {}
-    aa_usage, arena_usage = usage_data(df)
+    aa_usage = usage_data()
     records = []
     for _, r in df.iterrows():
         model = r.Model
@@ -90,7 +90,6 @@ def market_data(df: pd.DataFrame, fit: BudgetFit, analysis: PlanAnalysis) -> tup
             dict(
                 by_id[r["AA ID"]],
                 score=r.Score,
-                usage=arena_usage.get(r["AA ID"]),
                 share=r["Budget Share"],
                 source=r.Source,
                 preliminary=bool(r.Preliminary),

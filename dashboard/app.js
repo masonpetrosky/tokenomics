@@ -108,7 +108,7 @@ function recompute() {
   const {low, high} = byHour ? source.hourly : market;
   const {slope, intercept: apiIntercept} = byHour ? source.hourly : source;
   const cap = $("budgetCap");
-  cap.min = low * 100;
+  cap.min = byHour ? Math.min(low * 100, ...records.map(r => Math.floor(r.api_cost * 100))) : low * 100;
   cap.max = high * 100;
   if (changed) cap.value = byHour ? 1000 : 100;
   cap.setAttribute("aria-label", "API budget in cents per " + basis());
@@ -126,7 +126,7 @@ function recompute() {
   if (arena) $("arenaIntro").textContent = "Agent Arena scores from " + market.arena.date + ".";
   $("sourceNote").textContent = arena
     ? ["Measured", "Interpolated", "Extrapolated"].map(s =>
-        records.filter(r => r.source === s).length + " " + s.toLowerCase()).join(" · ") + (byHour ? " · Arena hourly rates" : " · AA task prices")
+        records.filter(r => r.source === s).length + " " + s.toLowerCase()).join(" · ") + (byHour ? " · AA hourly rates" : " · AA task prices")
     : "Nine benchmarks weighted by mean task cost";
   document.querySelectorAll(".rate").forEach(el => el.textContent = slope.toFixed(2));
   const extras = records.filter(r => r.extra).length;

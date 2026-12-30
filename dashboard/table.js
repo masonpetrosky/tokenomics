@@ -133,7 +133,7 @@ function updateUsage(rows) {
       (best ? ` · Highest quality within budget · ${nameOf(best)}${extraTag(best)} (${budgetHours(best)})` : "")
     : "Enter a positive budget and active hours.";
   $("paceNote").textContent = (tokens ? "Output only. " : plan ? "Estimated allowance use at full plan utilization. " : "API spend. ") +
-    ($("scoreSource").value === "arena" ? "Arena task data with AA estimates for missing efforts. " : "AA Intelligence Index task data. ") +
+    "AA Intelligence Index workload, including cache costs. " +
     "One continuously running agent. Budget filtering keeps the original ranks.";
   return valid && $("fitsOnly").checked ? fits : rows;
 }
@@ -152,7 +152,7 @@ function phoneEntry(r) {
         <span class="entry-meta">
           <span><b>${effort}</b><i>·</i>${fmtCost(r.eff_cost)}/${basis()}</span>
           <span class="entry-score">Quality <b>${fmtScore(r.score)}${r.source ? `<small class="origin">${sourceLabel(r)}</small>` : ""}</b></span>
-          <span class="entry-usage">${secondaryCost(r)} · ${budgetHours(r)}${r.usage?.estimated ? " · estimated" : ""}</span>
+          <span class="entry-usage">${secondaryCost(r)} · ${budgetHours(r)}</span>
         </span>
         <svg class="entry-arrow" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="m5 9 7 7 7-7"/>
@@ -179,7 +179,7 @@ function secondaryCost(r) {
 
 function timeLabel(r) {
   if (!r.usage) return "—";
-  return (r.usage.seconds / 60).toFixed(1) + " min" + (r.usage.estimated ? " est." : "");
+  return (r.usage.seconds / 60).toFixed(1) + " min";
 }
 
 function renderTable() {
