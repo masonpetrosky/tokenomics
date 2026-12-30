@@ -1,0 +1,153 @@
+function effortRank(val) {
+  const key = String(val || "").toLowerCase();
+  return Object.prototype.hasOwnProperty.call(EFFORT_ORDER, key) ? EFFORT_ORDER[key] : 99;
+}
+
+function compareRows(a, b) {
+  const dir = sortDir === "asc" ? 1 : -1;
+  let cmp = 0;
+
+  switch (sortKey) {
+    case "rank":
+      cmp = a.rank - b.rank;
+      break;
+    case "model":
+      cmp = a.model.localeCompare(b.model, undefined, { numeric: true, sensitivity: "base" });
+      if (cmp !== 0) return cmp * dir;
+      cmp = effortRank(a.effort) - effortRank(b.effort);
+      if (cmp !== 0) return cmp;
+      return a.rank - b.rank;
+    case "share":
+      cmp = a.share - b.share;
+      break;
+    case "provider":
+      cmp = a.provider.localeCompare(b.provider, undefined, { sensitivity: "base" });
+      break;
+    case "effort":
+      cmp = effortRank(a.effort) - effortRank(b.effort);
+      if (cmp === 0) cmp = a.effort.localeCompare(b.effort, undefined, { sensitivity: "base" });
+      break;
+    case "eff_cost":
+      cmp = a.eff_cost - b.eff_cost;
+      break;
+    case "score":
+      cmp = a.score - b.score;
+      break;
+    case "value":
+      cmp = a.value - b.value;
+      break;
+    case "sae":
+      cmp = a.sae - b.sae;
+      break;
+    case "pareto":
+      cmp = Number(a.pareto) - Number(b.pareto);
+      break;
+  }
+
+  if (cmp !== 0) return cmp * dir;
+  return a.rank - b.rank;
+}
+
+function updateSortHeaders() {
+  document.getElementById("phoneSort").value = sortKey;
+  const reverse = document.getElementById("reverseSort");
+  reverse.dataset.direction = sortDir;
+  reverse.setAttribute("aria-label", sortDir === "asc" ? "Sort descending" : "Sort ascending");
+  document.querySelectorAll("th.sortable").forEach(th => {
+    const key = th.dataset.sort;
+    const isActive = key === sortKey;
+    th.classList.toggle("sort-active", isActive);
+    th.classList.toggle("sort-asc", isActive && sortDir === "asc");
+    th.classList.toggle("sort-desc", isActive && sortDir === "desc");
+    th.setAttribute("aria-sort", isActive ? (sortDir === "asc" ? "ascending" : "descending") : "none");
+  });
+}
+
+function toggleSort(key) {
+  if (sortKey === key) {
+    sortDir = sortDir === "asc" ? "desc" : "asc";
+  } else {
+    sortKey = key;
+    sortDir = DEFAULT_SORT_DIR[key] || "asc";
+  }
+  renderTable();
+}
+
+function fmtSigned(v) {
+  return (v >= 0 ? "+" : "") + v.toFixed(2);
+}
+
+function phoneEntry(r) {
+  const effort = effortLabel(r.effort);
+  const star = r.pareto
+    ? '<svg class="pareto-star" role="img" aria-label="Pareto efficient"><use href="#paretoStar"/></svg>'
+    : "";
+  return `
+    <details>
+      <summary>
+        <span class="entry-rank">${r.rank}</span>
+        <span class="entry-model">${escapeHTML(r.model)}${extraTag(r)}${star}</span>
+        <span class="entry-value">${fmtScore(r.value)}</span>
+        <span class="entry-meta">
+          <span><b>${effort}</b><i>·</i>${fmtCost(r.eff_cost)}</span>
+          <span class="entry-score">Quality <b>${fmtScore(r.score)}${r.source ? `<small class="origin">${sourceLabel(r)}</small>` : ""}</b></span>
+        </span>
+        <svg class="entry-arrow" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m5 9 7 7 7-7"/>
+        </svg>
+      </summary>
+      <dl>
+        <dt>Vs. fit</dt><dd>${fmtSigned(r.sae)}</dd>
+        <dt>API budget share</dt><dd>${fmtShare(r)}</dd>
+        <dt>Released</dt><dd>${escapeHTML(r.released)}</dd>
+        <dt>Data</dt><dd><a href="${escapeHTML(r.profile)}" target="_blank" rel="noopener">AA profile</a></dd>
+        ${currentMode !== "api" ? `<dt>API price</dt><dd>${fmtCost(r.api_cost)}</dd><dt>Multiplier</dt><dd>${r.mult.toFixed(1)}×</dd>` : ""}
+        <dt>Fitted score</dt><dd>${fmtScore(r.expected)}</dd>
+        <dt>Pareto efficient</dt><dd>${r.pareto ? "Yes" : "No"}</dd>
+        <dt>Provider</dt><dd>${escapeHTML(r.provider)}</dd>
+      </dl>
+    </details>`;
+}
+
+function renderTable() {
+  updateSortHeaders();
+  const q = document.getElementById("searchBox").value.trim().toLowerCase();
+  const onlyPareto = document.getElementById("paretoOnly").checked;
+  const words = q.split(/\s+/);
+  const filtered = currentRows.filter(r => {
+    const text = [r.model, r.provider, r.effort].join(" ").toLowerCase();
+    return (!onlyPareto || r.pareto) && words.every(w => text.includes(w));
+  });
+
+  const sorted = [...filtered].sort(compareRows);
+  const meta = document.getElementById("tableMeta");
+  meta.innerHTML = `<span>Showing </span>${sorted.length} of ${currentRows.length}<span> settings</span>`;
+
+  document.getElementById("phoneList").innerHTML = sorted.length
+    ? sorted.map(phoneEntry).join("")
+    : "<p>No matching settings</p>";
+
+  if (!sorted.length) {
+    document.getElementById("tableBody").innerHTML =
+      '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:1.25rem;">No matching settings</td></tr>';
+    return;
+  }
+
+  document.getElementById("tableBody").innerHTML = sorted.map(r => {
+    const parCell = r.pareto ? '<span class="badge b-par">Yes</span>' : '<span class="muted">No</span>';
+    return `
+      <tr>
+        <td class="num">${r.rank}</td>
+        <td><a href="${escapeHTML(r.profile)}" target="_blank" rel="noopener"><b>${escapeHTML(r.model)}</b></a>${extraTag(r)}</td>
+        <td>${effortLabel(r.effort)}</td>
+        <td class="num">${fmtCost(r.eff_cost)}</td>
+        <td class="num"><b>${fmtScore(r.value)}</b></td>
+        <td>${parCell}</td>
+        <td class="num">${fmtScore(r.score)}${r.source ? `<small class="origin">${sourceLabel(r)}</small>` : ""}</td>
+        <td class="num ${r.sae >= 0 ? "pos" : "neg"}" title="Fitted quality ${fmtScore(r.expected)}">${fmtSigned(r.sae)}</td>
+        <td class="num">${fmtShare(r)}</td>
+        <td>${escapeHTML(r.provider)}</td>
+      </tr>
+    `;
+  }).join("");
+}

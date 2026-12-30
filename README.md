@@ -6,6 +6,12 @@
 
 The [explorer](https://masonpetrosky.github.io/tokenomics/#ranking) covers 91 settings from 36 releases. All have results on nine [Artificial Analysis benchmarks](https://artificialanalysis.ai/evaluations). Each setting combines a model release with a reasoning effort. Unspecified effort indicates that the profile supplies no effort label.
 
+## Explorer score options
+
+The explorer defaults to the weighted Artificial Analysis score used in the reports. [Switch to Arena.ai](https://masonpetrosky.github.io/tokenomics/?score=arena) for Agent Arena points at the same AA prices. Each option fits its own API cost penalty and budget shares. The selector also applies to subscription tiers.
+
+The [Arena snapshot](data/agent_arena.csv) supplies exact model and effort matches. For other efforts of a measured model, we interpolate between observations in weighted AA score space. Beyond the measured range we apply a pooled slope to the AA score difference from the nearest observation. We fit that slope by least squares after centering each score within its model. Only two releases have multiple matched observations in this snapshot, so extrapolations are especially uncertain. Models without a match are omitted.
+
 ## Methodology
 
 ### Quality and task cost

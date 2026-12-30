@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tokenomics — Interactive LLM Value Explorer</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f172a'/%3E%3Cpath d='M6 24L12 14L19 11L26 9' fill='none' stroke='%235eead4' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <script async id="plotly-script" src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+@@css@@
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div>
+        <h1>Tokenomics · Model value explorer</h1>
+        <p>@@date@@ · <span id="coverage">@@count@@ settings across @@models@@ models</span> released in the last @@months@@ months</p>
+        <p><span id="aaIntro">Quality combines nine <a href="https://artificialanalysis.ai/evaluations" target="_blank" rel="noopener">Artificial Analysis</a> benchmarks.</span><span id="arenaIntro" hidden></span> The $@@low@@–$@@high@@ fit subtracts <b><span class="rate">@@slope@@</span> points</b> per cost doubling. <a href="#method">How it works</a></p>
+      </div>
+      <div>
+        <a href="#ranking">Rankings ↓</a>
+        <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub</a>
+        <a href="https://github.com/masonpetrosky/tokenomics/blob/main/SUBSCRIPTIONS.md" target="_blank">Subscription report</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="score-picker">
+        <label for="scoreSource">Quality score</label>
+        <select id="scoreSource">
+          <option value="aa">Artificial Analysis · weighted</option>
+          <option value="arena">Arena.ai · Agent Arena</option>
+        </select>
+        <span id="sourceNote" aria-live="polite"></span>
+      </div>
+      <div class="mode-bar">
+        <div class="btn-group" id="modeButtons">
+          <button class="mode-btn active" data-mode="api">API pricing</button>
+@@tiers@@
+        </div>
+        <div class="toggles">
+@@providers@@
+          <label id="otherProvWrap"><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
+          <label class="direct hidden" id="extraWrap"><input type="checkbox" id="extraPlans" /> Include <span id="extraCount">@@extra@@</span> unverified settings</label>
+          <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
+        </div>
+      </div>
+
+      <p id="planNote" class="legend-note hidden">Estimated costs assume full use. Settings marked * use model-level allowances and may be unavailable. <span id="tierNote"></span></p>
+      <details id="subControls" class="method hidden" style="margin-top:.6rem">
+        <summary>Adjust plan multipliers</summary>
+        <div class="sliders-grid">
+@@sliders@@
+        </div>
+      </details>
+    </section>
+
+    <section class="kpis">
+      <div class="kpi">
+        <div class="k-label">Best value</div>
+        <div class="k-val" id="kpiTopModel">—</div>
+        <div class="k-sub" id="kpiTopSub">—</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Highest quality</div>
+        <div class="k-val" id="kpiScore">—</div>
+        <div class="k-sub" id="kpiScoreSub">—</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Pareto frontier</div>
+        <div class="k-val" id="kpiPareto">—</div>
+        <div class="k-sub" id="kpiCountSub">—</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Highest mean value</div>
+        <div class="k-val" id="kpiProv">—</div>
+        <div class="k-sub" id="kpiProvSub">—</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div id="chart"></div>
+      <p class="legend-note" id="plotNote"></p>
+      <div class="budget" id="budgetPanel">
+        <label for="budgetCap">Budget per task <b id="budgetAmount">$1.00</b></label>
+        <input type="range" min="@@low_cents@@" max="@@high_cents@@" value="100" id="budgetCap" aria-label="API budget in cents per task" />
+        <button type="button" data-cap="42">$0.42</button><button type="button" data-cap="43">$0.43</button>
+        <span id="budgetResult" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section class="card ranking-panel" id="ranking">
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <symbol id="paretoStar" viewBox="0 0 24 24">
+          <path fill="currentColor" d="M12 1.5l3.22 6.82 7.48 1.02-5.47 5.18 1.36 7.38L12 18.3l-6.59 3.6 1.36-7.38L1.3 9.34l7.48-1.02z"/>
+        </symbol>
+      </svg>
+      <div class="table-head">
+        <div class="ranking-title">
+          <h3 style="margin:0;font-size:1.05rem;">Value ranking</h3>
+          <div class="table-sub" id="tableMeta" aria-live="polite"></div>
+          <button type="button" class="ranking-info" aria-label="About value and Pareto efficiency" aria-expanded="false" aria-controls="rankingHelp">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.25"/>
+            </svg>
+          </button>
+        </div>
+        <div class="table-filters">
+          <label><input type="checkbox" id="paretoOnly" /><svg class="pareto-star" aria-hidden="true"><use href="#paretoStar"/></svg>Pareto only</label>
+          <input type="search" aria-label="Search settings" id="searchBox" placeholder="Model, provider or effort" />
+        </div>
+      </div>
+      <p id="rankingHelp" class="table-sub">Value subtracts <span class="rate">@@slope@@</span> points per cost doubling relative to $1. “Vs. fit” shows quality above or below the line at that price. A Pareto setting has no cheaper match or stronger option at the same price. Search and Pareto only preserve ranks.</p>
+      <div class="phone-sort">
+        <select id="phoneSort" aria-label="Sort by"></select>
+        <button type="button" id="reverseSort" aria-label="Reverse sort order">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20V4m-6 6 6-6 6 6"/>
+          </svg>
+        </button>
+      </div>
+      <div class="phone-list" id="phoneList"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="num sortable" data-sort="rank" tabindex="0" aria-sort="ascending">Rank<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="model" tabindex="0" aria-sort="none">Model<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="effort" tabindex="0" aria-sort="none">Effort<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="eff_cost" tabindex="0" aria-sort="none">$/task<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="value" tabindex="0" aria-sort="none">Value<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="pareto" tabindex="0" aria-sort="none">Pareto<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Quality<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="sae" tabindex="0" aria-sort="none">Vs. fit<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-sort="share" tabindex="0" aria-sort="none" title="Share of fitted API budgets">API budget share<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-sort="provider" tabindex="0" aria-sort="none">Provider<span class="sort-ind" aria-hidden="true"></span></th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="effortPanel">
+      <h3 style="margin:0;font-size:1.05rem;">Efforts within each model</h3>
+      <p class="table-sub">The highest value in each row is highlighted. All efforts use the same points per doubling as the main ranking.</p>
+      <div class="effort-wrap"><table id="effortTable"></table></div>
+    </section>
+    <details class="card method" id="method">
+      <summary>How quality, cost and value are calculated</summary>
+      <p>We use settings with complete scores and positive task costs on all nine benchmarks. On each update we rescale each test so the average across the @@count@@ settings is 100. A test’s weight is proportional to its average cost per task. The API price averages one task from each test.</p>
+      <table>
+        <thead><tr><th>Benchmark</th><th class="num">Mean score</th><th class="num">$/task</th><th class="num">Weight</th></tr></thead>
+        <tbody>@@weights@@</tbody>
+      </table>
+      <p>Agent Arena keeps measured scores and includes only models with a measured effort. We interpolate linearly between the same model’s measurements using weighted AA quality. Outside that range we extend the nearest measurement using a common rate fitted to within-model differences in Arena and AA scores. Preliminary results are flagged. Both views use the same AA task prices.</p>
+      <p>For each score source we fit a straight line to the best quality affordable from $@@low@@ to $@@high@@ per task. Each doubling of the budget counts equally. API budget share is the percentage of that log budget range where the setting offers the best affordable quality. A setting can be efficient and have zero share. We still rank it.</p>
+      <p>Value = quality − <span class="rate">@@slope@@</span> × log₂(price in dollars). Filtered views and subscriptions keep this same API rate. Each plan divides API cost by the selected multiplier and centers its line on the plan’s efficient settings. The budget control only shows the best quality you can afford.</p>
+      <p><a href="https://github.com/masonpetrosky/tokenomics#methodology" target="_blank" rel="noopener">Full methodology and data</a></p>
+    </details>
+  </main>
+
+  <script id="market-data" type="application/json">@@market@@</script>
+  <script>
+@@scripts@@
+  </script>
+</body>
+</html>
