@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from .config import PROVIDER_COLORS
-from .frontier import BudgetFit, compute_pareto_mask, fit_budget_frontier
+from .frontier import BUDGET_HIGH, BUDGET_LOW, BudgetFit, compute_pareto_mask, fit_budget_frontier
 from .snapshot import load_snapshot, score_snapshot
 
 
@@ -29,7 +29,12 @@ def load_dataset(snapshot: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd
     return data, references
 
 
-def rank_settings(data: pd.DataFrame, *, api_slope: float | None = None) -> tuple[pd.DataFrame, BudgetFit]:
+def rank_settings(
+    data: pd.DataFrame,
+    *,
+    api_slope: float | None = None,
+    budget: tuple[float, float] = (BUDGET_LOW, BUDGET_HIGH),
+) -> tuple[pd.DataFrame, BudgetFit]:
     """Rank a complete market. Passing the API slope prices a plan at its effective costs."""
     columns = API if api_slope is None else PLAN
     cost, pareto, expected, residual, value, rank = columns
@@ -40,7 +45,7 @@ def rank_settings(data: pd.DataFrame, *, api_slope: float | None = None) -> tupl
         raise ValueError("Supply complete settings for a nonempty market")
     df = data.copy().reset_index(drop=True)
     if api_slope is None:
-        fit, share = fit_budget_frontier(df.Cost, df.Score)
+        fit, share = fit_budget_frontier(df.Cost, df.Score, *budget)
         df["Budget Share"] = share
         df[pareto] = compute_pareto_mask(df.Cost, df.Score)
     else:
@@ -86,8 +91,14 @@ def best_value_ranges(ranked: pd.DataFrame, *, subscription: bool = False) -> pd
         dearer = (scores[i + 1 :] - scores[i]) / (doublings[i + 1 :] - doublings[i])
         cheaper = (scores[i] - scores[:i]) / (doublings[i] - doublings[:i])
         low, high = dearer.max(initial=0.0), cheaper.min(initial=np.inf)
-        if high - low > 1e-9:  # collinear settings can tie at a single charge
+        # Keep exact point ties. Collapse only roundoff-sized negative gaps.
+        if low <= high or np.isclose(low, high, rtol=1e-13, atol=1e-14):
+            high = max(low, high)
             # All efficient settings at this price share the same score.
             for row in efficient.loc[efficient[cost] == price].itertuples():
                 ranges.append({"Model": row.Model, "Effort": row.Effort, "From": low, "To": high})
+    # Zero price penalty makes all maximum-score settings co-winners,
+    # including those dominated only by a cheaper, equally good setting.
+    for row in ranked.loc[~ranked[pareto] & ranked.Score.eq(ranked.Score.max())].itertuples():
+        ranges.append({"Model": row.Model, "Effort": row.Effort, "From": 0.0, "To": 0.0})
     return pd.DataFrame(ranges)

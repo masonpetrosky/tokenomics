@@ -29,6 +29,7 @@ def compute_pareto_mask(costs: ArrayLike, scores: ArrayLike) -> np.ndarray:
     return mask
 
 
+HOURLY_RANGE = (1.0, 100.0)
 BUDGET_LOW = 0.10
 BUDGET_HIGH = 10.0
 

@@ -45,7 +45,7 @@ function renderPlot(rows, paretoRows, gridX, gridY, isSub, yMin, yMax, low, high
         `Quality <b>${qualityLabel(r)}</b> · ${escapeHTML(r.provider)}<br>` +
         `${byHour ? "Expected" : "Value"} <b>${fmtScore(byHour ? r.expected : r.value)}</b> · Rank #${r.rank}<br>` +
         `Vs. fit ${fmtSigned(r.sae)} · API share ${fmtShare(r)}<br>` +
-        `Cost/${basis()} <b>${fmtCost(r.eff_cost)}</b>` +
+        `Cost/${basis()} <b>${priceLabel(r.eff_cost)}</b>` +
         (isSub ? ` (API ${fmtCost(r.api_cost)} / ${r.mult.toFixed(1)}x)` : "") +
         (r.pareto ? "<br><b>★ Pareto efficient</b>" : "")
       ),

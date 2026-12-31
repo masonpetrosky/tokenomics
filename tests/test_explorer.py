@@ -16,6 +16,24 @@ from tokenomics.subscriptions import SUBSIDY_PATH, analyze_plans, fit_tier, plan
 
 @unittest.skipUnless(shutil.which("node"), "Install Node to check JavaScript parity")
 class ExplorerTests(unittest.TestCase):
+    def test_switching_threshold(self):
+        script = (
+            (ASSETS / "ranking.js").read_text("utf8")
+            + """
+const tier = "sub100";
+const rows = [100,99,90].map((score,i) => ({
+    score, api_cost:1, family:i===2?"b":"a", fees:{sub100:100}, plan:true,pgrp:"test"
+}));
+const run = a => rankMarket(rows,new Set(["test"]),true,false,{a,b:10},10,0,tier).rows;
+const cross = planCrossover(run(8),10,tier);
+console.log(JSON.stringify([cross.threshold,cross.rival.family,run(cross.threshold-.1)[0].family,
+  run(cross.threshold+.1)[0].family,planCrossover(run(8),0,tier)]));
+"""
+        )
+        result = json.loads(subprocess.check_output(["node", "-e", script], text=True))
+        self.assertAlmostEqual(result[0], 5)
+        self.assertEqual(result[1:], ["b", "b", "a", None])
+
     def test_all_markets(self):
         ranked, fit = rank_settings(load_dataset()[0])
         rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
@@ -25,13 +43,13 @@ class ExplorerTests(unittest.TestCase):
             + """
 const m = JSON.parse(require("node:fs").readFileSync(0,"utf8"));
 const providers = new Set(m.records.map(r=>r.pgrp));
-function run(active,subs,extra) {
-    return rankMarket(m.records,active,!!subs,extra,subs,m.slope,m.intercept).rows;
+function run(active,subs,extra,key) {
+    return rankMarket(m.records,active,!!subs,extra,subs,m.slope,m.intercept,key).rows;
 }
 const result = {api:run(providers),empty:run(new Set())};
 for (const [key,subs] of Object.entries(m.tiers)) {
-    result[key] = run(providers,subs,false);
-    result[key+"extra"] = run(providers,subs,true);
+    result[key] = run(providers,subs,false,key);
+    result[key+"extra"] = run(providers,subs,true,key);
 }
 console.log(JSON.stringify(result));
 """

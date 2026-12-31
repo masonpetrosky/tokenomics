@@ -1,22 +1,29 @@
 """Check AA normalization, exact log-budget weighting, and subscription parity."""
 
+import gzip
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
-from aa import (
+from tokenomics.frontier import fit_budget_frontier
+from tokenomics.ranking import load_dataset, rank_settings
+from tokenomics.snapshot import (
     BENCHMARKS,
     COSTS,
     TESTS,
     import_profiles,
     in_window,
     load_snapshot,
+    main,
+    save_snapshot,
     score_snapshot,
 )
-from analyze import load_dataset, rank_settings
-from analyze_subscriptions import SUBSIDY_PATH, TIERS, fit_tier, plan_pool
-from frontier import fit_budget_frontier
+from tokenomics.subscriptions import SUBSIDY_PATH, TIERS, fit_tier, plan_pool
 
 
 class BudgetFitTests(unittest.TestCase):
@@ -83,7 +90,7 @@ class SnapshotTests(unittest.TestCase):
         parts = []
         for i, (_, slug, field, weight, _) in enumerate(BENCHMARKS, start=1):
             profile[field] = 0.5
-            parts.append({"slug": slug, "weightedCostPerTask": weight * i})
+            parts.append({"slug": slug, "weight": weight, "weightedCostPerTask": weight * i})
         profile["intelligenceIndexCostPerTask"] = {
             "evaluations": parts,
             "cost": {"total": sum(e["weightedCostPerTask"] for e in parts)},
@@ -95,7 +102,70 @@ class SnapshotTests(unittest.TestCase):
             dict(profile, id="retired", deprecated=True),
             dict(profile, id="missing", intelligenceIndexCostPerTask={}),
         ]
+        with self.assertRaisesRegex(ValueError, "FrontierPhysics"):
+            import_profiles([dict(profile, frontierphysics=50)], day)
+        for invalid in [None, "false", "true", 0, 1]:
+            with self.subTest(deprecated=invalid), self.assertRaisesRegex(ValueError, "deprecated"):
+                import_profiles([profile, dict(profile, id="bad", deprecated=invalid)], day)
+        with self.assertRaisesRegex(ValueError, "deprecated"):
+            import_profiles([{k: v for k, v in profile.items() if k != "deprecated"}], day)
+        from copy import deepcopy
+
+        for field, value in [("weight", 0.15), ("slug", "renamed")]:
+            changed = deepcopy(profile)
+            changed["id"] = "changed"
+            changed["intelligenceIndexCostPerTask"]["evaluations"][0][field] = value
+            with self.assertRaisesRegex(ValueError, "Unexpected AA"):
+                import_profiles([profile, changed], day)
+        swapped = deepcopy(profile)
+        first, second = swapped["intelligenceIndexCostPerTask"]["evaluations"][:2]
+        for field in ("weight", "weightedCostPerTask"):
+            first[field], second[field] = second[field], first[field]
+        with self.assertRaisesRegex(ValueError, "Unexpected AA weight"):
+            import_profiles([swapped], day)
+        partial = deepcopy(profile)
+        partial["id"] = "partial"
+        partial["intelligenceIndexCostPerTask"]["evaluations"].pop()
+        self.assertEqual(len(import_profiles([profile, partial], day)), 1)
+        for missing in [{}, {"evaluations": []}]:
+            other = dict(profile, id="changed", intelligenceIndexCostPerTask={"version": "6.0.0", **missing})
+            for assumption in [None, "5.1.1"]:
+                with self.assertRaisesRegex(ValueError, "version"):
+                    import_profiles([profile, other], day, assume_version=assumption)
+        anonymous = deepcopy(profile)
+        for part in anonymous["intelligenceIndexCostPerTask"]["evaluations"]:
+            del part["weight"]
+        with self.assertRaisesRegex(ValueError, "Missing AA"):
+            import_profiles([anonymous], day)
+        from collections import Counter
+
+        counts = Counter()
+        self.assertEqual(len(import_profiles([anonymous], day, assume_version="5.1.1", counts=counts)), 1)
+        self.assertEqual(counts["assumed"], 1)
+        anonymous["intelligenceIndexCostPerTask"]["version"] = "v6.0"
+        with self.assertRaisesRegex(ValueError, "version"):
+            import_profiles([anonymous], day, assume_version="5.1.1")
         imported = import_profiles([profile, *dropped], day)
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "out.csv"
+            for suffix, opener in [(".jsonl", open), (".jsonl.gz", gzip.open)]:
+                feed = Path(tmp) / ("profiles" + suffix)
+                with opener(feed, "wt", encoding="utf8") as stream:
+                    stream.write(json.dumps(profile) + "\n")
+                with (
+                    patch("sys.argv", ["aa.py", str(feed), "--as-of", "2026-12-29"]),
+                    patch(
+                        "tokenomics.snapshot.save_snapshot",
+                        side_effect=lambda frame, **kwargs: save_snapshot(frame, target, **kwargs),
+                    ),
+                    patch("builtins.print"),
+                ):
+                    main()
+                pd.testing.assert_frame_equal(imported, load_snapshot(target), check_dtype=False)
+                record = json.loads(next((Path(tmp) / "imports").rglob("*.json")).read_text())
+                self.assertEqual(record["counts"]["verified via weights"], 1)
+                self.assertEqual(len(record["input_sha256"]), 64)
+            self.assertEqual(len(list((Path(tmp) / "imports").rglob("*.json"))), 2)
         self.assertEqual(imported["AA ID"].tolist(), ["ok"])
         self.assertEqual(imported["AA-Briefcase"].iloc[0], 1456)
         np.testing.assert_allclose(imported[COSTS].iloc[0], np.arange(1, 10))
@@ -113,7 +183,10 @@ class SnapshotTests(unittest.TestCase):
             y = d[TESTS].to_numpy()
             w = prices.mean(axis=0)
             np.testing.assert_allclose(w / w.sum(), refs.Weight)
-            np.testing.assert_allclose(100 * np.average(y / y.mean(axis=0), axis=1, weights=w), scored.Score)
+            relative = y / y.mean(axis=0)
+            i = TESTS.index("AA-Briefcase")
+            relative[:, i] = 1 + (y[:, i] - y[:, i].mean()) / 1500
+            np.testing.assert_allclose(100 * np.average(relative, axis=1, weights=w), scored.Score)
             np.testing.assert_allclose(prices.mean(axis=1), scored.Cost)
             self.assertAlmostEqual(scored.Score.mean(), 100)
         for bad in (np.nan, 0, -1, np.inf):
@@ -139,8 +212,8 @@ class SnapshotTests(unittest.TestCase):
             self.assertTrue(df.Sub_Value.is_monotonic_decreasing)
         if api.Snapshot.iloc[0] == "2026-12-29":
             self.assertEqual((len(api), int(api.Pareto.sum()), len(plans), len(extra)), (91, 13, 49, 58))
-            self.assertAlmostEqual(fit.slope, 20.65242997452715)
-            self.assertAlmostEqual(fit.intercept, 145.6058816190426)
+            self.assertAlmostEqual(fit.slope, 20.655534702090932)
+            self.assertAlmostEqual(fit.intercept, 145.60783414216303)
             self.assertEqual(api.Model.iloc[0], "GPT-6.3 Astra")
             self.assertEqual(api.Effort.iloc[0], "medium")
             self.assertAlmostEqual(
@@ -148,4 +221,4 @@ class SnapshotTests(unittest.TestCase):
                 0.059163,
                 places=5,
             )
-            self.assertAlmostEqual(df.Sub_Value.iloc[0], 283.8165, places=4)
+            self.assertAlmostEqual(df.Sub_Value.iloc[0], 283.83245, places=4)

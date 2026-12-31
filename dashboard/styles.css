@@ -366,13 +366,23 @@ tr:hover td { background: #f8fafc; }
 .slider-item span { white-space: nowrap; }
 .method { color: #475569; font-size: .88rem; }
 .method summary { cursor: pointer; color: var(--text); font-weight: 650; }
+#stability, #hourStability { margin-top: .8rem; }
+#phoneList dd, .entry-usage { overflow-wrap: anywhere; }
+#hourStability li { margin-block: .4rem; }
+#stability table { table-layout: fixed; }
+#stability td, #stability th { white-space: normal; overflow-wrap: anywhere; }
 .method table { max-width: 780px; }
 .method p { max-width: 95ch; }
 .method a, .ranking-panel a { color: var(--accent); }
 .budget { display:flex; gap:.65rem 1rem; align-items:center; flex-wrap:wrap; margin-top:.85rem; border-top:1px solid var(--border); padding-top:.85rem; font-size:.88rem; }
 #budgetCap { flex:1 1 125px; min-width:100px; accent-color:var(--accent); }
 #budgetResult { color:#115e59; font-weight:600; }
-#budgetAmount { min-width:4em; display:inline-block; font-variant-numeric:tabular-nums; }
+#budgetDollars { width:7rem; font:inherit; padding:.35rem; border:1px solid var(--border); border-radius:5px; }
+#productivity, #transferChecks, #sharePanel { margin-top:.8rem; }
+#scenarioUrl { display:block; width:100%; padding:.45rem; margin:.3rem 0; }
+.comparison-scroll { max-height:24rem; overflow:auto; }
+.comparison-scroll th { position:sticky; top:0; }
+#agentRanks td:not(:first-child) { text-align:right; font-variant-numeric:tabular-nums; }
 .effort-wrap table { min-width:fit-content; }
 .effort-wrap th { white-space:normal; }
 .entry-model { overflow-wrap:anywhere; }

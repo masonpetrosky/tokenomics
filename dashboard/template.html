@@ -32,7 +32,8 @@
         <label for="scoreSource">Quality score</label>
         <select id="scoreSource">
           <option value="aa">Artificial Analysis · weighted</option>
-          <option value="arena">Arena.ai · Agent Arena</option>
+          <option value="arena">Arena.ai · Includes estimates</option>
+          <option value="measured">Arena.ai · Measured only</option>
         </select>
         <label for="costBasis">Rank by</label>
         <select id="costBasis">
@@ -50,10 +51,29 @@
 @@providers@@
           <label id="otherProvWrap"><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
           <label class="direct hidden" id="extraWrap"><input type="checkbox" id="extraPlans" /> Include <span id="extraCount">@@extra@@</span> unverified settings</label>
-          <button class="reset-btn" id="resetBtn" type="button">Reset to Defaults</button>
+          <button class="reset-btn" type="button" id="shareBtn">Share scenario</button>
+          <button class="reset-btn" id="resetBtn" type="button">Reset this view</button>
         </div>
       </div>
 
+      <label class="hidden" id="sharePanel">Scenario link including filters and search
+        <input id="scenarioUrl" readonly type="text" />
+        <span class="legend-note" id="shareHint"></span>
+      </label>
+      @@stability@@
+      <details class="method hidden" id="transferChecks">
+        <summary>How well do Arena estimates transfer?</summary>
+        <div id="transferResults"></div>
+      </details>
+      <details class="method hidden" id="productivity">
+        <summary>Compare coding attempts and hourly spend</summary>
+        <p>Same agents and quality scores, ranked across all providers. The task fit uses $0.10–10 per coding attempt. The hourly fit uses $1–100 per active hour. Slower work can lower spend per hour without reducing the cost of an attempt.</p>
+        <div class="comparison-scroll"><table><thead><tr><th>Setting</th><th>$/attempt</th><th>Attempts/h</th><th>Task rank</th><th>Hourly rank</th></tr></thead><tbody id="agentRanks"></tbody></table></div>
+      </details>
+      <details class="method hidden" id="hourStability">
+        <summary>Does the hourly budget range change the winner?</summary>
+        <div id="horizonResults"></div>
+      </details>
       <p id="planNote" class="legend-note hidden">Estimated costs assume full use. Settings marked * use model-level allowances and may be unavailable. <span id="tierNote"></span></p>
       <details id="subControls" class="method hidden" style="margin-top:.6rem">
         <summary>Adjust plan multipliers</summary>
@@ -63,11 +83,12 @@
       </details>
     </section>
 
-    <section class="kpis">
+    <section class="kpis" aria-label="Selected market before table filters">
       <div class="kpi">
         <div class="k-label" id="topTitle">Best value</div>
         <div class="k-val" id="kpiTopModel">—</div>
         <div class="k-sub" id="kpiTopSub">—</div>
+        <div class="k-sub" id="decisionNote"></div>
       </div>
       <div class="kpi">
         <div class="k-label">Highest quality</div>
@@ -86,12 +107,20 @@
       </div>
     </section>
 
+    <details class="card method hidden" id="stressPanel">
+      <summary id="stressSummary"></summary>
+      <p>Each trial changes one Arena observation to a reported interval endpoint or one hourly rate by ±5%, ±10% or ±20%. We recompute estimated scores and refit the API penalty before applying your providers, tier and multipliers. Counts describe these examples only. They are not win probabilities.</p>
+      <div class="comparison-scroll" id="stressResults"></div>
+    </details>
+
     <section class="card">
       <div id="chart"></div>
       <p class="legend-note" id="plotNote"></p>
       <div class="budget" id="budgetPanel">
-        <label for="budgetCap">Budget per <span class="basis"></span> <b id="budgetAmount">$1.00</b></label>
-        <input type="range" min="@@low_cents@@" max="@@high_cents@@" value="100" id="budgetCap" aria-label="API budget in cents per task" />
+        <label for="budgetDollars">Budget per <span class="basis"></span> $ <input id="budgetDollars" type="number" min="0" step="any" value="1" /></label>
+        <b id="budgetAmount" class="hidden">$1.00</b>
+        <input type="range" min="0" max="@@high_cents@@" value="100" id="budgetCap" aria-label="API budget in cents per task" />
+        <small>Exact dollar entry · slider in whole cents · minimum budgets shown at six decimals and in whole cents</small>
         <span id="budgetResult" aria-live="polite"></span>
       </div>
     </section>
@@ -105,14 +134,15 @@
         <label id="usdField">Dollars per month <input id="dollars" type="number" min="0.01" step="any" value="200"></label>
         <label id="tokenField" class="hidden">Output tokens per month <input id="tokens" type="number" min="1" value="10000000"></label>
         <label>Active hours per month <input id="hours" type="number" min="0.01" step="any" value="160"></label>
-        <label><input type="checkbox" id="fitsOnly"> Only show settings within budget</label>
+        <label><input type="checkbox" id="fitsOnly"> Filter ranking table to settings within budget</label>
       </div>
+      <p id="scopeCounts" class="legend-note"></p>
       <p id="paceResult" aria-live="polite"></p>
       <p class="legend-note" id="paceNote"></p>
       <details class="method">
         <summary>How hourly estimates work</summary>
         <p>Count time while an agent is working, including tool execution. Exclude idle time between requests and add together hours from parallel agents.</p>
-        <p>Both score sources use the <a href="https://artificialanalysis.ai/agents/coding-agents">AA Coding Agent Index</a> snapshot collected December 30, 2026. We divide mean API cost per coding task by mean active agent time in hours. The <a href="https://artificialanalysis.ai/methodology/coding-agents-benchmarking">benchmark methodology</a> accounts for caching and excludes environment setup and grading from agent time. Rates depend on the agent and workload.</p>
+        <p>Both score sources use the <a href="https://artificialanalysis.ai/agents/coding-agents">AA Coding Agent Index</a> snapshot collected @@usage_date@@. We divide mean API cost per coding task by mean active agent time in hours. The <a href="https://artificialanalysis.ai/methodology/coding-agents-benchmarking">benchmark methodology</a> accounts for caching and excludes environment setup and grading from agent time. Rates depend on the agent and workload.</p>
         <p>Hourly rankings include only exact model and effort matches. Task rankings still use the original nine AA benchmarks with equally weighted task prices. A dash means no matching coding run is available. Hourly rankings use dollars per active hour even when the monthly budget is in tokens. Plan rates divide API spend by your multiplier and approximate allowance use. Actual provider limits may count input, cached or reasoning tokens differently. Output tokens are a separate estimate.</p>
       </details>
     </section>
@@ -178,12 +208,13 @@
     </section>
     <details class="card method" id="method">
       <summary>How quality, cost and value are calculated</summary>
-      <p>We use settings with complete scores and positive task costs on all nine benchmarks. On each update we rescale each test so the average across the @@count@@ settings is 100. A test’s weight is proportional to its average cost per task. The API price averages one task from each test.</p>
+      <p>AA-Briefcase contributes 100 plus its difference from the mean in Elo points divided by 15. We use settings with complete scores and positive task costs on all nine benchmarks. On each update we rescale each other test so the average across the @@count@@ settings is 100. A test’s weight is proportional to its average cost per task. The API price averages one task from each test.</p>
       <table>
         <thead><tr><th>Benchmark</th><th class="num">Mean score</th><th class="num">$/task</th><th class="num">Weight</th></tr></thead>
         <tbody>@@weights@@</tbody>
       </table>
       <p>Agent Arena keeps measured scores and includes only models with a measured effort. We interpolate linearly between the same model’s measurements using weighted AA quality. Outside that range we extend the nearest measurement using a common rate fitted to within-model differences in Arena and AA scores. Preliminary results are flagged. Switching scores keeps AA prices and timing fixed. Each score source has its own fitted line.</p>
+      <p>Reported CI shows the confidence interval supplied by Arena for a direct measurement. The slope check shows the lowest and highest extrapolated scores after leaving each contributing release out of the slope fit in turn. It keeps the measured anchors fixed and cannot quantify measurement error. It requires at least two contributing releases.</p>
       <p>For each score source we fit a straight line to the best quality affordable over <span class="fit-range"></span>, skipping budgets with no affordable setting. Each doubling of the budget counts equally. API budget share is the percentage of that log budget range where the setting offers the best affordable quality. The line is extrapolated for prices outside the fit range. A setting can be efficient and have zero share. We still rank it.</p>
       <p>Score above expected equals quality minus the prediction at the selected cost. The prediction uses the fitted frontier, so it estimates the best affordable score trend. Value = quality − <span class="rate">@@slope@@</span> × log₂(price in dollars). Filtered views and subscriptions keep this same API rate. Each plan divides API cost by the selected multiplier and centers its line on the plan’s efficient settings. The budget control only shows the best quality you can afford.</p>
       <p><a href="https://github.com/masonpetrosky/tokenomics#methodology" target="_blank" rel="noopener">Full methodology and data</a></p>

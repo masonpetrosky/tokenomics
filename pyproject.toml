@@ -1,0 +1,31 @@
+[project]
+name = "tokenomics"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["pandas>=2.0", "numpy>=1.26", "matplotlib>=3.8", "openpyxl>=3.1"]
+
+[project.optional-dependencies]
+research = ["scipy>=1.11"]
+dev = ["plotly==5.24.1", "ruff==0.17.8", "coverage==7.18.1", "playwright==1.66.1"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["tokenomics"]
+
+[tool.coverage.run]
+source = ["tokenomics", "run_all"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 85
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

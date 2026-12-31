@@ -1,0 +1,22 @@
+Model_Prefix,Sub_Mult_20,Sub_Mult_100,Sub_Mult_200
+Claude Opus,58.9,57.3,58.6
+Claude Fable,1.0,12.3,12.3
+Claude Sonnet,41.9,42.1,42.7
+Claude Haiku,46.7,38.4,38.4
+Gemini 4 Neon,26.1,26.1,52.2
+Gemini 4 Hydrogen,26.1,26.1,52.2
+Gemini Helium,26.1,26.1,52.2
+Gemini 4 Argon,26.1,26.1,52.2
+Gemini 3.8 Flash,26.1,26.1,52.2
+Gemini 4 Carbon,8.7,8.7,17.4
+GPT-6.2 Sol,9.3,21.8,22.4
+GPT-6.1 Sol,9.3,21.8,22.4
+GPT-6 Sol,9.3,21.8,22.4
+GPT-6.1 Terra,9.3,21.8,22.4
+GPT-6 Luna,9.3,21.8,22.4
+GPT-6.3 Astra,22.5,52.8,53.1
+GPT-6.2 Astra,7.5,17.6,17.7
+GPT-6 Astra,7.5,17.6,17.7
+Muse Wonder,8.1,10.1,10.1
+Muse Ember,8.1,10.1,10.1
+Muse Spark,8.1,10.1,10.1

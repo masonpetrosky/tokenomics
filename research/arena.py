@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-ARENA_PATH = Path(__file__).resolve().parent / "data" / "agent_arena.csv"
+ARENA_PATH = Path(__file__).resolve().parents[1] / "data" / "historical" / "agent_arena.csv"
 KEYS = ["Model", "Effort"]
 HLE_WEIGHT = 0.25
 TOKEN_WEIGHT = 1 - HLE_WEIGHT

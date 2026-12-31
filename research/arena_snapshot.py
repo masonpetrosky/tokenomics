@@ -6,25 +6,27 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from analyze_subscriptions import match_subsidy
-from arena import (
+from research.arena import (
     KEYS,
     calibrate,
     read_measurements,
     scale_efforts,
 )
-from frontier import (
+from research.curve_fits import (
     AkaikeFrontier,
     FrontierFit,
-    compute_pareto_mask,
     fit_semilog,
 )
+from tokenomics.frontier import compute_pareto_mask
+from tokenomics.subscriptions import match_subsidy
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA_PATH = ROOT / "data" / "Artificial Analysis Benchmark by Benchmark.xlsx"
-RELEASES_PATH = ROOT / "data" / "model_releases.csv"
-CALIBRATION_PATH = ROOT / "data" / "arena_calibration.csv"
-OUTPUT_DIR = ROOT / "outputs"
+DATA_PATH = ROOT / "data" / "historical" / "Artificial Analysis Benchmark by Benchmark.xlsx"
+RELEASES_PATH = ROOT / "data" / "historical" / "model_releases.csv"
+CALIBRATION_PATH = ROOT / "data" / "historical" / "arena_calibration.csv"
+SUBSIDY_PATH = DATA_PATH.with_name("subsidies.csv")
+TIERS = (20, 100, 200)
+OUTPUT_DIR = ROOT / "outputs" / "historical"
 
 # Anchor the age limit to the snapshot so rebuilding later changes nothing.
 RESULTS_DATE = pd.Timestamp("2026-12-28")
@@ -128,7 +130,7 @@ def load_inputs() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     extra = read_measurements(RESULTS_DATE, CALIBRATION_PATH)
     if extra.Model.isin(features.Model).any():
         raise ValueError("Calibration-only models must be distinct from the ranked cohort")
-    profiles = pd.read_csv(ROOT / "data" / "aa_efforts.csv")
+    profiles = pd.read_csv(ROOT / "data" / "historical" / "aa_efforts.csv")
     if profiles["AA setting ID"].isna().any() or not profiles["AA setting ID"].is_unique:
         raise ValueError("Each setting needs a unique AA setting ID")
     features = features.merge(profiles, on=[*KEYS, "HLE-Diamond"], how="left", validate="1:1")

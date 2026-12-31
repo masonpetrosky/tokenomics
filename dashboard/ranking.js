@@ -5,10 +5,11 @@ function hourlyRecords(records) {
   }));
 }
 
-function rankMarket(records, active, isSub, extra, subs, slope, apiIntercept) {
+function rankMarket(records, active, isSub, extra, subs, slope, apiIntercept, tier) {
+  if (isSub && !tier) throw new Error("A subscription tier is required");
   const rows = records.filter(r => active.has(r.pgrp) && (!isSub || (r.plan && (!r.extra || extra))))
     .map(r => {
-      const mult = isSub ? subs[r.family] : 1;
+      const mult = isSub && r.fees[tier] !== null ? subs[r.family] : 1;
       const eff_cost = r.api_cost / mult;
       return { ...r, eff_cost, mult, value: r.score - slope * Math.log2(eff_cost) };
     });
@@ -28,4 +29,12 @@ function rankMarket(records, active, isSub, extra, subs, slope, apiIntercept) {
     r.rank = i && r.value === rows[i-1].value ? rows[i-1].rank : i+1;
   });
   return {rows, efficient, paretoRows, intercept};
+}
+
+function planCrossover(rows, slope, tier) {
+  const leader = rows[0];
+  if (!leader || slope <= 0 || leader.fees[tier] == null) return null;
+  const rival = rows.find(r => r.family !== leader.family);
+  if (!rival) return null;
+  return {rival, threshold: leader.mult * 2 ** ((rival.value - leader.value) / slope)};
 }

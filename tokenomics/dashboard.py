@@ -21,10 +21,12 @@ from .config import (
     SLIDER_STEP,
     TIERS,
 )
-from .frontier import BUDGET_HIGH, BUDGET_LOW, BudgetFit, fit_budget_frontier
+from .diagnostics import arena_checks, comparison, stress_checks
+from .frontier import BUDGET_HIGH, BUDGET_LOW, HOURLY_RANGE, BudgetFit, fit_budget_frontier
 from .ranking import rank_settings
+from .sensitivity import Sensitivity
 from .snapshot import AGE_LIMIT_MONTHS
-from .subscriptions import PlanAnalysis, match_subsidy
+from .subscriptions import PlanAnalysis, allowance_source, match_subsidy, monthly_fee
 from .usage import usage_data
 
 ASSETS = ROOT / "dashboard"
@@ -56,7 +58,8 @@ def market_data(df: pd.DataFrame, fit: BudgetFit, analysis: PlanAnalysis) -> tup
                 raise ValueError(
                     f"Slider requires {SLIDER_MIN} to {SLIDER_MAX} in steps of {SLIDER_STEP} for {model}: {prices}"
                 )
-            family = groups.setdefault((r.Provider, prices), f"group_{len(groups)}")
+            fees = tuple(monthly_fee(r.Provider, model, t) for t in TIERS)
+            family = groups.setdefault((r.Provider, prices, fees), f"group_{len(groups)}")
             families.setdefault(family, set()).add(
                 model + ("*" if extra and not ((plans.Model == model) & ~plans.Additional).any() else "")
             )
@@ -77,15 +80,21 @@ def market_data(df: pd.DataFrame, fit: BudgetFit, analysis: PlanAnalysis) -> tup
                 "released": r.Released,
                 "profile": r.Profile,
                 "plan": plan,
+                "allowanceSource": {f"sub{tier}": allowance_source(rule.Model_Prefix, tier) for tier in TIERS}
+                if plan
+                else {},
+                "fees": {f"sub{t}": monthly_fee(r.Provider, model, t) for t in TIERS} if plan else {},
                 "extra": extra,
             }
         )
 
     arena, date = arena_dataset(df)
-    alternate = None
-    if not arena.empty:
-        ranked, arena_fit = rank_settings(arena)
-        by_id = {r["id"]: r for r in records}
+    by_id = {r["id"]: r for r in records}
+
+    def arena_market(rows):
+        if rows.empty or rows.Cost.min() >= BUDGET_HIGH:
+            return None
+        ranked, arena_fit = rank_settings(rows)
         arena_records = [
             dict(
                 by_id[r["AA ID"]],
@@ -93,14 +102,28 @@ def market_data(df: pd.DataFrame, fit: BudgetFit, analysis: PlanAnalysis) -> tup
                 share=r["Budget Share"],
                 source=r.Source,
                 preliminary=bool(r.Preliminary),
+                interval=arena_interval(r),
+                anchorGap=round(r["Anchor gap"], 2),
             )
             for _, r in ranked.iterrows()
         ]
-        alternate = dict(score_market(arena_records, arena_fit), date=date)
+        market = score_market(arena_records, arena_fit)
+        if rows.Source.eq("Extrapolated").any():
+            market["checks"] = arena_checks(rows, arena_records)
+        return dict(
+            market,
+            date=date,
+            calibrators=rows.Calibrators.iloc[0],
+            calibratorCount=int(
+                (rows[rows.Source == "Measured"].groupby("Model").AAQuality.nunique() > 1).sum()
+            ),
+        )
 
     return {
         **score_market(records, fit),
-        "arena": alternate,
+        "arena": arena_market(arena),
+        "measured": arena_market(arena.loc[arena.Source == "Measured"]),
+        "usageDate": next(iter(aa_usage.values()))["snapshot"],
         "colors": GROUP_COLORS,
         "tiers": presets,
         "defaultTier": f"sub{DEFAULT_TIER}",
@@ -112,19 +135,54 @@ def market_data(df: pd.DataFrame, fit: BudgetFit, analysis: PlanAnalysis) -> tup
     }, families
 
 
+def arena_interval(row: pd.Series) -> str:
+    """Keep reported intervals distinct from sensitivity to the fitted slope."""
+    if pd.notna(row["CI Low"]):
+        return f"Reported CI {row['CI Low']:g}–{row['CI High']:g}"
+    if pd.notna(row["Calibration low"]):
+        return f"Slope check {row['Calibration low']:.1f}–{row['Calibration high']:.1f}"
+    return ""
+
+
 def score_market(records: list[dict], fit: BudgetFit) -> dict:
     scores = [r["score"] for r in records]
     timed = [r for r in records if r["usage"]]
     hourly = None
-    if timed:
-        costs = [r["usage"]["taskUSD"] * 3600 / r["usage"]["seconds"] for r in timed]
-        low, high = 1.0, 100.0
+    horizons = []
+    costs = [r["usage"]["taskUSD"] * 3600 / r["usage"]["seconds"] for r in timed]
+    low, high = HOURLY_RANGE
+    if costs and min(costs) < high:
         line, shares = fit_budget_frontier(costs, [r["score"] for r in timed], low, high)
         hourly = dict(low=low, high=high, slope=line.slope, intercept=line.intercept)
+        quality = np.array([r["score"] for r in timed])
+        last = min(c for c, q in zip(costs, quality, strict=True) if q == quality.max())
+        for floor, ceiling in [(low, high), (1, 30), (0.25, 25)]:
+            if min(costs) >= ceiling:
+                continue
+            alt, _ = fit_budget_frontier(costs, quality, floor, ceiling)
+            value = quality - alt.slope * np.log2(costs)
+            start = max(min(costs), floor)
+            plateau = (
+                math.log(ceiling / max(start, last)) / math.log(ceiling / start) if last < ceiling else 0
+            )
+            horizons.append(
+                dict(
+                    low=floor,
+                    high=ceiling,
+                    slope=round(alt.slope, 8),
+                    last=round(last, 6),
+                    plateau=round(plateau, 8),
+                    winners=[timed[i]["id"] for i in np.flatnonzero(value == value.max())],
+                )
+            )
+        task_rank = comparison(timed, [r["usage"]["taskUSD"] for r in timed], BUDGET_LOW, BUDGET_HIGH)
+        hour_rank = comparison(timed, costs, low, high)
         for row, cost, share in zip(timed, costs, shares, strict=True):
+            row.update(codingRank=task_rank.get(row["id"]), hourRank=hour_rank[row["id"]])
             row.update(hourCost=cost, hourShare=float(share))
     return {
         "hourly": hourly,
+        "horizons": horizons,
         "records": records,
         "slope": float(fit.slope),
         "intercept": float(fit.intercept),
@@ -133,10 +191,41 @@ def score_market(records: list[dict], fit: BudgetFit) -> dict:
     }
 
 
+def stability_html(stability: Sensitivity) -> str:
+    rows = []
+    for scenario, winner, slope, position in stability.scenarios.iloc[:, :4].itertuples(
+        index=False, name=None
+    ):
+        penalty = "—" if pd.isna(slope) else f"{slope:.2f}"
+        rank = "—" if pd.isna(position) else f"{position:.0f}"
+        rows.append(
+            f"<tr><td>{escape(scenario)}</td><td>{escape(winner)}</td>"
+            f'<td class="num">{rank}</td><td class="num">{penalty}</td></tr>'
+        )
+    first = stability.ranks.iloc[0]
+    count = stability.scenarios["Original leader rank"].count() - 1
+    return (
+        '<details class="method" id="stability"><summary>How stable is the API ranking?</summary>'
+        f"<p>{escape(first.Model)} {escape(first.Effort)} ranks first in {first['Alternative wins']} of {count} "
+        "alternative scenarios. Each uses the full AA task market, regardless of your filters. "
+        "These counts describe sensitivity to assumptions and do not estimate win probabilities.</p>"
+        "<p>Legacy Elo divides by mean rating. The 400-point scale gives rating differences 3.75 times the published influence. Equal votes average the references by release or provider. Each omission changes both quality weights and mean task cost. Equal weights change only quality. "
+        "Budget scenarios change only the fitting range. Each row refits the penalty in points per cost doubling.</p>"
+        "<table><thead><tr><th>Scenario</th><th>Winner</th><th>Original leader rank</th>"
+        "<th>Penalty</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></details>"
+    )
+
+
 def write_dashboard(
-    path: Path, df: pd.DataFrame, fit: BudgetFit, refs: pd.DataFrame, analysis: PlanAnalysis
+    path: Path,
+    df: pd.DataFrame,
+    fit: BudgetFit,
+    refs: pd.DataFrame,
+    analysis: PlanAnalysis,
+    stability: Sensitivity | None = None,
 ) -> None:
     market, families = market_data(df, fit, analysis)
+    stress_checks(market, df)
     presets = market["tiers"]
     sliders = []
     for family, models in families.items():
@@ -161,6 +250,7 @@ def write_dashboard(
     date = pd.Timestamp(df.Snapshot.iloc[0])
     values = {
         "date": f"{date:%B} {date.day}, {date.year}",
+        "usage_date": market["usageDate"],
         "count": len(df),
         "models": df.Model.nunique(),
         "months": AGE_LIMIT_MONTHS,
@@ -172,6 +262,7 @@ def write_dashboard(
         "providers": provider_html,
         "extra": sum(r["extra"] for r in market["records"]),
         "sliders": slider_html,
+        "stability": stability_html(stability) if stability else "",
         "weights": weights_html,
         "tiers": "\n".join(
             f'          <button class="mode-btn" data-mode="sub{tier}">${tier}/mo</button>' for tier in TIERS

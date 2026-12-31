@@ -1,0 +1,14 @@
+Snapshot,Model,Effort,Score,Cost,CI Low,CI High,Preliminary,Model page
+2026-12-28,Claude Fable 5.2,max,1441,11.09,1416,1466,False,claude-fable-5.2-max-n8f7
+2026-12-28,GPT-6.3 Astra,max,1395,3.94,1369,1421,False,gpt-6.3-astra-max-uaqj
+2026-12-28,Claude Opus 5.6,high,1380,2.45,1362,1397,False,claude-opus-5.6-high-qen5
+2026-12-28,Claude Sonnet 5.6,max,1349,2.49,1326,1373,False,claude-sonnet-5.6-max-nu6n
+2026-12-28,Gemini 4 Neon,xhigh,1336,2.55,1320,1353,False,gemini-4-neon-xhigh-m0ck
+2026-12-28,Gemini 4 Carbon,high,1313,1.83,1305,1321,False,gemini-4-carbon-high-pzpi
+2026-12-28,GPT-6.3 Astra,medium,1309,0.80,1284,1333,False,gpt-6.3-astra-medium-vw98
+2026-12-28,Gemini Helium,xhigh,1284,1.12,1261,1307,True,gemini-helium-xhigh-u26j
+2026-12-28,GPT-6.1 Terra,max,1237,1.01,1226,1248,False,gpt-6.1-terra-max-9oju
+2026-12-28,GPT-6.2 Sol,max,1219,1.06,1200,1239,False,gpt-6.2-sol-max-i7fj
+2026-12-28,GPT-6.1 Terra,medium,1166,0.18,1160,1172,False,gpt-6.1-terra-medium-nr2b
+2026-12-28,Claude Haiku 5.5,high,1112,0.11,1099,1124,False,claude-haiku-5.5-high-p4jh
+2026-12-28,Muse Ember 1.1,max,1091,0.06,1085,1097,True,muse-ember-1.1-max-bglv

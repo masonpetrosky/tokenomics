@@ -1,7 +1,4 @@
-"""Budget-weighted quality curve and comparison fits for frontier research.
-
-Production uses fit_budget_frontier. The remaining model families support
-historical comparisons and are independent of the current ranking.
+"""Historical statistical comparison models.
 
 The other curves are kept only as comparisons. The first levels off:
 
@@ -70,70 +67,6 @@ class AkaikeFrontier:
     def summary_label(self) -> str:
         parts = [f"{c.name} {w * 100:.0f}%" for c, w in zip(self.candidates, self.weights) if w >= 0.01]
         return "AICc Avg (" + ", ".join(parts) + ")"
-
-
-def compute_pareto_mask(costs: np.ndarray, scores: np.ndarray) -> np.ndarray:
-    """Keep identical efficient points. A cheaper equal score or higher same-price score wins."""
-    c_arr = np.asarray(costs, dtype=float)
-    s_arr = np.asarray(scores, dtype=float)
-    order = np.lexsort((-s_arr, c_arr))
-    mask = np.zeros(len(c_arr), dtype=bool)
-    best_score = -np.inf
-    best_cost = np.inf
-    for idx in order:
-        if s_arr[idx] > best_score or (s_arr[idx] == best_score and c_arr[idx] == best_cost):
-            best_cost = c_arr[idx]
-            mask[idx] = True
-            best_score = s_arr[idx]
-    return mask
-
-
-BUDGET_LOW = 0.10
-BUDGET_HIGH = 10.0
-
-
-@dataclass(frozen=True)
-class BudgetFit:
-    intercept: float
-    slope: float  # points per doubling
-
-    def predict(self, costs):
-        return self.intercept + self.slope * np.log2(costs)
-
-
-def fit_budget_frontier(costs, scores, low=BUDGET_LOW, high=BUDGET_HIGH):
-    """Fit the affordable quality staircase uniformly over log2 budget.
-
-    Return the fitted line and the fraction of log budgets served by each
-    input. Exact ties split an interval. Budgets with no option are skipped.
-    """
-    c, q = np.asarray(costs, float), np.asarray(scores, float)
-    if c.ndim != 1 or not c.size or c.shape != q.shape or not np.isfinite([c, q]).all():
-        raise ValueError("Supply equally sized, finite cost and score vectors")
-    if np.any(c <= 0) or not 0 < low < high or not np.isfinite(high):
-        raise ValueError("Costs and budget limits must be positive and ordered")
-    low = max(low, c.min())
-    if low >= high:
-        raise ValueError("No affordable setting over a positive-width budget interval")
-
-    # For each distinct efficient price, the best score is constant up to
-    # the next efficient price. Clip the interval, not the list of settings.
-    efficient = compute_pareto_mask(c, q)
-    prices, inverse, counts = np.unique(c[efficient], return_inverse=True, return_counts=True)
-    a, b = np.log2([low, high])
-    edges = np.clip(np.log2(np.append(prices, high)), a, b)
-    width = np.diff(edges)
-    centers = (edges[:-1] + edges[1:]) / 2
-    share = np.zeros_like(c)
-    share[efficient] = (width / ((b - a) * counts))[inverse]
-
-    # The midpoint integrates x*y exactly on constant steps. Use the variance
-    # of the continuous budget interval, including variance within each step.
-    mean_x = (a + b) / 2
-    mean_y = np.dot(share, q)
-    covariance = np.dot(share[efficient] * (q[efficient] - mean_y), centers[inverse] - mean_x)
-    slope = covariance * 12 / (b - a) ** 2
-    return BudgetFit(mean_y - slope * mean_x, slope), share
 
 
 def compute_aicc(rss: float, n: int, k_reg: int) -> tuple[float, float]:
@@ -230,7 +163,10 @@ def _make_fit(
 def fit_semilog(x: np.ndarray, y: np.ndarray) -> FrontierFit:
     lx = np.log(x)
     a, b, _ = _ols_from_feature(lx, y)
-    predict = lambda c, a_=a, b_=b: a_ + b_ * np.log(np.asarray(c, dtype=float))
+
+    def predict(c, a_=a, b_=b):
+        return a_ + b_ * np.log(np.asarray(c, dtype=float))
+
     return _make_fit(
         kind="semilog",
         name="Semi-Log",
@@ -281,9 +217,7 @@ def fit_saturating(x: np.ndarray, y: np.ndarray) -> FrontierFit:
     )
 
 
-def fit_boxcox(
-    x: np.ndarray, y: np.ndarray, p_bounds: tuple[float, float] = BOXCOX_P_BOUNDS
-) -> FrontierFit:
+def fit_boxcox(x: np.ndarray, y: np.ndarray, p_bounds: tuple[float, float] = BOXCOX_P_BOUNDS) -> FrontierFit:
     lx = np.log(x)
 
     def feat(c: np.ndarray, p: float) -> np.ndarray:
@@ -378,7 +312,10 @@ def fit_shifted_log(
     )
     s_opt = float(np.exp(res.x))
     a, b, _ = _ols_from_feature(np.log(x + s_opt), y)
-    predict = lambda c, a_=a, b_=b, s_=s_opt: a_ + b_ * np.log(np.asarray(c, dtype=float) + s_)
+
+    def predict(c, a_=a, b_=b, s_=s_opt):
+        return a_ + b_ * np.log(np.asarray(c, dtype=float) + s_)
+
     s_fmt = f"{s_opt:.4f}" if s_opt < 0.01 else f"{s_opt:.3f}"
     return _make_fit(
         kind="shifted_log",

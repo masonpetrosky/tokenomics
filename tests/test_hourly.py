@@ -1,4 +1,4 @@
-"""Verify both cost-per-hour fits against a dense log-budget grid."""
+"""Verify all cost-per-hour fits against a dense log-budget grid."""
 
 import json
 import shutil
@@ -22,12 +22,25 @@ class HourlyTests(unittest.TestCase):
             + """
 const {records, hourly, tiers} = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
 const providers = new Set(records.map(r => r.pgrp));
-const result = [null, ...Object.values(tiers)].map(tier =>
-  rankMarket(hourlyRecords(records), providers, !!tier, false, tier, hourly.slope, hourly.intercept));
+const result = [null, ...Object.keys(tiers)].map(key =>
+  rankMarket(hourlyRecords(records), providers, !!key, false, tiers[key], hourly.slope, hourly.intercept,key));
 console.log(JSON.stringify(result));
 """
         )
-        for source in (market, market["arena"]):
+        for source in (market, market["arena"], market["measured"]):
+            timed = [r for r in source["records"] if r["usage"]]
+            self.assertEqual(len(source["horizons"]), 3)
+            for h in source["horizons"]:
+                price = np.array([r["hourCost"] for r in timed])
+                score = np.array([r["score"] for r in timed])
+                grid = np.linspace(np.log2(max(h["low"], price.min())), np.log2(h["high"]), 150001)
+                best = np.full_like(grid, -np.inf)
+                for c, q in zip(price, score, strict=True):
+                    np.maximum(best, q, out=best, where=grid >= np.log2(c))
+                slope = np.polyfit(grid, best, 1)[0]
+                self.assertAlmostEqual(slope, h["slope"], delta=0.005)
+                self.assertAlmostEqual((best == score.max()).mean(), h["plateau"], delta=0.00002)
+                self.assertIn(timed[(score - slope * np.log2(price)).argmax()]["id"], h["winners"])
             data = dict(records=source["records"], hourly=source["hourly"], tiers=market["tiers"])
             results = json.loads(
                 subprocess.check_output(["node", "-e", script], input=json.dumps(data), text=True)

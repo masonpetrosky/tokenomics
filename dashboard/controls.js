@@ -1,14 +1,16 @@
 // Wire events
 $("scoreSource").querySelector('[value="arena"]').disabled = !market.arena;
-$("scoreSource").value = market.arena && new URLSearchParams(location.search).get("score") === "arena"
-  ? "arena" : "aa";
+$("scoreSource").querySelector('[value="measured"]').disabled = !market.measured;
+const requestedScore = new URLSearchParams(location.search).get("score");
+$("scoreSource").value = ["arena", "measured"].includes(requestedScore) && market[requestedScore]
+  ? requestedScore : "aa";
 $("costBasis").value = new URLSearchParams(location.search).get("cost") === "hour" ? "hour" : "task";
 function syncScore() {
   if (!location.protocol.startsWith("http")) return;
   const url = new URL(location.href);
   if ($("costBasis").value === "hour") url.searchParams.set("cost", "hour");
   else url.searchParams.delete("cost");
-  if ($("scoreSource").value === "arena") url.searchParams.set("score", "arena");
+  if ($("scoreSource").value !== "aa") url.searchParams.set("score", $("scoreSource").value);
   else url.searchParams.delete("score");
   history.replaceState(null, "", url);
 }
@@ -18,7 +20,7 @@ $("costBasis").addEventListener("change", () => {
   syncScore();
   recompute();
 });
-$("scoreSource").addEventListener("change", () => { syncScore(); recompute(); });
+$("scoreSource").addEventListener("change", () => { recompute(); syncScore(); });
 document.querySelectorAll(".mode-btn").forEach(btn => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".mode-btn").forEach(b => {
@@ -46,7 +48,11 @@ SLIDER_KEYS.forEach(k => {
 });
 
 $("extraPlans").addEventListener("change", recompute);
-$("budgetCap").addEventListener("input",updateBudget);
+$("budgetCap").addEventListener("input", () => {
+  $("budgetDollars").value = Number($("budgetCap").value) / 100;
+  updateBudget();
+});
+$("budgetDollars").addEventListener("input", updateBudget);
 for (const id of ["units", "dollars", "tokens", "hours", "fitsOnly"]) {
   $(id).addEventListener("input", renderTable);
 }
@@ -80,7 +86,7 @@ document.getElementById("resetBtn").addEventListener("click", () => {
   $("costBasis").value = "task";
   syncScore();
   $("extraPlans").checked = false;
-  $("budgetCap").value = 100;
+  $("budgetDollars").value = 1;
   $("units").value = "usd";
   $("tokens").value = 10000000;
   $("dollars").value = 200;
@@ -104,6 +110,71 @@ if (!window.Plotly) $("plotly-script").addEventListener("load", () => {
   if (window.Plotly) recompute();
 }, {once: true});
 
+// Link only on explicit request. Slider keys come from the full release set, independent of rank.
+const groupKeys = Object.fromEntries(SLIDER_KEYS.map(key => [key,
+  [...new Set(market.records.filter(r => r.family === key).map(r => r.model))].sort().join("|")]));
+const scenarioFields = ["units","tokens","hours","dollars","budgetDollars","searchBox","extraPlans","fitsOnly","paretoOnly"];
+function scenarioLink() {
+  const url = new URL(location.href);
+  const query = new URLSearchParams({score:$("scoreSource").value, cost:basis()});
+  if (currentMode !== "api") {
+    query.set("tier", currentMode.slice(3));
+    for (const key of SLIDER_KEYS) {
+      const input = $("sl_" + key);
+      if (!input.disabled && Number(input.value) !== TIER_PRESETS[currentMode][key])
+        query.set("mult." + groupKeys[key],input.value);
+    }
+  }
+  query.set("providers",[...document.querySelectorAll(".prov-chk:checked")].map(el => el.value).join(","));
+  for (const id of scenarioFields) {
+    const el = $(id);
+    query.set(id,el.type === "checkbox" ? Number(el.checked) : el.value);
+  }
+  url.search = query;
+  return url.href;
+}
+
+function restoreScenario(params) {
+  if (!params.has("providers")) return;
+  const providers = params.get("providers").split(",");
+  document.querySelectorAll(".prov-chk").forEach(el => el.checked = providers.includes(el.value));
+  for (const id of scenarioFields) {
+    if (!params.has(id)) continue;
+    const el = $(id), value = params.get(id);
+    if (el.type === "checkbox") el.checked = value === "1";
+    else if (id !== "units" || ["usd","tokens"].includes(value)) el.value = value;
+  }
+  if (currentMode !== "api") {
+    for (const key of SLIDER_KEYS) {
+      const input = $("sl_"+key), raw = params.get("mult."+groupKeys[key]);
+      if (!raw || input.disabled || !Number.isFinite(Number(raw))) continue;
+      input.value = raw;
+      $("val_"+key).textContent = Number(input.value).toFixed(1)+"x";
+    }
+  }
+  recompute();
+}
+$("shareBtn").addEventListener("click", () => {
+  $("sharePanel").classList.remove("hidden");
+  $("scenarioUrl").value = scenarioLink();
+  $("shareHint").textContent = location.protocol === "file:" ? "Local link for this computer. Select and copy to save it." : "Select and copy this link to share the current settings.";
+  $("scenarioUrl").select();
+});
+function clearSharedState() {
+  $("sharePanel").classList.add("hidden");
+  if (!location.protocol.startsWith("http")) return;
+  const url = new URL(location.href);
+  if (!url.searchParams.has("providers")) return;
+  for (const key of [...url.searchParams.keys()]) {
+    if (key.startsWith("mult.") || key === "providers" || scenarioFields.includes(key)) url.searchParams.delete(key);
+  }
+  history.replaceState(null,"",url);
+}
+document.addEventListener("input", clearSharedState);
+const initialParams = new URLSearchParams(location.search);
 const requestedTier = "sub" + new URLSearchParams(location.search).get("tier");
 const initialMode = Object.hasOwn(TIER_PRESETS, requestedTier) ? requestedTier : "api";
 document.querySelector('[data-mode="' + initialMode + '"]').click();
+restoreScenario(initialParams);
+document.querySelectorAll(".mode-btn,#resetBtn").forEach(btn => btn.addEventListener("click",clearSharedState));
+syncScore();

@@ -8,17 +8,17 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-import arena
-from analyze_subscriptions import SUBSIDY_PATH, TIERS, match_subsidy
-from frontier import (
-    compute_pareto_mask,
+from research import arena
+from research import arena_snapshot as api
+from research.arena_snapshot import TIERS, fit_tier
+from research.curve_fits import (
     fit_akaike_frontier,
     fit_s_curve,
     fit_saturating,
     fit_semilog,
 )
-from research import arena_snapshot as api
-from research.arena_snapshot import fit_tier
+from tokenomics.frontier import compute_pareto_mask
+from tokenomics.subscriptions import match_subsidy
 
 
 def efficient(cost, score):
@@ -44,7 +44,7 @@ class BenchmarkRankings(unittest.TestCase):
         cls.features, cls.obs, cls.extra = api.load_inputs()
         cls.df = api.estimate_settings(cls.features, cls.obs, cls.extra)
         cls.ranked, cls.fit = api.rank_settings(cls.df)
-        cls.rules = pd.read_excel(SUBSIDY_PATH, sheet_name="Subsidy Multipliers")
+        cls.rules = pd.read_csv(api.SUBSIDY_PATH)
 
     def published(self, sheet):
         """Read the workbook's own results, indexed like the raw sheets."""
@@ -368,6 +368,8 @@ class BenchmarkRankings(unittest.TestCase):
             with self.subTest(model=model):
                 slope, start = np.polyfit(np.log(group.Cost), group.Score, 1)
                 value = group.Score - start - slope * np.log(group.Cost)
+                # Match the historical structural-tie convention before comparing residuals.
+                value = value.mask(value.abs() < 1e-9, 0.0)
                 np.testing.assert_allclose(group["Score Above Expected"], value, atol=1e-12)
                 np.testing.assert_allclose(group["Score per Doubling"], slope * np.log(2))
                 self.assertTrue(group["Score Above Expected"].is_monotonic_decreasing)

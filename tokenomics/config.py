@@ -10,6 +10,19 @@ DEFAULT_TIER = 100
 SLIDER_MIN = 1
 SLIDER_MAX = 80
 SLIDER_STEP = 0.1
+# Comparison tiers can contain plans with different actual monthly fees.
+PLAN_FEES = {("Muse", 20): 15, ("Muse", 100): 50}
+API_ONLY = {("Claude Fable 5.2", 20)}
+ASTRA_RULE = "GPT-6.3 Astra"
+ASTRA_PARENT = "GPT-6.2 Astra"
+ASTRA_SCALE = 3
+ALLOWANCE_SOURCES = {
+    "Claude Opus": "Transferred from Opus 5.5",
+    "Claude Sonnet": "Transferred from Sonnet 5.5",
+    "Muse Ember": "Transferred from Muse Wonder",
+    "Gemini Helium": "Transferred from Gemini 4 Neon",
+    "GPT-6.1 Terra": "Transferred from Sol",
+}
 PLAN_NOTES = {
     20: "Muse High costs $15 per month. Claude Pro excludes Fable 5.2, so its default is API pricing.",
     100: "Muse Power costs $50 per month.",
