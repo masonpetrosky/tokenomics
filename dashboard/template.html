@@ -111,9 +111,9 @@
       <p class="legend-note" id="paceNote"></p>
       <details class="method">
         <summary>How hourly estimates work</summary>
-        <p>Count hours when one agent is running back to back. Exclude idle time and add together hours from parallel agents. Budget hours assume you spend the whole allowance on one setting.</p>
-        <p>Both score sources use <a href="https://artificialanalysis.ai/models/gpt-6-3-astra">Artificial Analysis</a> costs and throughput for the exact reasoning effort. We divide the Intelligence Index cost per task by its inference time in hours. Costs include output, uncached input, cache reads and cache writes. The timing snapshot was collected December 30, 2026.</p>
-        <p>Task rankings weight AA task prices equally. In hourly mode, the task price, time and token counts all use the AA Intelligence Index weights. Hourly rankings use dollars per active hour even when the monthly budget is in tokens. Plan rates divide API spend by your multiplier and approximate allowance use. Actual provider limits may count input, cached or reasoning tokens differently. Output tokens are a separate estimate.</p>
+        <p>Count time while an agent is working, including tool execution. Exclude idle time between requests and add together hours from parallel agents.</p>
+        <p>Both score sources use the <a href="https://artificialanalysis.ai/agents/coding-agents">AA Coding Agent Index</a> snapshot collected December 30, 2026. We divide mean API cost per coding task by mean active agent time in hours. The <a href="https://artificialanalysis.ai/methodology/coding-agents-benchmarking">benchmark methodology</a> accounts for caching and excludes environment setup and grading from agent time. Rates depend on the agent and workload.</p>
+        <p>Hourly rankings include only exact model and effort matches. Task rankings still use the original nine AA benchmarks with equally weighted task prices. A dash means no matching coding run is available. Hourly rankings use dollars per active hour even when the monthly budget is in tokens. Plan rates divide API spend by your multiplier and approximate allowance use. Actual provider limits may count input, cached or reasoning tokens differently. Output tokens are a separate estimate.</p>
       </details>
     </section>
 

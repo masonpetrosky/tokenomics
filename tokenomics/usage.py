@@ -1,26 +1,28 @@
-"""Matched task cost, duration and output counts for sustained-use estimates."""
+"""Matched AA Coding Agent Index means for active agent-hour estimates."""
 
 import numpy as np
 import pandas as pd
 
 from .config import ROOT
 
-FIELDS = ["Seconds/task", "USD/task", "Output tokens/task"]
-
-
-def validate(frame):
-    values = frame[FIELDS].to_numpy(float)
-    if not (np.isfinite(values) & (values > 0)).all():
-        raise ValueError("Expected positive task durations, costs and output tokens")
+FIELDS = ["Agent seconds/task", "Agent USD/task", "Agent output/task"]
+KEYS = ["Model", "Effort"]
 
 
 def usage_data():
-    """Both score sources use the same cache-inclusive AA workload for each effort."""
-    aa = pd.read_csv(ROOT / "data" / "aa_timing.csv")
-    if aa["AA ID"].isna().any() or not aa["AA ID"].is_unique:
-        raise ValueError("Expected one timing per AA ID")
-    validate(aa)
+    """Match exact release and effort. Missing runs stay out of hourly fits."""
+    agents = pd.read_csv(ROOT / "data" / "aa_coding_agents.csv")
+    if agents[KEYS].isna().any(axis=None) or agents.duplicated(KEYS).any():
+        raise ValueError("Expected one coding agent per model and effort")
+    values = agents[FIELDS].to_numpy(float)
+    if not (np.isfinite(values) & (values > 0)).all():
+        raise ValueError("Expected positive agent wall times, costs and output tokens")
     return {
-        r["AA ID"]: dict(seconds=r["Seconds/task"], taskUSD=r["USD/task"], output=r["Output tokens/task"])
-        for _, r in aa.iterrows()
+        (r.Model, r.Effort): dict(
+            seconds=r["Agent seconds/task"],
+            taskUSD=r["Agent USD/task"],
+            output=r["Agent output/task"],
+            agent=r.Variant.split(" - ", 1)[0],
+        )
+        for _, r in agents.iterrows()
     }

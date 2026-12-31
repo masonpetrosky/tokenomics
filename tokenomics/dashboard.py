@@ -71,7 +71,7 @@ def market_data(df: pd.DataFrame, fit: BudgetFit, analysis: PlanAnalysis) -> tup
                 "family": family,
                 "effort": r.Effort,
                 "api_cost": r.Cost,
-                "usage": aa_usage.get(r["AA ID"]),
+                "usage": aa_usage.get((r.Model, r.Effort)),
                 "score": r.Score,
                 "share": r["Budget Share"],
                 "released": r.Released,

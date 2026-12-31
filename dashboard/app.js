@@ -126,8 +126,10 @@ function recompute() {
   if (arena) $("arenaIntro").textContent = "Agent Arena scores from " + market.arena.date + ".";
   $("sourceNote").textContent = arena
     ? ["Measured", "Interpolated", "Extrapolated"].map(s =>
-        records.filter(r => r.source === s).length + " " + s.toLowerCase()).join(" · ") + (byHour ? " · AA hourly rates" : " · AA task prices")
+        records.filter(r => r.source === s).length + " " + s.toLowerCase()).join(" · ") + (byHour ? " · Coding agent rates" : " · AA task prices")
     : "Nine benchmarks weighted by mean task cost";
+  if (byHour) $("sourceNote").textContent += " · " + records.length + " of " +
+    source.records.length + " settings with agent timing";
   document.querySelectorAll(".rate").forEach(el => el.textContent = slope.toFixed(2));
   const extras = records.filter(r => r.extra).length;
   $("extraCount").textContent = extras;
