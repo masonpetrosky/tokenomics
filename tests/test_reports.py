@@ -119,8 +119,13 @@ class ReportTests(unittest.TestCase):
             if actual is None or target is None:
                 self.assertIs(actual, target)
                 continue
-            for key in ("slope", "intercept"):
-                self.assertAlmostEqual(actual.pop(key), target.pop(key), places=10)
+            # Hourly and per-task fits both vary slightly across math libraries.
+            for fit, reference in [(actual, target), (actual["hourly"], target["hourly"])]:
+                if fit is None or reference is None:
+                    self.assertIs(fit, reference)
+                    continue
+                for key in ("slope", "intercept"):
+                    self.assertAlmostEqual(fit.pop(key), reference.pop(key), places=10)
             pd.testing.assert_frame_equal(
                 pd.DataFrame(actual.pop("records")),
                 pd.DataFrame(target.pop("records")),

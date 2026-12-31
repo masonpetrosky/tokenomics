@@ -51,6 +51,9 @@ class AuditTests(unittest.TestCase):
         for filename, calculate in [("hourly_audit", audit), ("coding_agent_rates", compare)]:
             with self.subTest(report=filename):
                 expected = (ROOT / "outputs" / f"{filename}.csv").read_text("utf8")
+                actual = calculate().to_csv(index=False, float_format="%.6f", lineterminator="\n")
+                # Roundoff in weighted costs can change the sign of a six-decimal zero.
                 self.assertEqual(
-                    calculate().to_csv(index=False, float_format="%.6f", lineterminator="\n"), expected
+                    actual.replace(",-0.000000,", ",0.000000,"),
+                    expected.replace(",-0.000000,", ",0.000000,"),
                 )
