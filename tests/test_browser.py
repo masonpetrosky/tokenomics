@@ -595,21 +595,25 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(problems, [])
 
     def check_first_view(self, page):
-        """The default page shows seven columns, 20 rows and rounded prices."""
-        find = page.locator
+        """The default page shows seven columns, 20 rows, their true count and rounded prices."""
+        find, total = page.locator, page.locator("#tableBody tr").count()
         self.assertFalse(find("#scoreSource").is_visible())
         self.assertEqual(find("#rankTable th:visible").count(), 7)
         self.assertEqual(find("#tableBody tr:visible").count(), 20)
+        self.assertEqual(find("#tableMeta").inner_text(), f"Showing 20 of {total} settings")
         self.assertNotIn("min $", find("main").inner_text())
         self.assertIn("exactly $", find("#tableBody .price").first.get_attribute("title"))
         find("#showMore").click()
-        self.assertEqual(find("#tableBody tr:visible").count(), find("#tableBody tr").count())
+        self.assertEqual(find("#tableBody tr:visible").count(), total)
+        self.assertEqual(find("#tableMeta").inner_text(), f"Showing {total} of {total} settings")
         find("#showMore").click()
         self.assertEqual(find("#tableBody tr:visible").count(), 20)
         page.set_viewport_size({"width": 390, "height": 844})
         self.assertEqual(find("#phoneList details:visible").count(), 10)
+        self.assertEqual(find("#tableMeta").inner_text().strip(), f"10 of {total}")
         find("#showMore").click()
         self.assertEqual(find("#phoneList details:visible").count(), 30)
+        self.assertEqual(find("#tableMeta").inner_text().strip(), f"30 of {total}")
         page.set_viewport_size({"width": 1366, "height": 850})
         self.open_controls(page, columns=False)
         find("#columns summary").click()

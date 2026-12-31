@@ -260,8 +260,6 @@ function renderTable() {
   });
 
   const sorted = [...filtered].sort(compareRows);
-  const meta = document.getElementById("tableMeta");
-  meta.innerHTML = `<span>Showing </span>${sorted.length} of ${currentRows.length}<span> settings</span>`;
 
   const emptyMessage = $("fitsOnly").checked && $("fitsOnly").disabled
     ? "Budget filter paused. Enter positive hours and a positive budget to see results."
@@ -314,6 +312,8 @@ const narrow = window.matchMedia("(max-width: 720px)");
 let rowLimit = 0;
 function applyLimit(count) {
   const limit = Math.max(rowLimit, narrow.matches ? 10 : 20);
+  // Count only the rows on screen, so nobody takes a setting further down for a missing one.
+  $("tableMeta").innerHTML = `<span>Showing </span>${Math.min(count, limit)} of ${currentRows.length}<span> settings</span>`;
   for (const list of [$("phoneList"), $("tableBody")]) {
     [...list.children].forEach((el, i) => el.classList.toggle("hidden", i >= limit));
   }

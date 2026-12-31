@@ -5,9 +5,13 @@ function hourlyRecords(records) {
   }));
 }
 
+function inView(r, active, isSub, extra) {
+  return active.has(r.pgrp) && (!isSub || (r.plan && (!r.extra || extra)));
+}
+
 function rankMarket(records, active, isSub, extra, subs, slope, apiIntercept, tier) {
   if (isSub && !tier) throw new Error("A subscription tier is required");
-  const rows = records.filter(r => active.has(r.pgrp) && (!isSub || (r.plan && (!r.extra || extra))))
+  const rows = records.filter(r => inView(r, active, isSub, extra))
     .map(r => {
       const mult = isSub && r.fees[tier] !== null ? subs[r.family] : 1;
       const eff_cost = r.api_cost / mult;

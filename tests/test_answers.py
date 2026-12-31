@@ -328,7 +328,7 @@ class AnswerTests(unittest.TestCase):
         self.assert_facts(self.text("#decisionNote"), *facts)
 
     def test_ranking_table(self):
-        """The rank, name, value, quality and prices in every row of every view."""
+        """Every row of every view, how many rows are on screen, and how many settings lack timing."""
         for mode, score, basis in views(self.market):
             with self.subTest(mode=mode, score=score, basis=basis):
                 self.show(mode, score, basis)
@@ -349,6 +349,9 @@ class AnswerTests(unittest.TestCase):
                     for cell in cells:
                         cell[2] = None
                 self.assertEqual(cells, expected)
+                self.assert_facts(self.text("#tableMeta"), str(min(20, len(rows))), str(len(rows)))
+                untimed = len(rank(self.market, mode, score, "task")) - len(rows)
+                self.assert_facts(self.text("#keyText"), *([str(untimed)] if untimed else []))
 
     def answers(self, cases):
         """Enter each budget and return what the page answers."""
@@ -438,7 +441,7 @@ class AnswerTests(unittest.TestCase):
                             limits.append(amount / r[units.replace("usd", "dollars")])
                         lasts[r["id"]] = min(limits)
                     fits = [r for r in timed if lasts[r["id"]] >= hours]
-                    self.assert_facts(only["tableMeta"], str(len(fits)), str(len(rows)))
+                    self.assert_facts(only["tableMeta"], str(min(20, len(fits))), str(len(rows)))
                     missing = [str(len(rows) - len(timed))] if len(timed) < len(rows) else []
                     self.assert_facts(answer["scopeCounts"], str(len(fits)), str(len(timed)), *missing)
                     self.check_month(answer["paceResult"], mode, units, hours, timed, fits, lasts, average)

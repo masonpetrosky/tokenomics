@@ -476,7 +476,9 @@ function recompute() {
     ? "Vs. line is how far each setting’s quality sits above or below what the value line predicts for its price, in points."
     : "Value starts from quality. It loses " + slope.toFixed(1) + " points for each doubling of cost above $1 and gains " + slope.toFixed(1) + " for each halving below $1.";
   const filtered = records.some(r => !active.has(r.pgrp) && (!isSub || r.plan));
+  const untimed = byHour ? source.records.filter(r => r.hourCost == null && inView(r, active, isSub, extra)).length : 0;
   $("keyText").textContent = (byHour ? "Vs. line is quality above what the price predicts." : "Value weighs quality against price.") +
+    (untimed ? ` ${untimed} more ${untimed === 1 ? "setting has" : "settings have"} no timing data, so you’ll only see ${untimed === 1 ? "it" : "them"} when you rank by cost per task.` : "") +
     (filtered ? " Ranks cover only the providers you selected." : "");
   $("plotNote").classList.toggle("hidden", !window.Plotly || !rows.length);
   if (!rows.length) {
