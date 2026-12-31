@@ -11,9 +11,11 @@ import pandas as pd
 
 from .arena import arena_dataset
 from .config import (
+    DARK_COLORS,
     DEFAULT_TIER,
     GROUP_COLORS,
     PLAN_NOTES,
+    PLAN_PRODUCTS,
     PROVIDER_COLORS,
     ROOT,
     SLIDER_MAX,
@@ -125,9 +127,11 @@ def market_data(df: pd.DataFrame, fit: BudgetFit, analysis: PlanAnalysis) -> tup
         "measured": arena_market(arena.loc[arena.Source == "Measured"]),
         "usageDate": next(iter(aa_usage.values()))["snapshot"],
         "colors": GROUP_COLORS,
+        "darkColors": DARK_COLORS,
         "tiers": presets,
         "defaultTier": f"sub{DEFAULT_TIER}",
         "planNotes": {f"sub{tier}": note for tier, note in PLAN_NOTES.items()},
+        "planNames": {f"sub{tier}": names for tier, names in PLAN_PRODUCTS.items()},
         "otherPlans": bool((plans.PGrp == "Other").any()),
         "efforts": {effort: i for i, effort in enumerate(EFFORTS)},
         "low": BUDGET_LOW,
@@ -191,6 +195,19 @@ def score_market(records: list[dict], fit: BudgetFit) -> dict:
     }
 
 
+def pretty_effort(label: str) -> str:
+    """Match the explorer's effort names, such as Medium and xHigh."""
+    return re.sub(
+        r" (non-reasoning|minimal|low|medium|high|xhigh|max)\b",
+        lambda m: " xHigh" if m[1] == "xhigh" else " " + m[1].capitalize(),
+        label,
+    )
+
+
+def long_date(date: pd.Timestamp) -> str:
+    return f"{date:%B} {date.day}, {date.year}"
+
+
 def stability_html(stability: Sensitivity) -> str:
     rows = []
     for scenario, winner, slope, position in stability.scenarios.iloc[:, :4].itertuples(
@@ -199,20 +216,23 @@ def stability_html(stability: Sensitivity) -> str:
         penalty = "—" if pd.isna(slope) else f"{slope:.2f}"
         rank = "—" if pd.isna(position) else f"{position:.0f}"
         rows.append(
-            f"<tr><td>{escape(scenario)}</td><td>{escape(winner)}</td>"
+            f"<tr><td>{escape(scenario)}</td><td>{escape(pretty_effort(winner))}</td>"
             f'<td class="num">{rank}</td><td class="num">{penalty}</td></tr>'
         )
     first = stability.ranks.iloc[0]
+    effort = pretty_effort(" " + first.Effort).strip()
     count = stability.scenarios["Original leader rank"].count() - 1
     return (
+        f'<p id="stabilityNote" data-wins="{first["Alternative wins"]}" data-tests="{count}">{escape(first.Model)} {escape(effort)} stays first in '
+        f"{first['Alternative wins']} of {count} tests that change how we score quality or fit prices.</p>"
         '<details class="method" id="stability"><summary>How stable is the API ranking?</summary>'
-        f"<p>{escape(first.Model)} {escape(first.Effort)} ranks first in {first['Alternative wins']} of {count} "
+        f"<p>{escape(first.Model)} {escape(effort)} ranks first in {first['Alternative wins']} of {count} "
         "alternative scenarios. Each uses the full AA task market, regardless of your filters. "
         "These counts describe sensitivity to assumptions and do not estimate win probabilities.</p>"
         "<p>Legacy Elo divides by mean rating. The 400-point scale gives rating differences 3.75 times the published influence. Equal votes average the references by release or provider. Each omission changes both quality weights and mean task cost. Equal weights change only quality. "
         "Budget scenarios change only the fitting range. Each row refits the penalty in points per cost doubling.</p>"
-        "<table><thead><tr><th>Scenario</th><th>Winner</th><th>Original leader rank</th>"
-        "<th>Penalty</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></details>"
+        '<table><thead><tr><th>Scenario</th><th>Winner</th><th class="num">Original leader rank</th>'
+        '<th class="num">Penalty</th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></details>"
     )
 
 
@@ -249,8 +269,10 @@ def write_dashboard(
 
     date = pd.Timestamp(df.Snapshot.iloc[0])
     values = {
-        "date": f"{date:%B} {date.day}, {date.year}",
-        "usage_date": market["usageDate"],
+        # The header shows the newest data. The method and hourly notes date each source.
+        "date": long_date(max(date, pd.Timestamp(market["usageDate"]))),
+        "aa_date": long_date(date),
+        "usage_date": long_date(pd.Timestamp(market["usageDate"])),
         "count": len(df),
         "models": df.Model.nunique(),
         "months": AGE_LIMIT_MONTHS,
@@ -265,7 +287,8 @@ def write_dashboard(
         "stability": stability_html(stability) if stability else "",
         "weights": weights_html,
         "tiers": "\n".join(
-            f'          <button class="mode-btn" data-mode="sub{tier}">${tier}/mo</button>' for tier in TIERS
+            f'          <button class="mode-btn" type="button" data-mode="sub{tier}">${tier}/mo</button>'
+            for tier in TIERS
         ),
         "market": json.dumps(market, allow_nan=False).replace("<", r"\u003c"),
         "css": (ASSETS / "styles.css").read_text("utf8"),

@@ -24,7 +24,7 @@ ALLOWANCE_SOURCES = {
     "GPT-6.1 Terra": "Transferred from Sol",
 }
 PLAN_NOTES = {
-    20: "Muse High costs $15 per month. Claude Pro excludes Fable 5.2, so its default is API pricing.",
+    20: "Muse High costs $15 per month. Claude Pro excludes Fable 5.2, so Fable 5.2 is shown at API prices.",
     100: "Muse Power costs $50 per month.",
 }
 PLAN_SUBTITLES = {
@@ -32,12 +32,36 @@ PLAN_SUBTITLES = {
     100: "Claude Max / Ultra 5x / Pro 100 / Muse Power $50",
     200: "Claude Ultra / Ultra 20x / Pro 200 / Muse Maximum $200",
 }
+# Full names for the explorer, where a plan appears without its provider's heading.
+PLAN_PRODUCTS = {
+    20: {"Anthropic": "Claude Pro", "Google": "Google AI Pro", "OpenAI": "ChatGPT Plus", "Muse": "Muse High"},
+    100: {
+        "Anthropic": "Claude Max",
+        "Google": "Google AI Ultra 5x",
+        "OpenAI": "ChatGPT Pro 100",
+        "Muse": "Muse Power",
+    },
+    200: {
+        "Anthropic": "Claude Ultra",
+        "Google": "Google AI Ultra 20x",
+        "OpenAI": "ChatGPT Pro 200",
+        "Muse": "Muse Maximum",
+    },
+}
 TIERS = tuple(PLAN_SUBTITLES)
 # Providers with subscription multiples and their own color. All others are grouped as Other.
 PROVIDER_COLORS = {
-    "Anthropic": "#D95F02",
+    "Anthropic": "#EA7317",
     "Google": "#1B78D0",
-    "OpenAI": "#1B9E77",
-    "Muse": "#7570B3",
+    "OpenAI": "#C6398B",
+    "Muse": "#81640E",
 }
 GROUP_COLORS = {**PROVIDER_COLORS, "Other": "#64748B"}
+# Lighter steps of the same hues for the explorer's dark mode.
+DARK_COLORS = {
+    "Anthropic": "#DC5318",
+    "Google": "#268BD9",
+    "OpenAI": "#DA2FB8",
+    "Muse": "#A5A509",
+    "Other": "#94A3B8",
+}

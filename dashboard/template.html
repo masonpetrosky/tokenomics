@@ -13,141 +13,162 @@
 <body>
   <header>
     <div class="wrap">
-      <div>
-        <h1>Tokenomics · Model value explorer</h1>
-        <p>@@date@@ · <span id="coverage">@@count@@ settings across @@models@@ models</span> released in the last @@months@@ months</p>
-        <p><span id="aaIntro">Quality combines nine <a href="https://artificialanalysis.ai/evaluations" target="_blank" rel="noopener">Artificial Analysis</a> benchmarks.</span><span id="arenaIntro" hidden></span> The <span class="fit-range"></span> fit subtracts <b><span class="rate">@@slope@@</span> points</b> per cost doubling. <a href="#method">How it works</a></p>
+      <div class="masthead">
+        <span class="brand"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 24L12 14L19 11L26 9"/></svg>Tokenomics</span>
+        <nav aria-label="Page links">
+          <a href="#ranking">Rankings</a>
+          <a href="https://github.com/masonpetrosky/tokenomics/blob/main/SUBSCRIPTIONS.md" target="_blank" rel="noopener">Subscription report</a>
+          <a href="https://github.com/masonpetrosky/tokenomics" target="_blank" rel="noopener">GitHub</a>
+        </nav>
       </div>
-      <div>
-        <a href="#ranking">Rankings ↓</a>
-        <a href="https://github.com/masonpetrosky/tokenomics" target="_blank">GitHub</a>
-        <a href="https://github.com/masonpetrosky/tokenomics/blob/main/SUBSCRIPTIONS.md" target="_blank">Subscription report</a>
-      </div>
+      <h1>Which AI model gives you the most for your money?</h1>
+      <p><span id="coverage">@@count@@ settings across @@models@@ models</span> released in the last @@months@@ months. <span id="aaIntro">Quality combines nine <a href="https://artificialanalysis.ai/evaluations" target="_blank" rel="noopener">Artificial Analysis</a> benchmarks, where 100 is average.</span><span id="arenaIntro" hidden></span> Updated @@date@@. <a href="#method">How it works</a></p>
     </div>
   </header>
 
   <main>
-    <section class="card">
-      <div class="score-picker">
-        <label for="scoreSource">Quality score</label>
-        <select id="scoreSource">
-          <option value="aa">Artificial Analysis · weighted</option>
-          <option value="arena">Arena.ai · Includes estimates</option>
-          <option value="measured">Arena.ai · Measured only</option>
-        </select>
-        <label for="costBasis">Rank by</label>
-        <select id="costBasis">
-          <option value="task">Cost per task</option>
-          <option value="hour">Cost per hour</option>
-        </select>
-        <span id="sourceNote" aria-live="polite"></span>
-      </div>
+    <section class="controls" aria-label="Pricing and options">
       <div class="mode-bar">
-        <div class="btn-group" id="modeButtons">
-          <button class="mode-btn active" data-mode="api">API pricing</button>
+        <div class="pay-groups" id="modeButtons">
+          <div role="group" aria-labelledby="payUse">
+            <span id="payUse">Pay per use</span>
+            <div class="btn-group"><button class="mode-btn active" type="button" data-mode="api">API pricing</button></div>
+          </div>
+          <div role="group" aria-labelledby="paySub">
+            <span id="paySub">Subscription</span>
+            <div class="btn-group">
 @@tiers@@
-        </div>
-        <div class="toggles">
-@@providers@@
-          <label id="otherProvWrap"><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
-          <label class="direct hidden" id="extraWrap"><input type="checkbox" id="extraPlans" /> Include <span id="extraCount">@@extra@@</span> unverified settings</label>
-          <button class="reset-btn" type="button" id="shareBtn">Share scenario</button>
-          <button class="reset-btn" id="resetBtn" type="button">Reset this view</button>
+            </div>
+          </div>
+          <div>
+            <label for="costBasis">Rank by</label>
+            <select id="costBasis">
+              <option value="task">Cost per task</option>
+              <option value="hour">Cost per hour</option>
+            </select>
+          </div>
         </div>
       </div>
-
-      <label class="hidden" id="sharePanel">Scenario link including filters and search
-        <input id="scenarioUrl" readonly type="text" />
-        <span class="legend-note" id="shareHint"></span>
-      </label>
-      @@stability@@
-      <details class="method hidden" id="transferChecks">
-        <summary>How well do Arena estimates transfer?</summary>
-        <div id="transferResults"></div>
-      </details>
-      <details class="method hidden" id="productivity">
-        <summary>Compare coding attempts and hourly spend</summary>
-        <p>Same agents and quality scores, ranked across all providers. The task fit uses $0.10–10 per coding attempt. The hourly fit uses $1–100 per active hour. Slower work can lower spend per hour without reducing the cost of an attempt.</p>
-        <div class="comparison-scroll"><table><thead><tr><th>Setting</th><th>$/attempt</th><th>Attempts/h</th><th>Task rank</th><th>Hourly rank</th></tr></thead><tbody id="agentRanks"></tbody></table></div>
-      </details>
-      <details class="method hidden" id="hourStability">
-        <summary>Does the hourly budget range change the winner?</summary>
-        <div id="horizonResults"></div>
-      </details>
-      <p id="planNote" class="legend-note hidden">Estimated costs assume full use. Settings marked * use model-level allowances and may be unavailable. <span id="tierNote"></span></p>
-      <details id="subControls" class="method hidden" style="margin-top:.6rem">
-        <summary>Adjust plan multipliers</summary>
-        <div class="sliders-grid">
+      <details class="customize" id="customize">
+        <summary>Customize<span id="customSummary"></span></summary>
+        <div class="customize-body">
+          <div class="score-picker">
+            <label>Quality score
+              <select id="scoreSource">
+                <option value="aa">Artificial Analysis · weighted</option>
+                <option value="arena">Arena.ai · Includes estimates</option>
+                <option value="measured">Arena.ai · Measured only</option>
+              </select>
+            </label>
+            <span id="sourceNote" aria-live="polite"></span>
+          </div>
+          <div class="toggles" role="group" aria-label="Providers">
+@@providers@@
+            <label id="otherProvWrap"><input type="checkbox" class="prov-chk" value="Other" checked /> Other</label>
+            <label class="hidden" id="extraWrap"><input type="checkbox" id="extraPlans" /> <span>Include <span id="extraCount">@@extra@@</span> unverified settings</span></label>
+          </div>
+          <details id="subControls" class="method hidden">
+            <summary>Adjust plan multipliers</summary>
+            <div class="sliders-grid">
 @@sliders@@
+            </div>
+          </details>
+          <div class="actions">
+            <button class="reset-btn" type="button" id="shareBtn">Share scenario</button>
+            <button class="reset-btn" type="button" id="resetBtn">Reset this view</button>
+          </div>
+          <label class="hidden" id="sharePanel">Scenario link including filters and search
+            <input id="scenarioUrl" readonly type="text" />
+            <span class="note" id="shareHint"></span>
+          </label>
         </div>
       </details>
     </section>
 
-    <section class="kpis" aria-label="Selected market before table filters">
-      <div class="kpi">
-        <div class="k-label" id="topTitle">Best value</div>
+    <section class="kpis" id="kpis" aria-label="Top picks before table filters">
+      <div class="kpi lead">
+        <h2 class="k-label" id="topTitle">Best value</h2>
+        <div class="k-plan" id="kpiPlan"></div>
         <div class="k-val" id="kpiTopModel">—</div>
+        <div class="k-main" id="kpiCompare"></div>
         <div class="k-sub" id="kpiTopSub">—</div>
-        <div class="k-sub" id="decisionNote"></div>
+        <p class="caution" id="caution"></p>
+        <p class="value-help">Best value means the most quality for the price. Each time the price doubles, quality must rise by <span class="rate">@@slope@@</span> points to keep up, so a cheap model can win with lower quality.</p>
+        <details class="why" id="why">
+          <summary id="whyTitle">Assumptions</summary>
+          <div class="k-sub" id="decisionNote"></div>
+        </details>
       </div>
       <div class="kpi">
-        <div class="k-label">Highest quality</div>
+        <h2 class="k-label" id="scoreTitle">Highest quality</h2>
+        <div class="k-plan" id="kpiScorePlan"></div>
         <div class="k-val" id="kpiScore">—</div>
         <div class="k-sub" id="kpiScoreSub">—</div>
+        <div class="k-sub" id="kpiScoreGap"></div>
       </div>
       <div class="kpi">
-        <div class="k-label">Pareto frontier</div>
-        <div class="k-val" id="kpiPareto">—</div>
-        <div class="k-sub" id="kpiCountSub">—</div>
-      </div>
-      <div class="kpi">
-        <div class="k-label" id="providerTitle">Highest mean value</div>
-        <div class="k-val" id="kpiProv">—</div>
-        <div class="k-sub" id="kpiProvSub">—</div>
+        <h2 class="k-label" id="cheapTitle">Best under $0.10</h2>
+        <div class="k-plan" id="kpiCheapPlan"></div>
+        <div class="k-val" id="kpiCheap">—</div>
+        <div class="k-sub" id="kpiCheapSub">—</div>
+        <div class="k-sub" id="kpiCheapGap"></div>
       </div>
     </section>
 
-    <details class="card method hidden" id="stressPanel">
-      <summary id="stressSummary"></summary>
-      <p>Each trial changes one Arena observation to a reported interval endpoint or one hourly rate by ±5%, ±10% or ±20%. We recompute estimated scores and refit the API penalty before applying your providers, tier and multipliers. Counts describe these examples only. They are not win probabilities.</p>
-      <div class="comparison-scroll" id="stressResults"></div>
-    </details>
+    <section class="card hidden" id="planPanel" aria-labelledby="planTitle">
+      <h2 id="planTitle">Compare plans</h2>
+      <p class="note" id="planIntro"></p>
+      <table class="plan-table">
+        <thead><tr><th>Plan</th><th>Best-value model</th><th class="num">Quality</th><th class="num" id="planValue">Value</th><th class="num">Agent hours a month</th><th class="num" id="planTasks">Benchmark tasks a month</th></tr></thead>
+        <tbody id="planRows"></tbody>
+      </table>
+      <p id="planNote" class="note">These are estimates that assume you use the whole allowance. <span id="extraNote">Settings marked * use model-level allowances and may be unavailable.</span> <span id="tierNote"></span> <span id="agentNote">One agent running nonstop works about 730 hours a month, so higher figures need several in parallel.</span></p>
+    </section>
 
-    <section class="card">
+    <section class="card" id="chartPanel" aria-labelledby="chartTitle">
+      <h2 id="chartTitle">Quality and cost</h2>
+      <p class="note" id="plotNote"></p>
+      <div class="legend" id="legend"></div>
       <div id="chart"></div>
-      <p class="legend-note" id="plotNote"></p>
-      <div class="budget" id="budgetPanel">
-        <label for="budgetDollars">Budget per <span class="basis"></span> $ <input id="budgetDollars" type="number" min="0" step="any" value="1" /></label>
-        <b id="budgetAmount" class="hidden">$1.00</b>
-        <input type="range" min="0" max="@@high_cents@@" value="100" id="budgetCap" aria-label="API budget in cents per task" />
-        <small>Exact dollar entry · slider in whole cents · minimum budgets shown at six decimals and in whole cents</small>
-        <span id="budgetResult" aria-live="polite"></span>
+      <div class="budget" id="budgetSection">
+        <div class="budget-head">
+          <h2 id="usageTitle">What fits your budget?</h2>
+          <div class="switch" id="budgetSwitch" role="radiogroup" aria-labelledby="usageTitle">
+            <label><input type="radio" name="budgetMode" id="budget_task" checked /><span>Per <span class="basis">task</span></span></label>
+            <label><input type="radio" name="budgetMode" id="budget_month" /><span>Per month</span></label>
+          </div>
+        </div>
+        <div id="budgetPanel">
+          <div class="usage-fields">
+            <label><span>Dollars per <span class="basis">task</span></span> <input id="budgetDollars" type="number" min="0" step="any" value="1" /></label>
+            <input type="range" min="0" max="1000" step="1" value="667" id="budgetCap" aria-label="API budget per task" />
+          </div>
+          <p class="result" id="budgetResult" aria-live="polite"></p>
+        </div>
+        <div id="monthPanel" class="hidden">
+          <div class="usage-fields">
+            <label id="usdField">Dollars a month <input id="dollars" type="number" min="0.01" step="any" value="200"></label>
+            <label id="tokenField" class="hidden">Output tokens a month <input id="tokens" type="number" min="1" value="10000000"></label>
+            <label>Hours of agent work <input id="hours" type="number" min="0.01" step="any" value="160"></label>
+            <label>Limit by
+              <select id="units"><option value="usd">US dollars</option><option value="tokens">Output tokens</option></select>
+            </label>
+          </div>
+          <p class="result" id="paceResult" aria-live="polite"></p>
+          <p class="note"><span id="scopeCounts"></span> <span id="paceNote"></span></p>
+          <label class="check"><input type="checkbox" id="fitsOnly"> <span>Only show settings that cover these hours in the ranking</span></label>
+          <details class="method">
+            <summary>How hourly estimates work</summary>
+            <p>Count time while an agent is working, including tool execution. Exclude idle time between requests and add together hours from parallel agents.</p>
+            <p>Both score sources use the <a href="https://artificialanalysis.ai/agents/coding-agents">AA Coding Agent Index</a> snapshot collected @@usage_date@@. We divide mean API cost per coding task by mean active agent time in hours. The <a href="https://artificialanalysis.ai/methodology/coding-agents-benchmarking">benchmark methodology</a> accounts for caching and excludes environment setup and grading from agent time. Rates depend on the agent and workload.</p>
+            <p>Hourly rankings include only exact model and effort matches. Task rankings still use the original nine AA benchmarks with equally weighted task prices. A dash means no matching coding run is available. Hourly rankings use dollars per active hour even when the monthly budget is in tokens. Plan rates divide API spend by your multiplier and approximate allowance use. Actual provider limits may count input, cached or reasoning tokens differently. Output tokens are a separate estimate.</p>
+          </details>
+        </div>
       </div>
+      <p class="note"><a href="#ranking">See every setting in the ranking</a></p>
     </section>
 
-    <section class="card usage-panel" aria-labelledby="usageTitle">
-      <h3 id="usageTitle">Monthly budget</h3>
-      <div class="usage-fields">
-        <label>Budget in
-          <select id="units"><option value="usd">US dollars</option><option value="tokens">Output tokens</option></select>
-        </label>
-        <label id="usdField">Dollars per month <input id="dollars" type="number" min="0.01" step="any" value="200"></label>
-        <label id="tokenField" class="hidden">Output tokens per month <input id="tokens" type="number" min="1" value="10000000"></label>
-        <label>Active hours per month <input id="hours" type="number" min="0.01" step="any" value="160"></label>
-        <label><input type="checkbox" id="fitsOnly"> Filter ranking table to settings within budget</label>
-      </div>
-      <p id="scopeCounts" class="legend-note"></p>
-      <p id="paceResult" aria-live="polite"></p>
-      <p class="legend-note" id="paceNote"></p>
-      <details class="method">
-        <summary>How hourly estimates work</summary>
-        <p>Count time while an agent is working, including tool execution. Exclude idle time between requests and add together hours from parallel agents.</p>
-        <p>Both score sources use the <a href="https://artificialanalysis.ai/agents/coding-agents">AA Coding Agent Index</a> snapshot collected @@usage_date@@. We divide mean API cost per coding task by mean active agent time in hours. The <a href="https://artificialanalysis.ai/methodology/coding-agents-benchmarking">benchmark methodology</a> accounts for caching and excludes environment setup and grading from agent time. Rates depend on the agent and workload.</p>
-        <p>Hourly rankings include only exact model and effort matches. Task rankings still use the original nine AA benchmarks with equally weighted task prices. A dash means no matching coding run is available. Hourly rankings use dollars per active hour even when the monthly budget is in tokens. Plan rates divide API spend by your multiplier and approximate allowance use. Actual provider limits may count input, cached or reasoning tokens differently. Output tokens are a separate estimate.</p>
-      </details>
-    </section>
-
-    <section class="card ranking-panel" id="ranking">
+    <section class="card ranking-panel" id="ranking" aria-labelledby="rankTitle">
       <svg width="0" height="0" style="position:absolute" aria-hidden="true">
         <symbol id="paretoStar" viewBox="0 0 24 24">
           <path fill="currentColor" d="M12 1.5l3.22 6.82 7.48 1.02-5.47 5.18 1.36 7.38L12 18.3l-6.59 3.6 1.36-7.38L1.3 9.34l7.48-1.02z"/>
@@ -155,68 +176,109 @@
       </svg>
       <div class="table-head">
         <div class="ranking-title">
-          <h3 style="margin:0;font-size:1.05rem;" id="rankTitle">Value ranking</h3>
-          <div class="table-sub" id="tableMeta" aria-live="polite"></div>
-          <button type="button" class="ranking-info" aria-label="About value and Pareto efficiency" aria-expanded="false" aria-controls="rankingHelp">
-            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <h2 id="rankTitle">Value ranking</h2>
+          <div class="note" id="tableMeta" aria-live="polite"></div>
+          <button type="button" class="ranking-info" aria-label="About value and efficiency" aria-expanded="false" aria-controls="rankingHelp">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
               <circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.25"/>
             </svg>
           </button>
         </div>
         <div class="table-filters">
-          <label><input type="checkbox" id="paretoOnly" /><svg class="pareto-star" aria-hidden="true"><use href="#paretoStar"/></svg>Pareto only</label>
+          <label class="check"><input type="checkbox" id="paretoOnly" /><svg class="pareto-star" aria-hidden="true"><use href="#paretoStar"/></svg>Efficient only</label>
+          <details class="columns" id="columns">
+            <summary>Columns</summary>
+            <div>
+              <label><input type="checkbox" id="col_sae" /> Vs. line</label>
+              <label><input type="checkbox" id="col_effort" /> Effort</label>
+              <label><input type="checkbox" id="col_duration" /> Hours for your budget</label>
+              <label><input type="checkbox" id="col_monthly" /> Cost of your hours</label>
+              <label><input type="checkbox" id="col_agent" /> Coding agent and time</label>
+              <label><input type="checkbox" id="col_pareto" /> Efficient</label>
+              <label><input type="checkbox" id="col_share" /> API budget share</label>
+            </div>
+          </details>
           <input type="search" aria-label="Search settings" id="searchBox" placeholder="Model, provider or effort" />
         </div>
       </div>
-      <p id="rankingHelp" class="table-sub"><span id="fitExplanation"></span> A Pareto setting has no cheaper match or stronger option at the same price. Search and Pareto only preserve ranks.</p>
+      <p id="rankingKey" class="note"><span id="keyText"></span> <svg class="pareto-star" aria-hidden="true"><use href="#paretoStar"/></svg> Efficient: nothing at the same price or less scores higher.</p>
+      <p id="rankingHelp" class="note"><span id="fitExplanation"></span><span class="table-only"> The small number beside each score is the gap to first place.</span> Ranks cover the providers you select. Search and other filters keep those ranks.</p>
       <div class="phone-sort">
         <select id="phoneSort" aria-label="Sort by"></select>
         <button type="button" id="reverseSort" aria-label="Reverse sort order">
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 20V4m-6 6 6-6 6 6"/>
           </svg>
         </button>
       </div>
       <div class="phone-list" id="phoneList"></div>
-      <div class="table-wrap">
-        <table>
+      <p class="note table-only hidden" id="wideHint">Scroll the table sideways to see every column.</p>
+      <div class="table-wrap" id="tableWrap">
+        <table id="rankTable">
           <thead>
             <tr>
-              <th class="num sortable" data-sort="rank" tabindex="0" aria-sort="ascending">Rank<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="sortable" data-sort="model" tabindex="0" aria-sort="none">Model<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="sortable" data-sort="effort" tabindex="0" aria-sort="none">Effort<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="eff_cost" tabindex="0" aria-sort="none">$/task<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="hourly" tabindex="0" aria-sort="none">Per hour<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="duration" tabindex="0" aria-sort="none">Budget hours<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="value" tabindex="0" aria-sort="none">Value<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="sortable" data-sort="pareto" tabindex="0" aria-sort="none">Pareto<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="score" tabindex="0" aria-sort="none">Quality<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="sae" tabindex="0" aria-sort="none">Vs. fit<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="num sortable" data-sort="share" tabindex="0" aria-sort="none" title="Share of fitted API budgets">API budget share<span class="sort-ind" aria-hidden="true"></span></th>
-              <th class="sortable" data-sort="provider" tabindex="0" aria-sort="none">Provider<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-col="rank" data-sort="rank" tabindex="0" aria-sort="ascending">Rank<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-col="model" data-sort="model" tabindex="0" aria-sort="none">Model<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-col="provider" data-sort="provider" tabindex="0" aria-sort="none">Provider<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-col="value" data-sort="value" tabindex="0" aria-sort="none">Value<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-col="sae" data-sort="sae" tabindex="0" aria-sort="none">Vs. line<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-col="score" data-sort="score" tabindex="0" aria-sort="none">Quality<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-col="eff_cost" data-sort="eff_cost" tabindex="0" aria-sort="none">$/task<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-col="hourly" data-sort="hourly" tabindex="0" aria-sort="none">Per hour<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="sortable" data-col="effort" data-sort="effort" tabindex="0" aria-sort="none">Effort<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-col="duration" data-sort="duration" tabindex="0" aria-sort="none">Budget hours<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num" data-col="monthly" id="monthlyHead">Monthly use</th>
+              <th class="" data-col="agent">Coding agent</th>
+              <th class="sortable" data-col="pareto" data-sort="pareto" tabindex="0" aria-sort="none">Efficient<span class="sort-ind" aria-hidden="true"></span></th>
+              <th class="num sortable" data-col="share" data-sort="share" tabindex="0" aria-sort="none">API budget share<span class="sort-ind" aria-hidden="true"></span></th>
             </tr>
           </thead>
           <tbody id="tableBody"></tbody>
         </table>
       </div>
+      <button type="button" class="reset-btn hidden" id="showMore">Show all</button>
     </section>
 
-    <section class="card" id="effortPanel">
-      <h3 style="margin:0;font-size:1.05rem;">Efforts within each model</h3>
+    <details class="card" id="effortPanel">
+      <summary><h2>Compare efforts within each model</h2></summary>
       <p class="table-sub">The highest <span id="effortMetric">value</span> in each row is highlighted. All efforts use the same points per doubling as the main ranking.</p>
       <div class="effort-wrap"><table id="effortTable"></table></div>
+    </details>
+
+    <section class="card" id="reliability" aria-labelledby="reliabilityTitle">
+      <h2 id="reliabilityTitle">How reliable is this ranking?</h2>
+      <p id="confidence"></p>
+      @@stability@@
+      <details class="method hidden" id="transferChecks">
+        <summary>How well do Arena estimates transfer?</summary>
+        <div id="transferResults"></div>
+      </details>
+      <details class="method hidden" id="productivity">
+        <summary>Compare coding tasks and hourly spend</summary>
+        <p>Same agents and quality scores, ranked across all providers. The task fit uses $0.10–10 per coding task. The hourly fit uses $1–100 per active hour. Slower work can lower spend per hour without reducing the cost of a task.</p>
+        <div class="comparison-scroll"><table><thead><tr><th>Setting</th><th class="num">$/coding task</th><th class="num">Coding tasks/h</th><th class="num">Task rank</th><th class="num">Hourly rank</th></tr></thead><tbody id="agentRanks"></tbody></table></div>
+      </details>
+      <details class="method hidden" id="hourStability">
+        <summary>Does the hourly budget range change the winner?</summary>
+        <div id="horizonResults"></div>
+      </details>
+      <details class="method hidden" id="stressPanel">
+      <summary id="stressSummary"></summary>
+      <p>Each trial changes one Arena observation to a reported interval endpoint or one hourly rate by ±5%, ±10% or ±20%. We recompute estimated scores and refit the API penalty before applying your providers, tier and multipliers. Counts describe these examples only. They are not win probabilities.</p>
+      <div class="comparison-scroll" id="stressResults"></div>
+    </details>
     </section>
     <details class="card method" id="method">
       <summary>How quality, cost and value are calculated</summary>
-      <p>AA-Briefcase contributes 100 plus its difference from the mean in Elo points divided by 15. We use settings with complete scores and positive task costs on all nine benchmarks. On each update we rescale each other test so the average across the @@count@@ settings is 100. A test’s weight is proportional to its average cost per task. The API price averages one task from each test.</p>
+      <p>AA-Briefcase contributes 100 plus its difference from the mean in Elo points divided by 15. We use settings with complete scores and positive task costs on all nine benchmarks. On each update we rescale each other test so the average across the @@count@@ settings is 100. Scores and prices were collected @@aa_date@@. A test’s weight is proportional to its average cost per task. The API price averages one task from each test.</p>
       <table>
         <thead><tr><th>Benchmark</th><th class="num">Mean score</th><th class="num">$/task</th><th class="num">Weight</th></tr></thead>
         <tbody>@@weights@@</tbody>
       </table>
       <p>Agent Arena keeps measured scores and includes only models with a measured effort. We interpolate linearly between the same model’s measurements using weighted AA quality. Outside that range we extend the nearest measurement using a common rate fitted to within-model differences in Arena and AA scores. Preliminary results are flagged. Switching scores keeps AA prices and timing fixed. Each score source has its own fitted line.</p>
       <p>Reported CI shows the confidence interval supplied by Arena for a direct measurement. The slope check shows the lowest and highest extrapolated scores after leaving each contributing release out of the slope fit in turn. It keeps the measured anchors fixed and cannot quantify measurement error. It requires at least two contributing releases.</p>
-      <p>For each score source we fit a straight line to the best quality affordable over <span class="fit-range"></span>, skipping budgets with no affordable setting. Each doubling of the budget counts equally. API budget share is the percentage of that log budget range where the setting offers the best affordable quality. The line is extrapolated for prices outside the fit range. A setting can be efficient and have zero share. We still rank it.</p>
-      <p>Score above expected equals quality minus the prediction at the selected cost. The prediction uses the fitted frontier, so it estimates the best affordable score trend. Value = quality − <span class="rate">@@slope@@</span> × log₂(price in dollars). Filtered views and subscriptions keep this same API rate. Each plan divides API cost by the selected multiplier and centers its line on the plan’s efficient settings. The budget control only shows the best quality you can afford.</p>
+      <p>Each doubling of cost subtracts <b><span class="rate">@@slope@@</span> points</b> in the current view. For each score source we fit a straight line to the best quality affordable over <span class="fit-range"></span>, skipping budgets with no affordable setting. Each doubling of the budget counts equally. API budget share is the percentage of that log budget range where the setting offers the best affordable quality. The line is extrapolated for prices outside the fit range. A setting can be efficient and have zero share. We still rank it.</p>
+      <p>Vs. line equals quality minus the prediction at the selected cost. The prediction uses the fitted frontier, so it estimates the best affordable score trend. Value = quality − <span class="rate">@@slope@@</span> × log₂(price in dollars). Filtered views and subscriptions keep this same API rate. Each plan divides API cost by the selected multiplier and centers its line on the plan’s efficient settings. The budget control only shows the best quality you can afford.</p>
       <p><a href="https://github.com/masonpetrosky/tokenomics#methodology" target="_blank" rel="noopener">Full methodology and data</a></p>
     </details>
   </main>

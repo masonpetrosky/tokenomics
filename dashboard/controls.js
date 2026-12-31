@@ -1,4 +1,5 @@
 // Wire events
+const customSubs = {};
 $("scoreSource").querySelector('[value="arena"]').disabled = !market.arena;
 $("scoreSource").querySelector('[value="measured"]').disabled = !market.measured;
 const requestedScore = new URLSearchParams(location.search).get("score");
@@ -35,24 +36,44 @@ document.querySelectorAll(".mode-btn").forEach(btn => {
       history.replaceState(null, "", url);
     }
     document.getElementById("subControls").classList.toggle("hidden", !currentMode.startsWith("sub"));
-    if (TIER_PRESETS[currentMode]) setSliders(TIER_PRESETS[currentMode]);
+    if (TIER_PRESETS[currentMode]) setSliders({...TIER_PRESETS[currentMode], ...customSubs[currentMode]});
     recompute();
   });
 });
 
+// Custom allowances stay with their tier until it is reset.
 SLIDER_KEYS.forEach(k => {
   document.getElementById("sl_" + k).addEventListener("input", e => {
     document.getElementById("val_" + k).textContent = parseFloat(e.target.value).toFixed(1) + "x";
+    (customSubs[currentMode] ??= {})[k] = parseFloat(e.target.value);
     recompute();
   });
 });
 
 $("extraPlans").addEventListener("change", recompute);
 $("budgetCap").addEventListener("input", () => {
-  $("budgetDollars").value = Number($("budgetCap").value) / 100;
-  updateBudget();
+  $("budgetDollars").value = sliderToDollars(Number($("budgetCap").value));
+  budgetTouched = true;
+  updateBudget(true);
+  redraw?.();
 });
-$("budgetDollars").addEventListener("input", updateBudget);
+$("budgetDollars").addEventListener("input", () => { budgetTouched = true; updateBudget(); redraw?.(); });
+for (const id of ["budget_task", "budget_month"]) $(id).addEventListener("change", () => { showBudgetMode(); renderTable(); redraw?.(); });
+$("showMore").addEventListener("click", showMore);
+for (const key of OPTIONAL_COLUMNS) $("col_" + key).addEventListener("change", fitTable);
+document.addEventListener("click", e => { if (!$("columns").contains(e.target)) $("columns").open = false; });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || !$("columns").open) return;
+  $("columns").open = false;
+  $("columns").querySelector("summary").focus();
+});
+let resizing;
+window.addEventListener("resize", () => {
+  clearTimeout(resizing);
+  resizing = setTimeout(() => { fitTable(); redraw?.(); }, 150);
+});
+narrow.addEventListener("change", () => applyLimit($("tableBody").querySelector(".empty") ? 0 : $("tableBody").children.length));
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => redraw?.());
 for (const id of ["units", "dollars", "tokens", "hours", "fitsOnly"]) {
   $(id).addEventListener("input", renderTable);
 }
@@ -86,17 +107,21 @@ document.getElementById("resetBtn").addEventListener("click", () => {
   $("costBasis").value = "task";
   syncScore();
   $("extraPlans").checked = false;
-  $("budgetDollars").value = 1;
+  budgetTouched = false;
+  $("budget_task").checked = true;
   $("units").value = "usd";
   $("tokens").value = 10000000;
   $("dollars").value = 200;
   $("hours").value = 160;
   $("fitsOnly").checked = false;
   document.getElementById("paretoOnly").checked = false;
+  for (const key of OPTIONAL_COLUMNS) $("col_" + key).checked = false;
+  rowLimit = 0;
   document.querySelectorAll(".prov-chk").forEach(chk => chk.checked = true);
   document.getElementById("searchBox").value = "";
   sortKey = "rank";
   sortDir = "asc";
+  delete customSubs[currentMode];
   if (TIER_PRESETS[currentMode]) {
     setSliders(TIER_PRESETS[currentMode]);
   } else {
@@ -113,7 +138,8 @@ if (!window.Plotly) $("plotly-script").addEventListener("load", () => {
 // Link only on explicit request. Slider keys come from the full release set, independent of rank.
 const groupKeys = Object.fromEntries(SLIDER_KEYS.map(key => [key,
   [...new Set(market.records.filter(r => r.family === key).map(r => r.model))].sort().join("|")]));
-const scenarioFields = ["units","tokens","hours","dollars","budgetDollars","searchBox","extraPlans","fitsOnly","paretoOnly"];
+const scenarioFields = ["units","tokens","hours","dollars","budgetDollars","budget_month","searchBox","extraPlans","fitsOnly","paretoOnly",
+  ...OPTIONAL_COLUMNS.map(key => "col_" + key)];
 function scenarioLink() {
   const url = new URL(location.href);
   const query = new URLSearchParams({score:$("scoreSource").value, cost:basis()});
@@ -128,7 +154,8 @@ function scenarioLink() {
   query.set("providers",[...document.querySelectorAll(".prov-chk:checked")].map(el => el.value).join(","));
   for (const id of scenarioFields) {
     const el = $(id);
-    query.set(id,el.type === "checkbox" ? Number(el.checked) : el.value);
+    if (id === "budgetDollars" && !budgetTouched) continue;
+    query.set(id,["checkbox","radio"].includes(el.type) ? Number(el.checked) : el.value);
   }
   url.search = query;
   return url.href;
@@ -141,14 +168,16 @@ function restoreScenario(params) {
   for (const id of scenarioFields) {
     if (!params.has(id)) continue;
     const el = $(id), value = params.get(id);
-    if (el.type === "checkbox") el.checked = value === "1";
+    if (["checkbox","radio"].includes(el.type)) el.checked = value === "1";
     else if (id !== "units" || ["usd","tokens"].includes(value)) el.value = value;
   }
+  budgetTouched = params.has("budgetDollars");
   if (currentMode !== "api") {
     for (const key of SLIDER_KEYS) {
       const input = $("sl_"+key), raw = params.get("mult."+groupKeys[key]);
       if (!raw || input.disabled || !Number.isFinite(Number(raw))) continue;
       input.value = raw;
+      (customSubs[currentMode] ??= {})[key] = Number(input.value);
       $("val_"+key).textContent = Number(input.value).toFixed(1)+"x";
     }
   }
